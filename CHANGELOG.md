@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.89.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.88.2...v0.89.0) (2026-11-29)
+
+
+### Features
+
+* **templates:** 按 bque 自适应并发与自动 Scope 更新排队技能模板 ([#186](https://github.com/pengjiaxusz/pengj-templates/issues/186)) ([717ba57](https://github.com/pengjiaxusz/pengj-templates/commit/717ba572497bde34829bace038cb21f3d63dc191))
+
 ## [0.88.2](https://github.com/pengjiaxusz/pengj-templates/compare/v0.88.1...v0.88.2) (2026-11-24)
 
 
