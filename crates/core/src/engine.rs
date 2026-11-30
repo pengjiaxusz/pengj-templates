@@ -5341,6 +5341,63 @@ description = \"x\"
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    #[test]
+    fn rust_just_recipes_include_clean_stale_and_auto_prune() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("templates");
+        let templates = Templates::new(&root);
+        let tmp =
+            std::env::temp_dir().join(format!("pengj-target-prune-tpl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let mut opts_en = BTreeMap::new();
+        opts_en.insert("skill_lang".to_string(), serde_json::json!("en"));
+        generate(
+            &templates,
+            "prune_en",
+            &[
+                "rust-workspace".to_string(),
+                "bque".to_string(),
+                "worktree".to_string(),
+            ],
+            opts_en,
+            &tmp,
+        )
+        .unwrap();
+        let just_en = std::fs::read_to_string(
+            tmp.join("prune_en")
+                .join(".pengj-templates/just/rust-workspace.just"),
+        )
+        .unwrap();
+        assert!(just_en.contains("clean-stale *ARGS:"));
+        assert!(just_en.contains("pengj-templates-cli target prune --auto --dir ."));
+        assert!(!crate::i18n_audit::contains_han(&just_en));
+
+        let mut opts_zh = BTreeMap::new();
+        opts_zh.insert("skill_lang".to_string(), serde_json::json!("zh"));
+        generate(
+            &templates,
+            "prune_zh",
+            &["rust".to_string(), "bque".to_string()],
+            opts_zh,
+            &tmp,
+        )
+        .unwrap();
+        let just_zh =
+            std::fs::read_to_string(tmp.join("prune_zh").join(".pengj-templates/just/rust.just"))
+                .unwrap();
+        assert!(just_zh.contains("clean-stale *ARGS:"));
+        assert!(just_zh.contains("pengj-templates-cli target prune --auto --dir ."));
+        assert!(crate::i18n_audit::contains_han(&just_zh));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     /// gate 层负责代码语言守卫：`.pengj-templates/gate.toml` 按 `chinese_programming` / `commit_zh`
     /// 渲染出配置与提交规则，`.githooks/*` 挂上钩子，AGENTS.md 的规范条目随层出现；
     /// 钩子脚本本身与语言轴无关（只跟随 skill_lang 的注释语言）。

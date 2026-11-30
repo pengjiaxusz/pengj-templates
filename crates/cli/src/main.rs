@@ -214,6 +214,13 @@ enum Command {
         #[command(subcommand)]
         cmd: WorktreeCommand,
     },
+    /// Rust 编译产物修剪（target prune）：按龄与自适应低盘压回收陈旧产物，保留近期已编译依赖
+    ///
+    /// 不依赖模板目录；启用 worktree 层时自动作用于主工作树的共享编译目录。
+    Target {
+        #[command(subcommand)]
+        cmd: TargetCommand,
+    },
     /// 项目环境自检：按 manifest 启用的层检查工具链、提交钩子、工作区链接、子仓库与共享编译目录
     ///
     /// 不依赖模板目录；以 `.pengj-templates/manifest.json` 为唯一事实源。
@@ -417,6 +424,37 @@ enum WorktreeCommand {
 }
 
 #[derive(Subcommand, Clone)]
+enum TargetCommand {
+    /// 按龄与自适应低盘压修剪 target/ 陈旧产物（绝不误删近期已编译依赖）
+    Prune {
+        /// 项目目录（默认当前目录）
+        #[arg(short, long, default_value = ".")]
+        dir: PathBuf,
+        /// 自动模式：走冷却期（默认 7 天）与低盘压快路径；遇 CI / 锁忙静默跳过
+        #[arg(long)]
+        auto: bool,
+        /// 预览模式：仅统计预计可回收空间，不删除任何文件
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+        /// 活跃依赖产物保留天数（默认 14，可由 PENGJ_TARGET_KEEP_DAYS 覆盖）
+        #[arg(long = "keep-days")]
+        keep_days: Option<u64>,
+        /// incremental/ 增量会话保留天数（默认 3）
+        #[arg(long = "incremental-keep-days")]
+        incremental_keep_days: Option<u64>,
+        /// 单仓 target/ 容量上限（如 20G、512M；默认 20G，可由 PENGJ_TARGET_MAX_GB 覆盖）
+        #[arg(long = "max-size")]
+        max_size: Option<String>,
+        /// 覆盖输出语言：zh / en（默认取 manifest.options.skill_lang，缺省 zh）
+        #[arg(long)]
+        lang: Option<String>,
+        /// 以 JSON 格式输出结构化报告（键名恒为英文）
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand, Clone)]
 enum RepoCommand {
     /// 检查工作区链接与仓库级配置（缺失或冲突时退出码非 0）
     Status {
@@ -487,7 +525,10 @@ fn main() -> anyhow::Result<()> {
     let skip = cli.no_update_check
         || matches!(
             cli.command,
-            Command::Gate { .. } | Command::CheckUpdate { .. } | Command::SelfCmd { .. }
+            Command::Gate { .. }
+                | Command::CheckUpdate { .. }
+                | Command::SelfCmd { .. }
+                | Command::Target { .. }
         );
     update::begin(skip);
     let result = run(cli);
@@ -533,6 +574,9 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     // worktree 子命令只作用于项目目录（推导共享编译目录、新建工作树），不依赖模板目录
     if let Command::Worktree { cmd } = &cli.command {
         return cmd_worktree(cmd.clone());
+    }
+    if let Command::Target { cmd } = &cli.command {
+        return cmd_target(cmd.clone());
     }
     // doctor 子命令读取项目 manifest，不依赖模板目录，提前分发
     if let Command::Doctor {
@@ -1600,6 +1644,57 @@ fn display_path(path: &Path) -> String {
     #[cfg(not(windows))]
     {
         text
+    }
+}
+
+fn cmd_target(cmd: TargetCommand) -> anyhow::Result<()> {
+    match cmd {
+        TargetCommand::Prune {
+            dir,
+            auto,
+            dry_run,
+            keep_days,
+            incremental_keep_days,
+            max_size,
+            lang,
+            json,
+        } => {
+            let max_size_bytes = match max_size {
+                Some(raw) => Some(
+                    pengj_core::parse_size_bytes(&raw)
+                        .ok_or_else(|| anyhow::anyhow!("无法解析 --max-size 容量值: {raw}"))?,
+                ),
+                None => None,
+            };
+            let parsed_lang = match lang {
+                Some(raw) => Some(
+                    pengj_core::Lang::parse(&raw)
+                        .ok_or_else(|| anyhow::anyhow!("不支持的语言: {raw}（可选 zh / en）"))?,
+                ),
+                None => None,
+            };
+            let opts = pengj_core::TargetPruneOptions {
+                auto,
+                dry_run,
+                keep_days,
+                incremental_keep_days,
+                max_size_bytes,
+                lang: parsed_lang,
+                ..Default::default()
+            };
+            let report = pengj_core::prune_target(&dir, &opts)?;
+            let out_lang = pengj_core::Lang::parse(&report.lang).unwrap_or(pengj_core::Lang::Zh);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else if auto {
+                if let Some(line) = pengj_core::format_prune_auto_line(&report, out_lang) {
+                    println!("{line}");
+                }
+            } else {
+                println!("{}", pengj_core::format_prune_report(&report, out_lang));
+            }
+            Ok(())
+        }
     }
 }
 

@@ -8,25 +8,31 @@
 [windows]
 build *ARGS:
     @{{ shared_win() }}bque run -- cargo build --workspace {% raw %}{{ARGS}}{% endraw %}
+    @if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) { pengj-templates-cli target prune --auto --dir . }
 [unix]
 build *ARGS:
     {{ shared_sh() }}cargo build --workspace {% raw %}{{ARGS}}{% endraw %}
+    @command -v pengj-templates-cli >/dev/null 2>&1 && pengj-templates-cli target prune --auto --dir . || true
 
 # {% if options["skill_lang"] == "en" %}Check the whole workspace (clippy warnings are errors){% else %}全工作区检查（clippy 警告视为错误）{% endif %}
 [windows]
 check *ARGS:
     @{{ shared_win() }}bque run -- cargo clippy --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    @if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) { pengj-templates-cli target prune --auto --dir . }
 [unix]
 check *ARGS:
     {{ shared_sh() }}cargo clippy --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    @command -v pengj-templates-cli >/dev/null 2>&1 && pengj-templates-cli target prune --auto --dir . || true
 
 # {% if options["skill_lang"] == "en" %}Test the whole workspace (cargo-nextest){% else %}全工作区测试（cargo-nextest）{% endif %}
 [windows]
 test *ARGS:
     @{{ shared_win() }}bque run -- cargo nextest run --workspace --all-features {% raw %}{{ARGS}}{% endraw %}
+    @if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) { pengj-templates-cli target prune --auto --dir . }
 [unix]
 test *ARGS:
     {{ shared_sh() }}cargo nextest run --workspace --all-features {% raw %}{{ARGS}}{% endraw %}
+    @command -v pengj-templates-cli >/dev/null 2>&1 && pengj-templates-cli target prune --auto --dir . || true
 
 # {% if options["skill_lang"] == "en" %}Workspace doctests only (cargo-nextest does not run doctests){% else %}全工作区文档测试（仅用于 doctest；cargo-nextest 不执行文档测试）{% endif %}
 [windows]
@@ -49,25 +55,31 @@ bench *ARGS:
 [windows]
 build *ARGS:
     @{{ shared_win() }}cargo build --workspace {% raw %}{{ARGS}}{% endraw %}
+    @if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) { pengj-templates-cli target prune --auto --dir . }
 [unix]
 build *ARGS:
     {{ shared_sh() }}cargo build --workspace {% raw %}{{ARGS}}{% endraw %}
+    @command -v pengj-templates-cli >/dev/null 2>&1 && pengj-templates-cli target prune --auto --dir . || true
 
 # {% if options["skill_lang"] == "en" %}Check the whole workspace{% else %}全工作区检查{% endif %}
 [windows]
 check *ARGS:
     @{{ shared_win() }}cargo clippy --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    @if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) { pengj-templates-cli target prune --auto --dir . }
 [unix]
 check *ARGS:
     {{ shared_sh() }}cargo clippy --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    @command -v pengj-templates-cli >/dev/null 2>&1 && pengj-templates-cli target prune --auto --dir . || true
 
 # {% if options["skill_lang"] == "en" %}Test the whole workspace (cargo-nextest){% else %}全工作区测试（cargo-nextest）{% endif %}
 [windows]
 test *ARGS:
     @{{ shared_win() }}cargo nextest run --workspace --all-features {% raw %}{{ARGS}}{% endraw %}
+    @if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) { pengj-templates-cli target prune --auto --dir . }
 [unix]
 test *ARGS:
     {{ shared_sh() }}cargo nextest run --workspace --all-features {% raw %}{{ARGS}}{% endraw %}
+    @command -v pengj-templates-cli >/dev/null 2>&1 && pengj-templates-cli target prune --auto --dir . || true
 
 # {% if options["skill_lang"] == "en" %}Workspace doctests only (cargo-nextest does not run doctests){% else %}全工作区文档测试（仅用于 doctest；cargo-nextest 不执行文档测试）{% endif %}
 [windows]
@@ -114,6 +126,10 @@ fmt:
 # {% if options["skill_lang"] == "en" %}Format check (CI only){% else %}格式化检查（CI 校验用，不修改文件）{% endif %}
 fmt-check:
     cargo fmt --check
+
+# {% if options["skill_lang"] == "en" %}Prune stale target/ artifacts (keeps recent compiled deps; supports --dry-run / --keep-days / --max-size){% else %}修剪陈旧的 target/ 编译产物（保留近期已编译依赖；支持 --dry-run / --keep-days / --max-size）{% endif %}
+clean-stale *ARGS:
+    pengj-templates-cli target prune --dir . {% raw %}{{ARGS}}{% endraw %}
 
 # {% if options["skill_lang"] == "en" %}Full CI check (each sub-command takes the lock separately; bque handles re-entrancy){% else %}一键全检查（CI 用；各子命令各自取锁，bque 原生防重入穿透）{% endif %}
 ci: fmt-check check test

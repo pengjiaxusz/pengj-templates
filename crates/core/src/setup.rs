@@ -345,19 +345,74 @@ impl SetupEnv for SystemSetupEnv {
     }
 }
 
-fn probe_system_disk_space(path: &Path) -> Option<DiskSpace> {
+pub(crate) fn probe_system_disk_space(path: &Path) -> Option<DiskSpace> {
+    let probe_target = existing_ancestor(path);
     #[cfg(unix)]
     {
-        let output = Command::new("df").arg("-Pk").arg(path).output().ok()?;
+        let output = Command::new("df")
+            .arg("-Pk")
+            .arg(probe_target)
+            .output()
+            .ok()?;
         if !output.status.success() {
             return None;
         }
         let stdout = String::from_utf8_lossy(&output.stdout);
         parse_posix_df_pk(&stdout)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = path;
+        probe_windows_disk_space(probe_target)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = probe_target;
+        None
+    }
+}
+
+fn existing_ancestor(path: &Path) -> &Path {
+    let mut cur = path;
+    while !cur.exists() {
+        match cur.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => cur = parent,
+            _ => break,
+        }
+    }
+    cur
+}
+
+#[cfg(windows)]
+fn probe_windows_disk_space(path: &Path) -> Option<DiskSpace> {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(
+            lp_directory_name: *const u16,
+            lp_free_bytes_available_to_caller: *mut u64,
+            lp_total_number_of_bytes: *mut u64,
+            lp_total_number_of_free_bytes: *mut u64,
+        ) -> i32;
+    }
+
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut avail: u64 = 0;
+    let mut total: u64 = 0;
+    let mut _total_free: u64 = 0;
+    // SAFETY: `wide` 是 NUL 结尾的 UTF-16 缓冲区，三个输出指针均指向栈上有效对齐的 u64 变量。
+    let ok =
+        unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut _total_free) };
+    if ok != 0 && total > 0 {
+        Some(DiskSpace {
+            available_bytes: avail,
+            total_bytes: total,
+        })
+    } else {
         None
     }
 }

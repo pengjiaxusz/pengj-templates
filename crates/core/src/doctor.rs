@@ -150,6 +150,9 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
         if let Some(item) = check_bare_cargo_test(&root, lang) {
             items.push(item);
         }
+        if let Some(item) = check_target_prune(&root, opts.fix, lang) {
+            items.push(item);
+        }
     }
 
     // 5. bque 层
@@ -1943,6 +1946,54 @@ fn line_has_bare_cargo_test(line: &str) -> bool {
         start = abs + 1;
     }
     false
+}
+
+/// 检查 Rust `target/` 体积与所在卷盘压；仅在超水位线或低盘压时告警，并在 `--fix` 时顺手执行非阻塞产物修剪。
+fn check_target_prune(root: &Path, fix: bool, lang: Lang) -> Option<DoctorItem> {
+    let snap = crate::target_prune::inspect_target_health(root);
+    if !snap.exists || (!snap.exceeds_max_size && !snap.disk_under_pressure) {
+        return None;
+    }
+
+    if fix {
+        let opts = crate::target_prune::TargetPruneOptions {
+            lang: Some(lang),
+            ..Default::default()
+        };
+        if let Ok(rep) = crate::target_prune::prune_target(root, &opts) {
+            let level = match rep.outcome {
+                crate::target_prune::PruneOutcome::LockBusy => DoctorLevel::Warn,
+                _ => DoctorLevel::Ok,
+            };
+            return Some(DoctorItem {
+                id: "target-prune".to_string(),
+                category: "target".to_string(),
+                level,
+                summary: crate::target_prune::format_prune_report(&rep, lang),
+                details: Vec::new(),
+                output: None,
+            });
+        }
+    }
+
+    let size_str = crate::target_prune::format_bytes(snap.target_size_bytes);
+    let cap_str = crate::target_prune::format_bytes(snap.max_size_bytes);
+    let summary = match lang {
+        Lang::En => format!(
+            "target/ is {size_str} (cap {cap_str}) or volume is low on space; run `just clean-stale` (or `pengj-templates-cli target prune`) to reclaim stale artifacts without wiping active deps"
+        ),
+        Lang::Zh => format!(
+            "target/ 当前体积 {size_str}（水位线 {cap_str}）或所在卷余量紧张；建议运行 `just clean-stale`（或 `pengj-templates-cli target prune`）按龄修剪陈旧产物，保留近期已编译依赖"
+        ),
+    };
+    Some(DoctorItem {
+        id: "target-prune".to_string(),
+        category: "target".to_string(),
+        level: DoctorLevel::Warn,
+        summary,
+        details: Vec::new(),
+        output: None,
+    })
 }
 
 #[cfg(test)]
