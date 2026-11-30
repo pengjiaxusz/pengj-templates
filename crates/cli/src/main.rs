@@ -736,6 +736,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Command::Mcp { .. } => unreachable!("mcp 子命令已在加载模板前分发"),
         Command::Gate { .. } => unreachable!("gate 子命令已在加载模板前分发"),
         Command::Subrepo { .. } => unreachable!("subrepo 子命令已在加载模板前分发"),
+        Command::Target { .. } => unreachable!("target 子命令已在加载模板前分发"),
         Command::Worktree { .. } => unreachable!("worktree 子命令已在加载模板前分发"),
         Command::Doctor { .. } => unreachable!("doctor 子命令已在加载模板前分发"),
         Command::Setup { .. } => unreachable!("setup 子命令已在加载模板前分发"),
