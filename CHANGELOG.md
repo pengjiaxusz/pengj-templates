@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.91.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.90.0...v0.91.0) (2026-11-30)
+
+
+### Features
+
+* **templates:** 在 Rust 模板与 code-review 技能中引入风格与 Clippy 关键词锚点 ([#192](https://github.com/pengjiaxusz/pengj-templates/issues/192)) ([7163eb7](https://github.com/pengjiaxusz/pengj-templates/commit/7163eb7c4a4896fc01b47c6f3d862c016269d9f5))
+
 ## [0.90.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.89.0...v0.90.0) (2026-11-30)
 
 
