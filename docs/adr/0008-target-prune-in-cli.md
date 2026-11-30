@@ -1,0 +1,44 @@
+# 产物修剪（Target Prune）内置进 `pengj-templates-cli`
+
+Rust 项目的 `target/` 会随工具链升级、分支切换、特性组合与增量编译会话持续膨胀至数十 GB；而在本模板的 `worktree` 层下，共享编译目录落在主工作树的 `target/`（见 [ADR 0004](./0004-shared-target-is-main-worktree-target.md)），直接执行 `cargo clean` 会一次性清光所有工作树共享的已编译依赖库。
+
+本决策将**产物修剪（Target Prune）**收编进 `pengj-templates-cli`，提供跨平台（Windows / Linux）的按需修剪、体检预警与低盘压自动触发能力。
+
+## Status
+
+accepted
+
+## Why
+
+- **Cargo 原生 GC 不管项目 `target/`**：Rust 1.88+ 已内置 `~/.cargo/registry/` 与 `~/.cargo/git/` 的全局下载缓存自动 GC，但项目编译产物目录 `target/` 仍无稳态官方 GC。
+- **`cargo clean` 与共享编译目录冲突**：主工作树 `target/` 被多个工作树共同复用，全量清空会让所有工作树退回分钟级冷编译。
+- **外部工具碎片与维护风险**：`cargo-sweep` 长期缺乏维护且需要每台机器额外安装二进制；本仓库既已通过 [ADR 0005](./0005-doctor-in-cli-binary.md) 将环境治理统一收编进 `pengj-templates-cli`，产物修剪也应复用同一套 `worktree::shared_target_dir` 推导、双语输出与 `--json` 契约。
+- **固定字节阈值无法适配大小盘**：大盘（如 1 TB）希望剩余低于 50 GiB 时触发，但 64–128 GiB 的 WSL2 虚拟盘或临时受限环境可能常年低于 50 GiB，必须改用相对与绝对双封顶公式。
+
+## Decision
+
+1. **清理范围聚焦 `target/`**：全局下载缓存交由 Cargo 原生 GC；`pengj-templates-cli target prune` 只作用于当前仓库的 `target/`（启用 `worktree` 层时自动指向主工作树的共享编译目录）。
+2. **三层保守保护策略（绝不误伤近期已编译依赖）**：
+   - **优先清理过期 `incremental/` 会话**：默认保留最近 `3 天`（`incremental/` 仅服务本地 crate 增量，不影响第三方已编译依赖）。
+   - **按 `.fingerprint/` 单元成组按龄淘汰**：以 profile 目录下的 `.fingerprint/<unit>` 活跃时间为准，成组移除超过保留期（默认 `14 天`）的 `.fingerprint/<unit>`、`deps/` 与 `build/` 对应产物，避免留下半残指纹；近期用过的已编译库 100% 保留。
+   - **容量水位线与低盘压 LRU 淘汰**：当单仓 `target/` 超过上限（默认 `20 GiB`）或触发低盘压时，按最久未使用顺序淘汰旧单元直到达标，同时始终硬保护最近 `24 小时` 内的热产物。
+3. **跨平台自适应磁盘压力公式**：
+   - 卷低余量条件定义为 `available < min(50 GiB, total × 15%)`（Windows 使用 `GetDiskFreeSpaceExW`，Unix 使用 POSIX `df -Pk`），兼顾大容量主力盘与小容量 WSL2/虚拟机盘。
+4. **“顺便修剪”时机与并发安全不变式**：
+   - `rust.just` / `rust-workspace.just` 在 `build` / `check` / `test` 成功退出后调用 `pengj-templates-cli target prune --auto --dir .`（Windows 与 Linux 配方行为一致）。
+   - `--auto` 快路径仅检查上次修剪时间戳（默认 `7 天` 冷却）与所在卷余量，未命中立即静默退出（毫秒级，零体感开销）；检测到 `CI=true` 或 `PENGJ_TARGET_PRUNE=0` 时直接跳过。
+   - 真正执行删除前，先对 `target/.cargo-lock` 执行**非阻塞独占锁探测**（`File::try_lock()`）；若锁被其他 `cargo`、`rust-analyzer` 或并行工作树占用，立即静默跳过，绝不阻塞也不强删。
+   - `just clean-stale` 提供按需入口（支持 `--dry-run` / `--keep-days` / `--max-size`）；`just doctor` 在体积超限或低盘压时给出非阻断 `warn`，`just doctor --fix` 顺手执行一次非阻塞修剪。
+5. **本机策略通过环境变量/参数覆盖**：支持 `PENGJ_TARGET_PRUNE=0`、`PENGJ_TARGET_KEEP_DAYS`、`PENGJ_TARGET_MAX_GB` 按机调整，不向项目仓库新增配置文件。
+
+## Considered Options
+
+- **封装 `cargo-sweep`**：需要 `setup` 额外装二进制，且工具本身缺乏维护、无法直接感知本模板的 `worktree` 共享目录与双语/`--json` 契约，否决。
+- **按 `Cargo.lock` 白名单精确剔除**：在多工作树共享同一 `target/` 时，兄弟工作树可能处于不同依赖版本，白名单会误杀兄弟工作树的已编译依赖，否决。
+- **后台异步子进程清理**：容易与紧随其后的 `cargo` 命令抢锁且用户不可见，不如快路径探测 + 持锁同步修剪并打印单行摘要来得透明可控，否决。
+
+## Consequences
+
+- `crates/core/src/target_prune.rs` 成为产物修剪的唯一实现，`just clean-stale`、`--auto` 挂点与 `doctor` 复用同一核心逻辑。
+- Windows 与 Linux 下的自动触发条件、并发避让语义与输出格式保持一致。
+- 极端情况下（例如连续 24 小时内构建出超过 20 GiB 的单次热产物），24 小时热保护窗会优先生效，不会为了硬压水位线而删除刚编完的库。
