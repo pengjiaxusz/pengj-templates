@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.91.0...v0.92.0) (2026-11-30)
+
+
+### Features
+
+* **core:** 内置跨平台 Cargo 产物修剪（target prune）并接入 doctor 与模板配方 ([#195](https://github.com/pengjiaxusz/pengj-templates/issues/195)) ([40769d6](https://github.com/pengjiaxusz/pengj-templates/commit/40769d61d0d9c73c4965042e317bb22771df9054))
+
 ## [0.91.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.90.0...v0.91.0) (2026-11-30)
 
 
