@@ -5253,6 +5253,94 @@ description = \"x\"
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    #[test]
+    fn rust_style_anchors_render_for_rust_layers_only() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("templates");
+        let templates = Templates::new(&root);
+        let tmp =
+            std::env::temp_dir().join(format!("pengj-rust-anchors-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        // 1. rust layer (zh)
+        let mut opts_zh = BTreeMap::new();
+        opts_zh.insert("skill_lang".to_string(), serde_json::json!("zh"));
+        generate(
+            &templates,
+            "rs_zh",
+            &["agent".to_string(), "rust".to_string()],
+            opts_zh,
+            &tmp,
+        )
+        .unwrap();
+        let zh_agents = std::fs::read_to_string(tmp.join("rs_zh").join("AGENTS.md")).unwrap();
+        let zh_cr = std::fs::read_to_string(
+            tmp.join("rs_zh")
+                .join(".agents/skills/code-review/SKILL.md"),
+        )
+        .unwrap();
+        assert!(zh_agents.contains("clippy::pedantic"));
+        assert!(zh_agents.contains("Microsoft Pragmatic Rust Guidelines"));
+        assert!(zh_agents.contains("Google Rust Style Guide"));
+        assert!(zh_agents.contains("Rust API Guidelines"));
+        assert!(zh_cr.contains("clippy::pedantic"));
+        assert!(zh_cr.contains("Microsoft Pragmatic Rust Guidelines"));
+
+        // 2. rust-workspace layer (en)
+        let mut opts_en = BTreeMap::new();
+        opts_en.insert("skill_lang".to_string(), serde_json::json!("en"));
+        generate(
+            &templates,
+            "rs_en",
+            &["agent".to_string(), "rust-workspace".to_string()],
+            opts_en,
+            &tmp,
+        )
+        .unwrap();
+        let en_agents = std::fs::read_to_string(tmp.join("rs_en").join("AGENTS.md")).unwrap();
+        let en_cr = std::fs::read_to_string(
+            tmp.join("rs_en")
+                .join(".agents/skills/code-review/SKILL.md"),
+        )
+        .unwrap();
+        assert!(en_agents.contains("**Rust style & lints**"));
+        assert!(en_agents.contains("Microsoft Pragmatic Rust Guidelines"));
+        assert!(en_cr.contains("For Rust changes, also review against"));
+        assert!(!en_agents
+            .chars()
+            .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c)));
+        assert!(!en_cr
+            .chars()
+            .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c)));
+
+        // 3. agent layer only (no rust / rust-workspace)
+        let mut opts_plain = BTreeMap::new();
+        opts_plain.insert("skill_lang".to_string(), serde_json::json!("zh"));
+        generate(
+            &templates,
+            "plain_zh",
+            &["agent".to_string()],
+            opts_plain,
+            &tmp,
+        )
+        .unwrap();
+        let plain_agents = std::fs::read_to_string(tmp.join("plain_zh").join("AGENTS.md")).unwrap();
+        let plain_cr = std::fs::read_to_string(
+            tmp.join("plain_zh")
+                .join(".agents/skills/code-review/SKILL.md"),
+        )
+        .unwrap();
+        assert!(!plain_agents.contains("clippy::pedantic"));
+        assert!(!plain_cr.contains("clippy::pedantic"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     /// gate 层负责代码语言守卫：`.pengj-templates/gate.toml` 按 `chinese_programming` / `commit_zh`
     /// 渲染出配置与提交规则，`.githooks/*` 挂上钩子，AGENTS.md 的规范条目随层出现；
     /// 钩子脚本本身与语言轴无关（只跟随 skill_lang 的注释语言）。
