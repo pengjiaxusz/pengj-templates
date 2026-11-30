@@ -653,7 +653,7 @@ pub enum SetupStatus {
 /// 装机报告中的单个步骤
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SetupStep {
-    /// 稳定步骤标识（如 `submodules`、`just`、`pwsh`、`bque`、`rust`、`lld`、`ephemeral`、`doctor-fix`、`setup-d`）
+    /// 稳定步骤标识（如 `submodules`、`just`、`pwsh`、`bque`、`rust`、`nextest`、`lld`、`ephemeral`、`doctor-fix`、`setup-d`）
     pub id: String,
     /// 分类（如 `repo`、`tool`、`env`、`doctor`、`custom`）
     pub category: String,
@@ -827,10 +827,11 @@ fn build_setup_plan(
         steps.push(plan_bque(os, env, lang));
     }
 
-    // 4. rust / rust-workspace 层（含 Linux 且启用 use_lld 时的 lld）
+    // 4. rust / rust-workspace 层（含强制测试运行器 nextest，以及 Linux 且启用 use_lld 时的 lld）
     let has_rust = has_layer(manifest, "rust") || has_layer(manifest, "rust-workspace");
     if has_rust {
         steps.push(plan_rust(root, os, env, lang));
+        steps.push(plan_nextest(os, env, lang));
         if os == SetupOs::Linux && uses_lld(manifest) {
             steps.push(plan_lld(env, lang));
         }
@@ -1123,6 +1124,57 @@ fn plan_rust(root: &Path, os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupS
     }
 }
 
+fn plan_nextest(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
+    if let Some(ver) = env.probe_command_version("cargo-nextest", &["--version"]) {
+        let trimmed = ver.strip_prefix("cargo-nextest ").unwrap_or(&ver).trim();
+        return SetupStep {
+            id: "nextest".to_string(),
+            category: "tool".to_string(),
+            status: SetupStatus::Skipped,
+            summary: match lang {
+                Lang::Zh => format!("cargo-nextest 已安装（{trimmed}），跳过"),
+                Lang::En => format!("cargo-nextest already installed ({trimmed}); skipped"),
+            },
+            detail: None,
+            remedy: None,
+        };
+    }
+
+    let target = match os {
+        SetupOs::Windows => r"%USERPROFILE%\.cargo\bin\cargo-nextest.exe",
+        SetupOs::Linux | SetupOs::MacOs => "~/.cargo/bin/cargo-nextest",
+    };
+    let archive_url = crate::setup_tools::nextest_archive_url(os, env);
+
+    SetupStep {
+        id: "nextest".to_string(),
+        category: "tool".to_string(),
+        status: SetupStatus::Planned,
+        summary: match lang {
+            Lang::Zh => "将安装 cargo-nextest 0.9 预编译二进制（Rust 测试运行器）".to_string(),
+            Lang::En => {
+                "will install cargo-nextest 0.9 prebuilt binary (Rust test runner)".to_string()
+            }
+        },
+        detail: Some(match lang {
+            Lang::Zh => {
+                format!("默认路径：{target}；预编译归档：{archive_url}；大致体积：约 5–10 MB")
+            }
+            Lang::En => {
+                format!("default path: {target}; prebuilt archive: {archive_url}; approx size: ~5-10 MB")
+            }
+        }),
+        remedy: Some(match lang {
+            Lang::Zh => {
+                format!("手动安装：下载 {archive_url} 并解压到 {target} 所在目录（不走 cargo install 源码编译）")
+            }
+            Lang::En => {
+                format!("manual install: download {archive_url} and extract into the directory of {target} (do not build from source via cargo install)")
+            }
+        }),
+    }
+}
+
 fn plan_lld(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     if let Some(ver) = env.probe_command_version("ld.lld", &["--version"]) {
         return SetupStep {
@@ -1284,6 +1336,7 @@ fn execute_planned_step(
         "pwsh" => crate::setup_tools::execute_pwsh(env, lang),
         "bque" => crate::setup_tools::execute_bque(env, lang),
         "rust" => crate::setup_tools::execute_rust(root, env, lang),
+        "nextest" => crate::setup_tools::execute_nextest(env.target_os(), env, lang),
         "lld" => crate::setup_tools::execute_lld(env, lang),
         "ephemeral" => execute_ephemeral_step(manifest, ephemeral_reason, env, lang, step),
         "doctor-fix" => execute_doctor_fix(root, env, lang),
@@ -1834,6 +1887,7 @@ mod tests {
         assert!(!ids.contains(&"pwsh"));
         assert!(!ids.contains(&"bque"));
         assert!(!ids.contains(&"rust"));
+        assert!(!ids.contains(&"nextest"));
         assert!(!ids.contains(&"lld"));
         assert!(ids.contains(&"ephemeral"));
         assert!(ids.contains(&"doctor-fix"));
@@ -1861,7 +1915,14 @@ mod tests {
         assert!(!ids_linux.contains(&"pwsh"));
         assert!(ids_linux.contains(&"bque"));
         assert!(ids_linux.contains(&"rust"));
+        assert!(ids_linux.contains(&"nextest"));
         assert!(ids_linux.contains(&"lld"));
+        let rust_pos = ids_linux.iter().position(|id| *id == "rust").expect("rust");
+        let nextest_pos = ids_linux
+            .iter()
+            .position(|id| *id == "nextest")
+            .expect("nextest");
+        assert_eq!(nextest_pos, rust_pos + 1, "nextest 步骤应紧跟在 rust 之后");
 
         // Windows 启用 just + rust：应包含 pwsh，不含 lld
         let env_win = FakeSetupEnv::new(SetupOs::Windows);
@@ -1877,6 +1938,7 @@ mod tests {
         .expect("Windows 预演应成功");
         let ids_win: Vec<&str> = report_win.steps.iter().map(|s| s.id.as_str()).collect();
         assert!(ids_win.contains(&"pwsh"));
+        assert!(ids_win.contains(&"nextest"));
         assert!(!ids_win.contains(&"lld"));
 
         // Linux 上关闭 use_lld=false：应裁剪 lld
@@ -1909,6 +1971,7 @@ mod tests {
             .with_command("rustup", "rustup 1.28.1")
             .with_command("cargo", "cargo 1.85.0")
             .with_command("rustc", "rustc 1.85.0")
+            .with_command("cargo-nextest", "cargo-nextest 0.9.95")
             .with_command("ld.lld", "Debian LLD 18.1.3");
 
         let report = run_setup_with_env(
@@ -1922,7 +1985,7 @@ mod tests {
         )
         .expect("全已装预演应成功");
 
-        for id in ["just", "bque", "rust", "lld"] {
+        for id in ["just", "bque", "rust", "nextest", "lld"] {
             let step = report
                 .steps
                 .iter()
@@ -2652,5 +2715,66 @@ Filesystem     1024-blocks      Used Available Capacity Mounted on
         let disk = parse_posix_df_pk(sample).expect("应成功解析 df -Pk");
         assert_eq!(disk.total_bytes, 20_971_520 * 1024);
         assert_eq!(disk.available_bytes, 10_485_760 * 1024);
+    }
+
+    #[test]
+    fn plan_nextest覆盖跨平台路径与已安装跳过及英文零汉字() {
+        let installed_env =
+            FakeSetupEnv::new(SetupOs::Linux).with_command("cargo-nextest", "cargo-nextest 0.9.95");
+        let skip_zh = plan_nextest(SetupOs::Linux, &installed_env, Lang::Zh);
+        assert_eq!(skip_zh.id, "nextest");
+        assert_eq!(skip_zh.status, SetupStatus::Skipped);
+        assert!(skip_zh.summary.contains("0.9.95"));
+
+        let skip_en = plan_nextest(SetupOs::Linux, &installed_env, Lang::En);
+        assert_eq!(skip_en.status, SetupStatus::Skipped);
+        assert!(!contains_han(&skip_en.summary));
+
+        let linux_x64 = FakeSetupEnv::new(SetupOs::Linux).with_command("uname", "x86_64");
+        let plan_x64 = plan_nextest(SetupOs::Linux, &linux_x64, Lang::En);
+        assert_eq!(plan_x64.status, SetupStatus::Planned);
+        assert!(plan_x64
+            .detail
+            .as_deref()
+            .unwrap_or("")
+            .contains("~/.cargo/bin/cargo-nextest"));
+        assert!(plan_x64
+            .detail
+            .as_deref()
+            .unwrap_or("")
+            .contains("https://get.nexte.st/0.9/linux"));
+        assert!(!contains_han(&plan_x64.summary));
+        assert!(!contains_han(plan_x64.detail.as_deref().unwrap_or("")));
+        assert!(!contains_han(plan_x64.remedy.as_deref().unwrap_or("")));
+
+        let linux_arm = FakeSetupEnv::new(SetupOs::Linux).with_command("uname", "aarch64");
+        let plan_arm = plan_nextest(SetupOs::Linux, &linux_arm, Lang::Zh);
+        assert!(plan_arm
+            .detail
+            .as_deref()
+            .unwrap_or("")
+            .contains("https://get.nexte.st/0.9/linux-arm"));
+
+        let mac_env = FakeSetupEnv::new(SetupOs::MacOs);
+        let plan_mac = plan_nextest(SetupOs::MacOs, &mac_env, Lang::En);
+        assert!(plan_mac
+            .detail
+            .as_deref()
+            .unwrap_or("")
+            .contains("https://get.nexte.st/0.9/mac"));
+        assert!(!contains_han(&plan_mac.summary));
+
+        let win_env = FakeSetupEnv::new(SetupOs::Windows);
+        let plan_win = plan_nextest(SetupOs::Windows, &win_env, Lang::Zh);
+        assert!(plan_win
+            .detail
+            .as_deref()
+            .unwrap_or("")
+            .contains(r"%USERPROFILE%\.cargo\bin\cargo-nextest.exe"));
+        assert!(plan_win
+            .detail
+            .as_deref()
+            .unwrap_or("")
+            .contains("https://get.nexte.st/0.9/windows"));
     }
 }
