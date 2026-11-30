@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.90.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.89.0...v0.90.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **templates:** Rust 模板与工具链全线强制切换为 cargo-nextest ([#189](https://github.com/pengjiaxusz/pengj-templates/issues/189))
+
+### Features
+
+* **templates:** Rust 模板与工具链全线强制切换为 cargo-nextest ([#189](https://github.com/pengjiaxusz/pengj-templates/issues/189)) ([26c9b5e](https://github.com/pengjiaxusz/pengj-templates/commit/26c9b5e8659ea3a743b0ac74349bd00e899ed75d))
+
 ## [0.89.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.88.2...v0.89.0) (2026-11-29)
 
 
