@@ -88,13 +88,21 @@ clippy:
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
 
-# 运行测试
+# 运行测试（cargo-nextest）
 [windows]
-test:
-    @bque run -- cargo test --workspace
+test *ARGS:
+    @bque run -- cargo nextest run --workspace {{ARGS}}
 [unix]
-test:
-    cargo test --workspace
+test *ARGS:
+    cargo nextest run --workspace {{ARGS}}
+
+# 文档测试（仅用于 doctest；cargo-nextest 不执行文档测试）
+[windows]
+test-doc *ARGS:
+    @bque run -- cargo test --workspace --doc {{ARGS}}
+[unix]
+test-doc *ARGS:
+    cargo test --workspace --doc {{ARGS}}
 
 # 专项基准测试（Windows 下 bque bench 自动挂起后台编译以提供纯净 CPU 环境）
 [windows]

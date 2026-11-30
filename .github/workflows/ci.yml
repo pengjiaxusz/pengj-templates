@@ -43,6 +43,7 @@ jobs:
               - 'crates/gate/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
+              - '.config/nextest.toml'
               - '.github/workflows/*.yml'
 
   rust:
@@ -57,6 +58,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: 安装 cargo-nextest
+        uses: taiki-e/install-action@cargo-nextest
       # 仓库根的 .cargo/config.toml 把 linux-gnu 目标的链接器写死为 lld，
       # 而 GitHub 的 ubuntu runner 镜像不带 lld，缺了会直接报
       # `linker 'lld' not found`（连 build script 都编不过）。
@@ -77,7 +80,9 @@ jobs:
         run: cargo build --workspace
       # 提交门禁（crates/gate）已是 workspace member，随 --workspace 一起测。
       # 它的语料来自真实 commitlint 的裁决，测试保证门禁不会比它替换掉的工具更松。
-      - name: 测试
-        run: cargo test --workspace --no-fail-fast
+      - name: 测试（cargo-nextest）
+        run: cargo nextest run --workspace --profile ci
+      - name: 文档测试（doctest）
+        run: cargo test --workspace --doc
 
 # checkout@v7 / paths-filter@v4 已是 Node 24 运行时，无 Node 20 弃用警告。
