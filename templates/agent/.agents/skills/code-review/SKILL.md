@@ -60,6 +60,10 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 - **Message Chains**: long `a.b().c().d()` navigation the caller shouldn't depend on. → hide the walk behind one method on the first object.
 - **Middle Man**: a class or function that mostly just delegates onward. → cut it, call the real target direct.
 - **Refused Bequest**: a subclass or implementer that ignores or overrides most of what it inherits. → drop the inheritance, use composition.
+{%- if 'rust' in layers or 'rust-workspace' in layers %}
+
+For Rust changes, also review against `clippy::all` / `clippy::pedantic` idioms, the official Rust API Guidelines, Microsoft Pragmatic Rust Guidelines, and Google Rust Style Guide (flagging needless `.clone()`, glob imports, unmotivated `unwrap`/`expect` in library code, `#[allow]` where `#[expect]` fits, or missing `// SAFETY:` comments — while respecting project-local conventions such as Chinese programming and skipping items already enforced by tooling).
+{%- endif %}
 
 ### 4. Spawn both sub-agents in parallel
 
@@ -145,6 +149,10 @@ issue tracker 的配置应当已经提供给你；如果没有，请提示用户
 - **过长的消息链（Message Chains）**：调用方不该依赖的冗长 `a.b().c().d()` 链式导航。→ 把这串遍历隐藏到第一个对象的一个方法背后。
 - **中间人（Middle Man）**：一个类或函数绝大部分代码只是把调用原封不动转发给别人。→ 砍掉它，直接调用真正目标。
 - **被拒绝的遗赠（Refused Bequest）**：子类或实现方忽略或覆写了所继承内容的大部分。→ 放弃继承，改用组合。
+{%- if 'rust' in layers or 'rust-workspace' in layers %}
+
+针对 Rust 改动，同步对照 `clippy::all` / `clippy::pedantic` 惯用法、官方 Rust API Guidelines、Microsoft Pragmatic Rust Guidelines 与 Google Rust Style Guide 评审（重点留意多余 `.clone()`、glob import、库代码无理由 `unwrap`/`expect`、可用 `#[expect]` 替代的 `#[allow]` 及缺失 `// SAFETY:` 注释；与项目本地约定如中文编程冲突时以项目为准，且跳过工具链已自动拦截的项）。
+{%- endif %}
 
 ### 4. 并行拉起两个 sub-agent
 
