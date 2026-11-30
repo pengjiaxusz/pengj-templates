@@ -1,0 +1,1116 @@
+//! 跨平台 Cargo 产物修剪（Target Prune）引擎（ADR 0008）
+//!
+//! 聚焦项目 `target/`（启用 `worktree` 层时自动解析为主工作树的共享编译目录），
+//! 采用三层保守策略回收陈旧产物，避免 `cargo clean` 一把清光已编译依赖库：
+//!
+//! 1. **过期增量会话优先**：清理超过保留期（默认 3 天）的 `<profile>/incremental/<crate>`；
+//! 2. **指纹单元成组按龄淘汰**：以 `<profile>/.fingerprint/<unit>` 的活跃时间为准，
+//!    成组删除超期（默认 14 天）的 `.fingerprint/<unit>`、`deps/` 与 `build/` 对应产物；
+//! 3. **容量水位线与低盘压 LRU**：单仓体积超上限（默认 20 GiB）或所在卷剩余空间低于
+//!    `min(50 GiB, 卷总容量 × 15%)` 时，按最久未用顺序淘汰旧单元，且始终硬保护最近
+//!    24 小时内的热产物。
+//!
+//! 并发安全：真正删除前对 `target/.cargo-lock` 做非阻塞独占锁探测（`File::try_lock`）；
+//! 若锁被其他 `cargo` / `rust-analyzer` / 并行工作树占用，立即静默跳过，绝不阻塞也不强删。
+
+use std::fs::{self, File, OpenOptions};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use serde::Serialize;
+
+use crate::error::Result;
+use crate::i18n_audit::Lang;
+use crate::manifest::ProjectManifest;
+use crate::setup::{probe_system_disk_space, DiskSpace};
+use crate::worktree::shared_target_dir;
+
+/// 默认保留活跃依赖产物的天数
+pub const DEFAULT_KEEP_DAYS: u64 = 14;
+/// 默认保留 `incremental/` 增量会话的天数
+pub const DEFAULT_INCREMENTAL_KEEP_DAYS: u64 = 3;
+/// `--auto` 常规冷却周期（天）
+pub const DEFAULT_COOLDOWN_DAYS: u64 = 7;
+/// 默认单仓 `target/` 容量水位线（20 GiB）
+pub const DEFAULT_MAX_SIZE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
+/// 硬保护热产物窗口（小时）：绝不删除该窗口内被触碰过的产物
+pub const DEFAULT_HOT_PROTECT_HOURS: u64 = 24;
+/// 低盘压绝对上限（50 GiB）：与总容量百分比取较小值以适配大小盘
+pub const DEFAULT_DISK_FREE_CAP_BYTES: u64 = 50 * 1024 * 1024 * 1024;
+/// 低盘压相对比例（卷总容量的 15%）
+pub const DEFAULT_DISK_FREE_PERCENT: u64 = 15;
+
+/// 记录上次成功修剪时间的时间戳文件名（置于 `target/` 内，天然被 `.gitignore` 忽略）
+pub const PRUNE_STAMP_FILE: &str = ".pengj-target-prune.stamp";
+/// Cargo 在 `target/` 内使用的并发构建锁文件名
+pub const CARGO_LOCK_FILE: &str = ".cargo-lock";
+
+/// 产物修剪选项
+#[derive(Debug, Clone, Default)]
+pub struct TargetPruneOptions {
+    /// 自动模式：走冷却期 + 自适应盘压快路径，遇 `CI=true` / `PENGJ_TARGET_PRUNE=0` / 锁忙均静默跳过
+    pub auto: bool,
+    /// 预览模式：仅统计可回收空间与条目数，不删除任何文件
+    pub dry_run: bool,
+    /// 活跃依赖产物保留天数（缺省取环境变量 `PENGJ_TARGET_KEEP_DAYS` 或 14 天）
+    pub keep_days: Option<u64>,
+    /// `incremental/` 会话保留天数（缺省 3 天）
+    pub incremental_keep_days: Option<u64>,
+    /// 单仓 `target/` 容量上限字节数（缺省取环境变量 `PENGJ_TARGET_MAX_GB` 或 20 GiB）
+    pub max_size_bytes: Option<u64>,
+    /// `--auto` 常规冷却天数（缺省 7 天）
+    pub cooldown_days: Option<u64>,
+    /// 热产物硬保护窗口（小时，缺省 24 小时）
+    pub hot_protect_hours: Option<u64>,
+    /// 输出语言覆盖（缺省按 manifest `skill_lang` 或 `zh`）
+    pub lang: Option<Lang>,
+}
+
+/// 产物修剪结果状态
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PruneOutcome {
+    /// 已执行修剪并回收了空间
+    Pruned,
+    /// 预览模式完成（未删除文件）
+    DryRun,
+    /// 目标 `target/` 目录不存在
+    NoTarget,
+    /// 通过 `PENGJ_TARGET_PRUNE=0` 显式关闭了自动修剪
+    Disabled,
+    /// 检测到 CI 环境，跳过自动修剪
+    CiSkipped,
+    /// 距上次修剪未满冷却期且磁盘空间充足，跳过自动修剪
+    CooldownSkipped,
+    /// `target/.cargo-lock` 正被其他构建或 `rust-analyzer` 占用，非阻塞跳过
+    LockBusy,
+    /// 已扫描且无符合淘汰条件的陈旧产物
+    NothingToPrune,
+}
+
+/// 触发本次修剪的原因
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PruneTrigger {
+    /// 手动按需调用（`just clean-stale` / `target prune`）或 `doctor --fix`
+    Manual,
+    /// `--auto` 达到常规冷却周期
+    Cooldown,
+    /// `--auto` 触发自适应磁盘低余量压力
+    DiskPressure,
+    /// `--auto` 检测到单仓体积超水位线
+    MaxSize,
+    /// 未触发修剪
+    None,
+}
+
+/// 产物修剪结构化报告
+#[derive(Debug, Clone, Serialize)]
+pub struct TargetPruneReport {
+    /// 实际作用的 `target/` 目录路径
+    pub target_dir: String,
+    /// 执行结果
+    pub outcome: PruneOutcome,
+    /// 触发原因
+    pub trigger: PruneTrigger,
+    /// 是否为预览模式
+    pub dry_run: bool,
+    /// 实际回收（或预览预计回收）的字节数
+    pub reclaimed_bytes: u64,
+    /// 移除（或预览预计移除）的过期 `incremental/` 会话数
+    pub removed_incremental: usize,
+    /// 移除（或预览预计移除）的 `.fingerprint/` 产物单元组数
+    pub removed_units: usize,
+    /// 修剪前 `target/` 总字节数（快路径跳过时为 0）
+    pub target_size_before: u64,
+    /// 修剪后 `target/` 总字节数（快路径跳过时为 0）
+    pub target_size_after: u64,
+    /// 所在卷可用字节数
+    pub disk_available_bytes: Option<u64>,
+    /// 所在卷总字节数
+    pub disk_total_bytes: Option<u64>,
+    /// 自适应低盘压阈值字节数：`min(50 GiB, total * 15%)`
+    pub disk_pressure_threshold_bytes: Option<u64>,
+    /// 输出语言代码（`zh` / `en`）
+    pub lang: String,
+}
+
+/// 供 `doctor` 体检消费的只读健康快照
+#[derive(Debug, Clone, Serialize)]
+pub struct TargetHealthSnapshot {
+    /// 实际 `target/` 路径
+    pub target_dir: PathBuf,
+    /// 目录是否存在
+    pub exists: bool,
+    /// `target/` 当前总字节数
+    pub target_size_bytes: u64,
+    /// 生效的容量水位线字节数
+    pub max_size_bytes: u64,
+    /// 所在卷空间信息
+    pub disk: Option<DiskSpace>,
+    /// 自适应低盘压阈值字节数
+    pub disk_pressure_threshold_bytes: Option<u64>,
+    /// 是否处于低盘压状态
+    pub disk_under_pressure: bool,
+    /// 是否超过单仓容量水位线
+    pub exceeds_max_size: bool,
+}
+
+/// 计算自适应低盘压阈值：`min(50 GiB, total_bytes × 15%)`
+pub fn disk_pressure_threshold(total_bytes: u64) -> u64 {
+    let pct = total_bytes.saturating_mul(DEFAULT_DISK_FREE_PERCENT) / 100;
+    pct.min(DEFAULT_DISK_FREE_CAP_BYTES)
+}
+
+/// 判断所在卷是否处于低盘压状态
+pub fn is_disk_under_pressure(space: DiskSpace) -> bool {
+    space.total_bytes > 0 && space.available_bytes < disk_pressure_threshold(space.total_bytes)
+}
+
+/// 解析容量字符串（如 `20G`、`20GiB`、`512M`、`1024`）为字节数
+pub fn parse_size_bytes(input: &str) -> Option<u64> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let split_idx = trimmed
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(trimmed.len());
+    let num: u64 = trimmed[..split_idx].parse().ok()?;
+    let unit = trimmed[split_idx..].trim().to_ascii_lowercase();
+    let mult: u64 = match unit.as_str() {
+        "" | "b" => 1,
+        "k" | "kb" | "kib" => 1024,
+        "m" | "mb" | "mib" => 1024 * 1024,
+        "g" | "gb" | "gib" => 1024 * 1024 * 1024,
+        "t" | "tb" | "tib" => 1024 * 1024 * 1024 * 1024,
+        _ => return None,
+    };
+    num.checked_mul(mult)
+}
+
+/// 推导当前仓库应修剪的 `target/` 目录（与 `worktree` 共享编译目录共用唯一推导）
+pub fn resolve_target_dir(project_dir: &Path) -> PathBuf {
+    shared_target_dir(project_dir).path
+}
+
+/// 执行只读健康扫描（供 `doctor` 体检判断体积与盘压告警）
+pub fn inspect_target_health(project_dir: &Path) -> TargetHealthSnapshot {
+    let target_dir = resolve_target_dir(project_dir);
+    let max_size_bytes = resolve_max_size_bytes(None);
+    let exists = target_dir.is_dir();
+    let probe_path = if exists {
+        target_dir.as_path()
+    } else {
+        project_dir
+    };
+    let disk = probe_system_disk_space(probe_path);
+    let threshold = disk.map(|d| disk_pressure_threshold(d.total_bytes));
+    let disk_under_pressure = disk.is_some_and(is_disk_under_pressure);
+    let target_size_bytes = if exists { dir_size(&target_dir) } else { 0 };
+    let exceeds_max_size = target_size_bytes > max_size_bytes;
+
+    TargetHealthSnapshot {
+        target_dir,
+        exists,
+        target_size_bytes,
+        max_size_bytes,
+        disk,
+        disk_pressure_threshold_bytes: threshold,
+        disk_under_pressure,
+        exceeds_max_size,
+    }
+}
+
+/// 对项目执行产物修剪（自动解析共享编译目录、语言、环境变量与系统磁盘空间）
+pub fn prune_target(project_dir: &Path, opts: &TargetPruneOptions) -> Result<TargetPruneReport> {
+    let target_dir = resolve_target_dir(project_dir);
+    let lang = resolve_lang(project_dir, opts.lang);
+    let disk = probe_system_disk_space(if target_dir.is_dir() {
+        target_dir.as_path()
+    } else {
+        project_dir
+    });
+    let env_disabled = is_env_falsy("PENGJ_TARGET_PRUNE");
+    let env_ci = is_env_truthy("CI");
+
+    prune_target_with_context(
+        &target_dir,
+        opts,
+        lang,
+        SystemTime::now(),
+        disk,
+        env_disabled,
+        env_ci,
+    )
+}
+
+/// 可注入时间、磁盘空间与环境标志的核心修剪入口（便于离线确定性测试）
+#[allow(clippy::too_many_arguments)]
+pub fn prune_target_with_context(
+    target_dir: &Path,
+    opts: &TargetPruneOptions,
+    lang: Lang,
+    now: SystemTime,
+    disk: Option<DiskSpace>,
+    env_disabled: bool,
+    env_ci: bool,
+) -> Result<TargetPruneReport> {
+    let threshold = disk.map(|d| disk_pressure_threshold(d.total_bytes));
+    let base_report = |outcome: PruneOutcome, trigger: PruneTrigger| TargetPruneReport {
+        target_dir: target_dir.display().to_string(),
+        outcome,
+        trigger,
+        dry_run: opts.dry_run,
+        reclaimed_bytes: 0,
+        removed_incremental: 0,
+        removed_units: 0,
+        target_size_before: 0,
+        target_size_after: 0,
+        disk_available_bytes: disk.map(|d| d.available_bytes),
+        disk_total_bytes: disk.map(|d| d.total_bytes),
+        disk_pressure_threshold_bytes: threshold,
+        lang: lang.as_str().to_string(),
+    };
+
+    if opts.auto {
+        if env_disabled {
+            return Ok(base_report(PruneOutcome::Disabled, PruneTrigger::None));
+        }
+        if env_ci {
+            return Ok(base_report(PruneOutcome::CiSkipped, PruneTrigger::None));
+        }
+    }
+
+    if !target_dir.is_dir() {
+        return Ok(base_report(PruneOutcome::NoTarget, PruneTrigger::None));
+    }
+
+    let keep_days = resolve_keep_days(opts.keep_days);
+    let inc_keep_days = opts
+        .incremental_keep_days
+        .unwrap_or(DEFAULT_INCREMENTAL_KEEP_DAYS);
+    let max_size_bytes = resolve_max_size_bytes(opts.max_size_bytes);
+    let cooldown_days = opts.cooldown_days.unwrap_or(DEFAULT_COOLDOWN_DAYS);
+    let hot_protect_hours = opts.hot_protect_hours.unwrap_or(DEFAULT_HOT_PROTECT_HOURS);
+
+    let disk_under_pressure = disk.is_some_and(is_disk_under_pressure);
+
+    // --auto 快路径：仅检查盘压与时间戳文件（不遍历整个 target/），毫秒级返回
+    let trigger = if opts.auto {
+        if disk_under_pressure {
+            PruneTrigger::DiskPressure
+        } else if is_cooldown_due(target_dir, now, cooldown_days) {
+            PruneTrigger::Cooldown
+        } else {
+            return Ok(base_report(
+                PruneOutcome::CooldownSkipped,
+                PruneTrigger::None,
+            ));
+        }
+    } else {
+        PruneTrigger::Manual
+    };
+
+    // 非阻塞独占锁探测：遇并行 cargo / rust-analyzer 正在写入时立刻避让
+    let _lock_guard = match try_acquire_cargo_lock(target_dir) {
+        LockAcquire::Acquired(file) => Some(file),
+        LockAcquire::Busy => {
+            return Ok(base_report(PruneOutcome::LockBusy, trigger));
+        }
+        LockAcquire::Unavailable => None,
+    };
+
+    let target_size_before = dir_size(target_dir);
+    let trigger =
+        if opts.auto && trigger == PruneTrigger::Cooldown && target_size_before > max_size_bytes {
+            PruneTrigger::MaxSize
+        } else {
+            trigger
+        };
+
+    let hot_cutoff = now
+        .checked_sub(Duration::from_secs(hot_protect_hours.saturating_mul(3600)))
+        .unwrap_or(SystemTime::UNIX_EPOCH);
+    let inc_cutoff = now
+        .checked_sub(Duration::from_secs(inc_keep_days.saturating_mul(86_400)))
+        .unwrap_or(SystemTime::UNIX_EPOCH)
+        .min(hot_cutoff);
+    let unit_cutoff = now
+        .checked_sub(Duration::from_secs(keep_days.saturating_mul(86_400)))
+        .unwrap_or(SystemTime::UNIX_EPOCH)
+        .min(hot_cutoff);
+
+    let profiles = discover_profile_dirs(target_dir);
+
+    let mut reclaimed_bytes: u64 = 0;
+    let mut removed_incremental: usize = 0;
+    let mut removed_units: usize = 0;
+
+    // 保留用于第 3 阶段（LRU 水位线/低盘压）淘汰的候选条目（均已排除 24h 热窗口）
+    let mut lru_incremental: Vec<IncrementalCandidate> = Vec::new();
+    let mut lru_units: Vec<UnitCandidate> = Vec::new();
+
+    for profile in &profiles {
+        // 第 1 层：优先清理过期 incremental/ 会话
+        let inc_dir = profile.join("incremental");
+        if inc_dir.is_dir() {
+            if let Ok(entries) = fs::read_dir(&inc_dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if !path.is_dir() {
+                        continue;
+                    }
+                    let mtime = latest_mtime_shallow(&path);
+                    if mtime >= hot_cutoff {
+                        continue;
+                    }
+                    let size = dir_size(&path);
+                    if mtime < inc_cutoff {
+                        if opts.dry_run || remove_path_best_effort(&path) {
+                            reclaimed_bytes = reclaimed_bytes.saturating_add(size);
+                            removed_incremental += 1;
+                        }
+                    } else {
+                        lru_incremental.push(IncrementalCandidate { path, mtime, size });
+                    }
+                }
+            }
+        }
+
+        // 第 2 层：按 .fingerprint/ 单元成组按龄淘汰
+        let units = collect_fingerprint_units(profile);
+        for unit in units {
+            if unit.mtime >= hot_cutoff {
+                continue;
+            }
+            if unit.mtime < unit_cutoff {
+                if opts.dry_run || remove_unit_paths(&unit.paths) {
+                    reclaimed_bytes = reclaimed_bytes.saturating_add(unit.size);
+                    removed_units += 1;
+                }
+            } else {
+                lru_units.push(unit);
+            }
+        }
+    }
+
+    // 第 3 层：若剩余体积仍超容量水位线或处于低盘压，按最久未用顺序淘汰非热窗口产物
+    let mut current_size = target_size_before.saturating_sub(reclaimed_bytes);
+    let need_lru_bytes = compute_lru_need_bytes(current_size, max_size_bytes, disk, threshold);
+    if need_lru_bytes > 0 {
+        let mut remaining_need = need_lru_bytes;
+
+        lru_incremental.sort_by_key(|c| c.mtime);
+        for cand in lru_incremental {
+            if remaining_need == 0 {
+                break;
+            }
+            if opts.dry_run || remove_path_best_effort(&cand.path) {
+                reclaimed_bytes = reclaimed_bytes.saturating_add(cand.size);
+                current_size = current_size.saturating_sub(cand.size);
+                remaining_need = remaining_need.saturating_sub(cand.size);
+                removed_incremental += 1;
+            }
+        }
+
+        lru_units.sort_by_key(|u| u.mtime);
+        for unit in lru_units {
+            if remaining_need == 0 {
+                break;
+            }
+            if opts.dry_run || remove_unit_paths(&unit.paths) {
+                reclaimed_bytes = reclaimed_bytes.saturating_add(unit.size);
+                current_size = current_size.saturating_sub(unit.size);
+                remaining_need = remaining_need.saturating_sub(unit.size);
+                removed_units += 1;
+            }
+        }
+    }
+
+    if !opts.dry_run {
+        let _ = write_stamp_file(target_dir);
+    }
+
+    let outcome = if opts.dry_run {
+        PruneOutcome::DryRun
+    } else if reclaimed_bytes > 0 || removed_incremental > 0 || removed_units > 0 {
+        PruneOutcome::Pruned
+    } else {
+        PruneOutcome::NothingToPrune
+    };
+
+    Ok(TargetPruneReport {
+        target_dir: target_dir.display().to_string(),
+        outcome,
+        trigger,
+        dry_run: opts.dry_run,
+        reclaimed_bytes,
+        removed_incremental,
+        removed_units,
+        target_size_before,
+        target_size_after: current_size,
+        disk_available_bytes: disk.map(|d| d.available_bytes),
+        disk_total_bytes: disk.map(|d| d.total_bytes),
+        disk_pressure_threshold_bytes: threshold,
+        lang: lang.as_str().to_string(),
+    })
+}
+
+/// 格式化人类可读的完整修剪报告（严格双语，`en` 模式零汉字）
+pub fn format_prune_report(report: &TargetPruneReport, lang: Lang) -> String {
+    let reclaimed = format_bytes(report.reclaimed_bytes);
+    let before = format_bytes(report.target_size_before);
+    let after = format_bytes(report.target_size_after);
+    match lang {
+        Lang::En => match report.outcome {
+            PruneOutcome::Pruned => format!(
+                "[target-prune] Reclaimed {reclaimed} ({before} -> {after}) in {} (removed {} incremental sessions, {} stale artifact units).",
+                report.target_dir, report.removed_incremental, report.removed_units
+            ),
+            PruneOutcome::DryRun => format!(
+                "[target-prune] Dry run in {}: would reclaim {reclaimed} ({before} -> {after}; {} incremental sessions, {} stale artifact units).",
+                report.target_dir, report.removed_incremental, report.removed_units
+            ),
+            PruneOutcome::NoTarget => format!(
+                "[target-prune] Target directory does not exist yet: {}",
+                report.target_dir
+            ),
+            PruneOutcome::Disabled => {
+                "[target-prune] Skipped (disabled via PENGJ_TARGET_PRUNE=0).".to_string()
+            }
+            PruneOutcome::CiSkipped => "[target-prune] Skipped in CI environment.".to_string(),
+            PruneOutcome::CooldownSkipped => {
+                "[target-prune] Skipped (within cooldown and disk space is healthy).".to_string()
+            }
+            PruneOutcome::LockBusy => format!(
+                "[target-prune] Skipped because {} is locked by an active Cargo build or IDE.",
+                report.target_dir
+            ),
+            PruneOutcome::NothingToPrune => format!(
+                "[target-prune] No stale artifacts to prune in {} (current size: {before}).",
+                report.target_dir
+            ),
+        },
+        Lang::Zh => match report.outcome {
+            PruneOutcome::Pruned => format!(
+                "[target-prune] 已在 {} 回收 {reclaimed}（{before} -> {after}；清理 {} 个旧增量会话、{} 组陈旧产物单元）。",
+                report.target_dir, report.removed_incremental, report.removed_units
+            ),
+            PruneOutcome::DryRun => format!(
+                "[target-prune] 预览 {}：预计回收 {reclaimed}（{before} -> {after}；{} 个旧增量会话、{} 组陈旧产物单元）。",
+                report.target_dir, report.removed_incremental, report.removed_units
+            ),
+            PruneOutcome::NoTarget => format!(
+                "[target-prune] 目标目录尚不存在：{}",
+                report.target_dir
+            ),
+            PruneOutcome::Disabled => {
+                "[target-prune] 已跳过（PENGJ_TARGET_PRUNE=0 关闭了自动修剪）。".to_string()
+            }
+            PruneOutcome::CiSkipped => "[target-prune] 已跳过（CI 环境不执行自动修剪）。".to_string(),
+            PruneOutcome::CooldownSkipped => {
+                "[target-prune] 已跳过（未满冷却周期且磁盘余量充足）。".to_string()
+            }
+            PruneOutcome::LockBusy => format!(
+                "[target-prune] 已跳过（{} 正被其他 Cargo 构建或 IDE 持锁占用）。",
+                report.target_dir
+            ),
+            PruneOutcome::NothingToPrune => format!(
+                "[target-prune] {} 暂无可回收的陈旧产物（当前体积：{before}）。",
+                report.target_dir
+            ),
+        },
+    }
+}
+
+/// `--auto` 模式下的静默/单行摘要：仅在真正回收了空间时返回单行提示
+pub fn format_prune_auto_line(report: &TargetPruneReport, lang: Lang) -> Option<String> {
+    if report.outcome != PruneOutcome::Pruned || report.reclaimed_bytes == 0 {
+        return None;
+    }
+    Some(format_prune_report(report, lang))
+}
+
+/// 格式化字节数为人类可读字符串（如 `3.4 GiB`、`512.0 MiB`）
+pub fn format_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let b = bytes as f64;
+    if b >= GIB {
+        format!("{:.1} GiB", b / GIB)
+    } else if b >= MIB {
+        format!("{:.1} MiB", b / MIB)
+    } else if b >= KIB {
+        format!("{:.1} KiB", b / KIB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+struct IncrementalCandidate {
+    path: PathBuf,
+    mtime: SystemTime,
+    size: u64,
+}
+
+struct UnitCandidate {
+    paths: Vec<PathBuf>,
+    mtime: SystemTime,
+    size: u64,
+}
+
+enum LockAcquire {
+    Acquired(File),
+    Busy,
+    Unavailable,
+}
+
+fn try_acquire_cargo_lock(target_dir: &Path) -> LockAcquire {
+    let lock_path = target_dir.join(CARGO_LOCK_FILE);
+    let Ok(file) = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+    else {
+        return LockAcquire::Unavailable;
+    };
+    match file.try_lock() {
+        Ok(()) => LockAcquire::Acquired(file),
+        Err(std::fs::TryLockError::WouldBlock) => LockAcquire::Busy,
+        Err(std::fs::TryLockError::Error(_)) => LockAcquire::Unavailable,
+    }
+}
+
+fn is_cooldown_due(target_dir: &Path, now: SystemTime, cooldown_days: u64) -> bool {
+    let stamp = target_dir.join(PRUNE_STAMP_FILE);
+    let Ok(meta) = fs::metadata(&stamp) else {
+        return true;
+    };
+    let Ok(modified) = meta.modified() else {
+        return true;
+    };
+    let elapsed = now.duration_since(modified).unwrap_or(Duration::ZERO);
+    elapsed >= Duration::from_secs(cooldown_days.saturating_mul(86_400))
+}
+
+fn write_stamp_file(target_dir: &Path) -> std::io::Result<()> {
+    let stamp = target_dir.join(PRUNE_STAMP_FILE);
+    fs::write(stamp, b"ok\n")
+}
+
+fn compute_lru_need_bytes(
+    current_size: u64,
+    max_size_bytes: u64,
+    disk: Option<DiskSpace>,
+    threshold: Option<u64>,
+) -> u64 {
+    let over_cap = current_size.saturating_sub(max_size_bytes);
+    let disk_deficit = match (disk, threshold) {
+        (Some(d), Some(th)) if d.total_bytes > 0 && d.available_bytes < th => {
+            th.saturating_sub(d.available_bytes)
+        }
+        _ => 0,
+    };
+    over_cap.max(disk_deficit)
+}
+
+/// 发现 `target/` 下最多两层深度的 profile 目录（如 `debug/`、`release/`、`<triple>/debug/`）
+fn discover_profile_dirs(target_dir: &Path) -> Vec<PathBuf> {
+    let mut profiles = Vec::new();
+    let Ok(level1) = fs::read_dir(target_dir) else {
+        return profiles;
+    };
+    for entry in level1.flatten() {
+        let p1 = entry.path();
+        if !p1.is_dir() {
+            continue;
+        }
+        if is_profile_dir(&p1) {
+            profiles.push(p1);
+            continue;
+        }
+        if let Ok(level2) = fs::read_dir(&p1) {
+            for sub in level2.flatten() {
+                let p2 = sub.path();
+                if p2.is_dir() && is_profile_dir(&p2) {
+                    profiles.push(p2);
+                }
+            }
+        }
+    }
+    profiles
+}
+
+fn is_profile_dir(dir: &Path) -> bool {
+    dir.join(".fingerprint").is_dir() || dir.join("incremental").is_dir()
+}
+
+/// 收集某个 profile 目录下的 `.fingerprint/<unit>` 单元及其关联的 `deps/`、`build/` 路径
+fn collect_fingerprint_units(profile_dir: &Path) -> Vec<UnitCandidate> {
+    let fp_dir = profile_dir.join(".fingerprint");
+    let Ok(fp_entries) = fs::read_dir(&fp_dir) else {
+        return Vec::new();
+    };
+
+    // 预扫描 deps/ 文件列表（文件名 + 路径 + 大小），避免每个 unit 重复 read_dir
+    let deps_dir = profile_dir.join("deps");
+    let mut deps_files: Vec<(String, PathBuf, u64)> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&deps_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                deps_files.push((name.to_string(), path, size));
+            }
+        }
+    }
+
+    let build_dir = profile_dir.join("build");
+    let mut units = Vec::new();
+
+    for entry in fp_entries.flatten() {
+        let unit_fp_path = entry.path();
+        if !unit_fp_path.is_dir() {
+            continue;
+        }
+        let Some(unit_name) = unit_fp_path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let mtime = latest_mtime_shallow(&unit_fp_path);
+        let mut paths = vec![unit_fp_path.clone()];
+        let mut size = dir_size(&unit_fp_path);
+
+        // 提取尾部 16 位十六进制哈希后缀（如 `serde-0123456789abcdef` -> `-0123456789abcdef`）
+        if let Some(hash_suffix) = extract_unit_hash_suffix(unit_name) {
+            for (fname, fpath, fsize) in &deps_files {
+                if fname.contains(hash_suffix) {
+                    paths.push(fpath.clone());
+                    size = size.saturating_add(*fsize);
+                }
+            }
+        }
+
+        let unit_build_path = build_dir.join(unit_name);
+        if unit_build_path.is_dir() {
+            size = size.saturating_add(dir_size(&unit_build_path));
+            paths.push(unit_build_path);
+        }
+
+        units.push(UnitCandidate { paths, mtime, size });
+    }
+
+    units
+}
+
+fn extract_unit_hash_suffix(unit_name: &str) -> Option<&str> {
+    let idx = unit_name.rfind('-')?;
+    let suffix = &unit_name[idx + 1..];
+    if suffix.len() >= 8 && suffix.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(&unit_name[idx..])
+    } else {
+        None
+    }
+}
+
+fn latest_mtime_shallow(dir: &Path) -> SystemTime {
+    let mut latest: Option<SystemTime> = None;
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if let Ok(modified) = entry.metadata().and_then(|m| m.modified()) {
+                latest = Some(match latest {
+                    Some(prev) if prev >= modified => prev,
+                    _ => modified,
+                });
+            }
+        }
+    }
+    latest.unwrap_or_else(|| {
+        fs::metadata(dir)
+            .and_then(|m| m.modified())
+            .unwrap_or(SystemTime::UNIX_EPOCH)
+    })
+}
+
+fn dir_size(path: &Path) -> u64 {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.file_type().is_symlink() {
+        return 0;
+    }
+    if meta.is_file() {
+        return meta.len();
+    }
+    let mut total: u64 = 0;
+    if let Ok(entries) = fs::read_dir(path) {
+        for entry in entries.flatten() {
+            total = total.saturating_add(dir_size(&entry.path()));
+        }
+    }
+    total
+}
+
+fn remove_path_best_effort(path: &Path) -> bool {
+    if path.is_dir() {
+        fs::remove_dir_all(path).is_ok()
+    } else if path.exists() {
+        fs::remove_file(path).is_ok()
+    } else {
+        false
+    }
+}
+
+fn remove_unit_paths(paths: &[PathBuf]) -> bool {
+    let mut any_removed = false;
+    for path in paths {
+        if remove_path_best_effort(path) {
+            any_removed = true;
+        }
+    }
+    any_removed
+}
+
+fn resolve_lang(project_dir: &Path, override_lang: Option<Lang>) -> Lang {
+    if let Some(l) = override_lang {
+        return l;
+    }
+    ProjectManifest::load(project_dir)
+        .ok()
+        .and_then(|m| {
+            m.options
+                .get("skill_lang")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        })
+        .and_then(|s| Lang::parse(&s))
+        .unwrap_or(Lang::Zh)
+}
+
+fn resolve_keep_days(cli_val: Option<u64>) -> u64 {
+    cli_val
+        .or_else(|| {
+            std::env::var("PENGJ_TARGET_KEEP_DAYS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+        })
+        .unwrap_or(DEFAULT_KEEP_DAYS)
+}
+
+fn resolve_max_size_bytes(cli_val: Option<u64>) -> u64 {
+    cli_val
+        .or_else(|| {
+            std::env::var("PENGJ_TARGET_MAX_GB")
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .and_then(|gb| gb.checked_mul(1024 * 1024 * 1024))
+        })
+        .unwrap_or(DEFAULT_MAX_SIZE_BYTES)
+}
+
+fn is_env_falsy(key: &str) -> bool {
+    std::env::var(key).ok().is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "off" | "no"
+        )
+    })
+}
+
+fn is_env_truthy(key: &str) -> bool {
+    std::env::var(key).ok().is_some_and(|v| {
+        let s = v.trim().to_ascii_lowercase();
+        !s.is_empty() && !matches!(s.as_str(), "0" | "false" | "off" | "no")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::FileTimes;
+
+    const GIB: u64 = 1024 * 1024 * 1024;
+
+    fn set_mtime(path: &Path, time: SystemTime) {
+        let file = OpenOptions::new().write(true).open(path).unwrap();
+        file.set_times(FileTimes::new().set_modified(time)).unwrap();
+    }
+
+    fn write_aged_file(path: &Path, bytes: &[u8], mtime: SystemTime) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, bytes).unwrap();
+        set_mtime(path, mtime);
+    }
+
+    fn make_synthetic_target(name: &str, now: SystemTime) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("pengj-target-prune-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let debug = root.join("debug");
+
+        let old_20d = now - Duration::from_secs(20 * 86_400);
+        let old_5d = now - Duration::from_secs(5 * 86_400);
+        let recent_1h = now - Duration::from_secs(3600);
+
+        // 1. 过期 incremental（5 天前 > 默认 3 天）
+        write_aged_file(
+            &debug.join("incremental/old_crate-1111/s-old.bin"),
+            &vec![b'a'; 2048],
+            old_5d,
+        );
+        // 2. 近期 incremental（1 小时前 < 24h 热保护）
+        write_aged_file(
+            &debug.join("incremental/hot_crate-2222/s-hot.bin"),
+            &vec![b'b'; 1024],
+            recent_1h,
+        );
+        // 3. 过期依赖单元（20 天前 > 默认 14 天）
+        write_aged_file(
+            &debug.join(".fingerprint/old_dep-0123456789abcdef/lib-old_dep"),
+            &vec![b'c'; 256],
+            old_20d,
+        );
+        write_aged_file(
+            &debug.join("deps/libold_dep-0123456789abcdef.rlib"),
+            &vec![b'd'; 4096],
+            old_20d,
+        );
+        write_aged_file(
+            &debug.join("build/old_dep-0123456789abcdef/out"),
+            &vec![b'e'; 512],
+            old_20d,
+        );
+        // 4. 较新但非热窗口依赖单元（5 天前，用于测试 LRU）
+        write_aged_file(
+            &debug.join(".fingerprint/mid_dep-aaaa1111bbbb2222/lib-mid_dep"),
+            &vec![b'f'; 256],
+            old_5d,
+        );
+        write_aged_file(
+            &debug.join("deps/libmid_dep-aaaa1111bbbb2222.rlib"),
+            &vec![b'g'; 8192],
+            old_5d,
+        );
+        // 5. 热窗口依赖单元（1 小时前，绝不可误删）
+        write_aged_file(
+            &debug.join(".fingerprint/hot_dep-fedcba9876543210/lib-hot_dep"),
+            &vec![b'h'; 256],
+            recent_1h,
+        );
+        write_aged_file(
+            &debug.join("deps/libhot_dep-fedcba9876543210.rlib"),
+            &vec![b'i'; 4096],
+            recent_1h,
+        );
+
+        root
+    }
+
+    #[test]
+    fn adaptive_disk_pressure_handles_large_and_small_volumes() {
+        // 1 TB 大盘 -> 封顶 50 GiB
+        assert_eq!(disk_pressure_threshold(1024 * GIB), 50 * GIB);
+        // 100 GiB 小盘 / WSL2 -> 15 GiB
+        assert_eq!(disk_pressure_threshold(100 * GIB), 15 * GIB);
+        // 20 GiB 临时虚拟机 -> 3 GiB
+        assert_eq!(disk_pressure_threshold(20 * GIB), 3 * GIB);
+
+        assert!(is_disk_under_pressure(DiskSpace {
+            available_bytes: 10 * GIB,
+            total_bytes: 100 * GIB,
+        }));
+        assert!(!is_disk_under_pressure(DiskSpace {
+            available_bytes: 20 * GIB,
+            total_bytes: 100 * GIB,
+        }));
+    }
+
+    #[test]
+    fn parse_size_bytes_supports_common_units() {
+        assert_eq!(parse_size_bytes("20G"), Some(20 * GIB));
+        assert_eq!(parse_size_bytes("20gib"), Some(20 * GIB));
+        assert_eq!(parse_size_bytes("512M"), Some(512 * 1024 * 1024));
+        assert_eq!(parse_size_bytes("4096"), Some(4096));
+        assert_eq!(parse_size_bytes("bad"), None);
+    }
+
+    #[test]
+    fn dry_run_and_tiered_prune_preserve_recent_deps() {
+        let now = SystemTime::now();
+        let target = make_synthetic_target("tiered", now);
+        let healthy_disk = Some(DiskSpace {
+            available_bytes: 200 * GIB,
+            total_bytes: 500 * GIB,
+        });
+
+        // 先测 dry-run：统计待回收，但不删除磁盘文件
+        let dry = prune_target_with_context(
+            &target,
+            &TargetPruneOptions {
+                dry_run: true,
+                ..Default::default()
+            },
+            Lang::En,
+            now,
+            healthy_disk,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(dry.outcome, PruneOutcome::DryRun);
+        assert_eq!(dry.removed_incremental, 1);
+        assert_eq!(dry.removed_units, 1);
+        assert!(dry.reclaimed_bytes >= 2048 + 4096);
+        assert!(target
+            .join("debug/deps/libold_dep-0123456789abcdef.rlib")
+            .exists());
+        let en_msg = format_prune_report(&dry, Lang::En);
+        assert!(!crate::i18n_audit::contains_han(&en_msg));
+
+        // 再测真实修剪：清旧增量与 20 天旧单元，保留 5 天与 1 小时依赖
+        let real = prune_target_with_context(
+            &target,
+            &TargetPruneOptions::default(),
+            Lang::Zh,
+            now,
+            healthy_disk,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(real.outcome, PruneOutcome::Pruned);
+        assert!(!target.join("debug/incremental/old_crate-1111").exists());
+        assert!(target.join("debug/incremental/hot_crate-2222").exists());
+        assert!(!target
+            .join("debug/deps/libold_dep-0123456789abcdef.rlib")
+            .exists());
+        assert!(!target.join("debug/build/old_dep-0123456789abcdef").exists());
+        assert!(target
+            .join("debug/deps/libmid_dep-aaaa1111bbbb2222.rlib")
+            .exists());
+        assert!(target
+            .join("debug/deps/libhot_dep-fedcba9876543210.rlib")
+            .exists());
+        assert!(target.join(PRUNE_STAMP_FILE).exists());
+
+        let _ = fs::remove_dir_all(&target);
+    }
+
+    #[test]
+    fn lru_evicts_mid_aged_units_but_protects_hot_window() {
+        let now = SystemTime::now();
+        let target = make_synthetic_target("lru", now);
+        let healthy_disk = Some(DiskSpace {
+            available_bytes: 200 * GIB,
+            total_bytes: 500 * GIB,
+        });
+
+        // 设极小 max_size_bytes = 1024：应连同 5 天前的 mid_dep 一起按 LRU 淘汰，
+        // 但 1 小时前的 hot_dep 与 hot_crate 仍受 24h 热窗硬保护
+        let rep = prune_target_with_context(
+            &target,
+            &TargetPruneOptions {
+                max_size_bytes: Some(1024),
+                ..Default::default()
+            },
+            Lang::Zh,
+            now,
+            healthy_disk,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(rep.outcome, PruneOutcome::Pruned);
+        assert!(!target
+            .join("debug/deps/libmid_dep-aaaa1111bbbb2222.rlib")
+            .exists());
+        assert!(target
+            .join("debug/deps/libhot_dep-fedcba9876543210.rlib")
+            .exists());
+        assert!(target.join("debug/incremental/hot_crate-2222").exists());
+
+        let _ = fs::remove_dir_all(&target);
+    }
+
+    #[test]
+    fn auto_mode_respects_cooldown_disk_pressure_and_lock_busy() {
+        let now = SystemTime::now();
+        let target = make_synthetic_target("auto", now);
+        write_stamp_file(&target).unwrap();
+
+        let healthy_disk = Some(DiskSpace {
+            available_bytes: 200 * GIB,
+            total_bytes: 500 * GIB,
+        });
+        let low_disk = Some(DiskSpace {
+            available_bytes: 5 * GIB,
+            total_bytes: 100 * GIB,
+        });
+
+        // 1. 刚修剪过且盘空间充足 -> 冷却跳过
+        let skip = prune_target_with_context(
+            &target,
+            &TargetPruneOptions {
+                auto: true,
+                ..Default::default()
+            },
+            Lang::Zh,
+            now,
+            healthy_disk,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(skip.outcome, PruneOutcome::CooldownSkipped);
+
+        // 2. 低盘压但 .cargo-lock 被占用 -> 非阻塞跳过
+        let lock_file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(target.join(CARGO_LOCK_FILE))
+            .unwrap();
+        lock_file.try_lock().unwrap();
+
+        let busy = prune_target_with_context(
+            &target,
+            &TargetPruneOptions {
+                auto: true,
+                ..Default::default()
+            },
+            Lang::Zh,
+            now,
+            low_disk,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(busy.outcome, PruneOutcome::LockBusy);
+        drop(lock_file);
+
+        // 3. 释放锁后低盘压立即触发修剪
+        let triggered = prune_target_with_context(
+            &target,
+            &TargetPruneOptions {
+                auto: true,
+                ..Default::default()
+            },
+            Lang::Zh,
+            now,
+            low_disk,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(triggered.outcome, PruneOutcome::Pruned);
+        assert_eq!(triggered.trigger, PruneTrigger::DiskPressure);
+
+        let _ = fs::remove_dir_all(&target);
+    }
+}

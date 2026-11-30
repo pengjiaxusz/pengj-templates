@@ -25,6 +25,15 @@ pub enum Lang {
 }
 
 impl Lang {
+    /// 解析显式传入的语言代码（仅接受 `zh` / `en`，忽略首尾空白与大小写）。
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "zh" => Some(Lang::Zh),
+            "en" => Some(Lang::En),
+            _ => None,
+        }
+    }
+
     /// 从 `skill_lang` 读；缺省按中文（模板的既有默认）。
     pub fn from_skill_lang(value: Option<&str>) -> Self {
         match value {

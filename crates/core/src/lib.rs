@@ -19,6 +19,7 @@ pub(crate) mod setup_ephemeral;
 pub(crate) mod setup_tools;
 pub mod subrepo;
 pub mod subrepo_check;
+pub mod target_prune;
 pub(crate) mod toml_merge;
 pub mod worktree;
 pub mod worktree_create;
@@ -53,6 +54,12 @@ pub use setup::{
 pub use subrepo::{DependencyMode, SubrepoEntry, SubrepoRegistry, SUBREPO_REGISTRY_REL};
 pub use subrepo_check::{
     check_project, check_project_with_lang, CheckItem, CheckLevel, CheckReport,
+};
+pub use target_prune::{
+    disk_pressure_threshold, format_bytes, format_prune_auto_line, format_prune_report,
+    inspect_target_health, is_disk_under_pressure, parse_size_bytes, prune_target,
+    prune_target_with_context, resolve_target_dir, PruneOutcome, PruneTrigger,
+    TargetHealthSnapshot, TargetPruneOptions, TargetPruneReport,
 };
 pub use worktree::{
     check_shared_target, conflicting_override, ensure_shared_target, main_worktree,
