@@ -20,13 +20,21 @@ check *ARGS:
 check *ARGS:
     {{ shared_sh() }}cargo clippy --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
 
-# {% if options["skill_lang"] == "en" %}Test{% else %}测试{% endif %}
+# {% if options["skill_lang"] == "en" %}Test (cargo-nextest){% else %}测试（cargo-nextest）{% endif %}
 [windows]
 test *ARGS:
-    @{{ shared_win() }}bque run -- cargo test --all-features {% raw %}{{ARGS}}{% endraw %}
+    @{{ shared_win() }}bque run -- cargo nextest run --all-features {% raw %}{{ARGS}}{% endraw %}
 [unix]
 test *ARGS:
-    {{ shared_sh() }}cargo test --all-features {% raw %}{{ARGS}}{% endraw %}
+    {{ shared_sh() }}cargo nextest run --all-features {% raw %}{{ARGS}}{% endraw %}
+
+# {% if options["skill_lang"] == "en" %}Doctests only (cargo-nextest does not run doctests){% else %}文档测试（仅用于 doctest；cargo-nextest 不执行文档测试）{% endif %}
+[windows]
+test-doc *ARGS:
+    @{{ shared_win() }}bque run -- cargo test --doc --all-features {% raw %}{{ARGS}}{% endraw %}
+[unix]
+test-doc *ARGS:
+    {{ shared_sh() }}cargo test --doc --all-features {% raw %}{{ARGS}}{% endraw %}
 
 # {% if options["skill_lang"] == "en" %}Benchmark (suspends background builds for a clean CPU environment){% else %}专项基准测试（自动挂起后台编译，提供纯净 CPU 环境）{% endif %}
 [windows]
@@ -53,13 +61,21 @@ check *ARGS:
 check *ARGS:
     {{ shared_sh() }}cargo clippy --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
 
-# {% if options["skill_lang"] == "en" %}Test{% else %}测试{% endif %}
+# {% if options["skill_lang"] == "en" %}Test (cargo-nextest){% else %}测试（cargo-nextest）{% endif %}
 [windows]
 test *ARGS:
-    @{{ shared_win() }}cargo test --all-features {% raw %}{{ARGS}}{% endraw %}
+    @{{ shared_win() }}cargo nextest run --all-features {% raw %}{{ARGS}}{% endraw %}
 [unix]
 test *ARGS:
-    {{ shared_sh() }}cargo test --all-features {% raw %}{{ARGS}}{% endraw %}
+    {{ shared_sh() }}cargo nextest run --all-features {% raw %}{{ARGS}}{% endraw %}
+
+# {% if options["skill_lang"] == "en" %}Doctests only (cargo-nextest does not run doctests){% else %}文档测试（仅用于 doctest；cargo-nextest 不执行文档测试）{% endif %}
+[windows]
+test-doc *ARGS:
+    @{{ shared_win() }}cargo test --doc --all-features {% raw %}{{ARGS}}{% endraw %}
+[unix]
+test-doc *ARGS:
+    {{ shared_sh() }}cargo test --doc --all-features {% raw %}{{ARGS}}{% endraw %}
 
 # {% if options["skill_lang"] == "en" %}Benchmark{% else %}专项基准测试{% endif %}
 [windows]
@@ -77,9 +93,13 @@ build *ARGS:
 check *ARGS:
     cargo clippy --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
 
-# {% if options["skill_lang"] == "en" %}Test{% else %}测试{% endif %}
+# {% if options["skill_lang"] == "en" %}Test (cargo-nextest){% else %}测试（cargo-nextest）{% endif %}
 test *ARGS:
-    cargo test --all-features {% raw %}{{ARGS}}{% endraw %}
+    cargo nextest run --all-features {% raw %}{{ARGS}}{% endraw %}
+
+# {% if options["skill_lang"] == "en" %}Doctests only (cargo-nextest does not run doctests){% else %}文档测试（仅用于 doctest；cargo-nextest 不执行文档测试）{% endif %}
+test-doc *ARGS:
+    cargo test --doc --all-features {% raw %}{{ARGS}}{% endraw %}
 
 # {% if options["skill_lang"] == "en" %}Benchmark{% else %}专项基准测试{% endif %}
 bench *ARGS:

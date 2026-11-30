@@ -1,5 +1,4 @@
 name = "Rust 工作区"
 description = "Rust 多 Crate 工作区：工作区 Cargo.toml、clippy/rustfmt 统一规范、可选 sccache/lld 优化、.pengj-templates/just/rust-workspace.just 语言配方"
 depends = ["common", "just"]
-update_ignore = ["Cargo.toml", "rust-toolchain.toml"]
-
+update_ignore = ["Cargo.toml", "rust-toolchain.toml", ".config/nextest.toml"]

@@ -20,7 +20,8 @@ Applies when `bque` is in the project's `layers`. On Windows the recipe takes th
 | `cargo run` | `just run` | `bque run -- cargo run …` | `cargo run …` |
 | `cargo build --release` | `just build` | `bque run -- cargo build …` | `cargo build …` |
 | `cargo clippy --all-targets …` | `just check` | `bque run -- cargo clippy …` | `cargo clippy …` |
-| `cargo test` | `just test` | `bque run -- cargo test …` | `cargo test …` |
+| `cargo nextest run` | `just test` | `bque run -- cargo nextest run …` | `cargo nextest run …` |
+| `cargo test --doc` | `just test-doc` | `bque run -- cargo test --doc …` | `cargo test --doc …` |
 | `cargo bench` | `just bench` | `bque bench -- cargo bench …` | `cargo bench …` |
 | `cmake --build <dir>` | `just build` | `bque run -- cmake --build …` | `cmake --build …` |
 | `ninja -C <dir> <target>` | `just test-build <target>` | `bque run -- ninja -C …` | `ninja -C …` |
@@ -33,6 +34,11 @@ Applies when `bque` is in the project's `layers`. On Windows the recipe takes th
 Ad-hoc commands have no wrapper recipe: a `just` wrapper can forward the command but not bque's own
 flags (`--cwd`, `--observer`, `--priority`), so the shell is the right place. Promote a recurring one
 to a recipe of its own.
+
+**`cargo-nextest` argument pitfalls**:
+- Use `--no-capture` (not `-- --nocapture`) and `--run-ignored only` (not `-- --ignored`);
+- Use `-E '<expr>'` for filter expressions (e.g. `just test -E 'test(foo)'`);
+- Use `just test-doc` (`cargo test --doc`) for doctests only (`cargo-nextest` does not run doctests).
 
 ## 2. Attribute pairs
 
@@ -78,7 +84,8 @@ This is the current layer's legitimate downgrade, not the recommended end state.
 | `cargo run` | `just run` | `bque run -- cargo run …` | `cargo run …` |
 | `cargo build --release` | `just build` | `bque run -- cargo build …` | `cargo build …` |
 | `cargo clippy --all-targets …` | `just check` | `bque run -- cargo clippy …` | `cargo clippy …` |
-| `cargo test` | `just test` | `bque run -- cargo test …` | `cargo test …` |
+| `cargo nextest run` | `just test` | `bque run -- cargo nextest run …` | `cargo nextest run …` |
+| `cargo test --doc` | `just test-doc` | `bque run -- cargo test --doc …` | `cargo test --doc …` |
 | `cargo bench` | `just bench` | `bque bench -- cargo bench …` | `cargo bench …` |
 | `cmake --build <dir>` | `just build` | `bque run -- cmake --build …` | `cmake --build …` |
 | `ninja -C <dir> <target>` | `just test-build <target>` | `bque run -- ninja -C …` | `ninja -C …` |
@@ -90,6 +97,11 @@ This is the current layer's legitimate downgrade, not the recommended end state.
 
 临时命令不设包装配方：`just` 包装只能转发命令，传不进 bque 自己的 `--cwd` / `--observer` /
 `--priority`，这类调用本来就该在命令行里写。反复要用的，就单独写成一条配方。
+
+**`cargo-nextest` 参数防踩坑**：
+- 输出日志用 `--no-capture`（而非 `-- --nocapture`），跑忽略用例用 `--run-ignored only`（而非 `-- --ignored`）；
+- 过滤用例用 `-E '<表达式>'`（如 `just test -E 'test(foo)'`）；
+- 文档测试请走独立入口 `just test-doc`（`cargo test --doc`，`cargo-nextest` 不执行 doctest）。
 
 ## 2. 属性成对
 
