@@ -19,6 +19,11 @@ desc = "Rust 包管理器（rustup 自带）"
 check = ["--version"]
 
 [[required]]
+name = "cargo-nextest"
+desc = "Rust 下一代测试运行器（cargo binstall cargo-nextest 或 cargo install cargo-nextest --locked）"
+check = ["--version"]
+
+[[required]]
 name = "just"
 desc = "任务运行器（cargo install just 或 scoop 安装）"
 check = ["--version"]

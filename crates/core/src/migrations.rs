@@ -93,6 +93,16 @@ pub const MIGRATIONS: &[MigrationNote] = &[
                  `pengj-templates-cli gate hooks install`，项目自定义检查继续放 \
                  `.pengj-templates/scripts/doctor.d/`",
     },
+    MigrationNote {
+        version: "0.90.0",
+        summary: "`rust` / `rust-workspace` 层强制切换为 `cargo-nextest` 执行单元测试与集成测试\
+                  （零回退，仅文档测试 `--doc` 保留 `cargo test`），新增 `.config/nextest.toml` 基线；\
+                  `doctor` 将 `cargo-nextest` 纳入必查项（缺失即报错），并对根 `justfile`、\
+                  `.pengj-templates/just/*.just` 及 `.github/workflows/*.yml` 中的裸 `cargo test` 发出警告",
+        action: "运行 `pengj-templates-cli setup` 安装 0.9 系列预编译 `cargo-nextest`（不走 `cargo install` \
+                 源码编译），再跑 `just doctor` 按提示将自定义 `justfile` 与 CI 工作流中的裸 `cargo test` \
+                 改为 `cargo nextest run`（文档测试保留 `cargo test --doc`）",
+    },
 ];
 
 /// 当前工具的版本（crate 版本即发布版本）
@@ -191,5 +201,16 @@ mod tests {
             assert!(!note.summary.trim().is_empty());
             assert!(!note.action.trim().is_empty());
         }
+    }
+
+    #[test]
+    fn includes_0_90_0_mandatory_nextest_migration_note() {
+        let notes = notes_between("0.89.0", "0.90.0");
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].version, "0.90.0");
+        assert!(notes[0].summary.contains("cargo-nextest"));
+        assert!(notes[0].summary.contains(".config/nextest.toml"));
+        assert!(notes[0].action.contains("pengj-templates-cli setup"));
+        assert!(notes[0].action.contains("cargo test"));
     }
 }

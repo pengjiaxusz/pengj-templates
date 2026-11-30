@@ -134,6 +134,6 @@ pengj-templates-cli subrepo list --dir .
 # cargo check --workspace
 
 # 自动化测试与卫生门禁
-# cargo test --workspace
+# cargo nextest run --workspace
 # pwsh tools/hygiene.ps1
 ```

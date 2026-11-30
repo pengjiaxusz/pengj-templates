@@ -138,13 +138,17 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
         items.push(check_pwsh_tool(lang));
     }
 
-    // 4. rust / rust-workspace 层：cargo、rustc（Linux 启用 use_lld 时额外检查 ld.lld）
+    // 4. rust / rust-workspace 层：cargo、rustc、cargo-nextest（Linux 启用 use_lld 时额外检查 ld.lld）与裸 cargo test 静态扫描
     if has_layer(&manifest, "rust") || has_layer(&manifest, "rust-workspace") {
         items.push(check_cargo_tool(lang));
         items.push(check_rustc_tool(lang));
+        items.push(check_nextest_tool(lang));
         #[cfg(target_os = "linux")]
         if uses_lld(&manifest) {
             items.push(check_lld_tool(lang));
+        }
+        if let Some(item) = check_bare_cargo_test(&root, lang) {
+            items.push(item);
         }
     }
 
@@ -558,6 +562,43 @@ fn check_rustc_tool(lang: Lang) -> DoctorItem {
             summary: match lang {
                 Lang::Zh => "未找到 rustc；请安装 Rust 工具链".to_string(),
                 Lang::En => "rustc not found; install a Rust toolchain".to_string(),
+            },
+            details: Vec::new(),
+            output: None,
+        },
+    }
+}
+
+fn check_nextest_tool(lang: Lang) -> DoctorItem {
+    nextest_item_from_version(probe_tool_version("cargo-nextest", &["--version"]), lang)
+}
+
+fn nextest_item_from_version(version: Option<String>, lang: Lang) -> DoctorItem {
+    match version {
+        Some(ver) => {
+            let trimmed = ver.strip_prefix("cargo-nextest ").unwrap_or(&ver).trim();
+            DoctorItem {
+                id: "nextest".to_string(),
+                category: "tool".to_string(),
+                level: DoctorLevel::Ok,
+                summary: format!("cargo-nextest {trimmed}"),
+                details: Vec::new(),
+                output: None,
+            }
+        }
+        None => DoctorItem {
+            id: "nextest".to_string(),
+            category: "tool".to_string(),
+            level: DoctorLevel::Error,
+            summary: match lang {
+                Lang::Zh => {
+                    "未找到 cargo-nextest（Rust 层强制测试运行器，零回退）；请运行 pengj-templates-cli setup 自动安装，或下载官方 0.9 预编译包（https://get.nexte.st/0.9/linux、https://get.nexte.st/0.9/linux-arm、https://get.nexte.st/0.9/mac 或 https://get.nexte.st/0.9/windows）"
+                        .to_string()
+                }
+                Lang::En => {
+                    "cargo-nextest not found (mandatory test runner for Rust layers, no fallback); run `pengj-templates-cli setup` to install automatically, or download the official 0.9 prebuilt archive (https://get.nexte.st/0.9/linux, https://get.nexte.st/0.9/linux-arm, https://get.nexte.st/0.9/mac, or https://get.nexte.st/0.9/windows)"
+                        .to_string()
+                }
             },
             details: Vec::new(),
             output: None,
@@ -1713,6 +1754,197 @@ fn check_ci_workflows(root: &Path, lang: Lang) -> Option<DoctorItem> {
     }
 }
 
+/// 静态扫描项目内的根 `justfile`、`.pengj-templates/just/*.just` 与 `.github/workflows/*.yml`（及 `.yaml`），
+/// 检测裸 `cargo test` 调用（跳过以 `#` 开头的注释行，并放行含 `--doc` 的文档测试行）。
+///
+/// 命中时返回 `DoctorLevel::Warn`（不阻断退出码），列出命中文件与行号；未命中时返回 `Ok`（无可扫描文件时返回 `None`）。
+fn check_bare_cargo_test(root: &Path, lang: Lang) -> Option<DoctorItem> {
+    let mut targets: Vec<(String, PathBuf)> = Vec::new();
+
+    let root_justfile = root.join("justfile");
+    if root_justfile.is_file() {
+        targets.push(("justfile".to_string(), root_justfile));
+    }
+
+    let just_dir = root.join(".pengj-templates").join("just");
+    if let Ok(entries) = std::fs::read_dir(&just_dir) {
+        let mut just_files: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("just"))
+            .collect();
+        just_files.sort();
+        for p in just_files {
+            if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                targets.push((format!(".pengj-templates/just/{name}"), p));
+            }
+        }
+    }
+
+    let wf_dir = root.join(".github").join("workflows");
+    if let Ok(entries) = std::fs::read_dir(&wf_dir) {
+        let mut wf_files: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.is_file()
+                    && matches!(p.extension().and_then(|s| s.to_str()), Some("yml" | "yaml"))
+            })
+            .collect();
+        wf_files.sort();
+        for p in wf_files {
+            if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                targets.push((format!(".github/workflows/{name}"), p));
+            }
+        }
+    }
+
+    if targets.is_empty() {
+        return None;
+    }
+
+    let mut checked = 0usize;
+    let mut total_hits = 0usize;
+    let mut details = Vec::new();
+
+    for (rel, path) in targets {
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        checked += 1;
+        let hit_lines: Vec<usize> = content
+            .lines()
+            .enumerate()
+            .filter_map(|(idx, line)| line_has_bare_cargo_test(line).then_some(idx + 1))
+            .collect();
+        if hit_lines.is_empty() {
+            continue;
+        }
+        total_hits += hit_lines.len();
+        let line_list = hit_lines
+            .iter()
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let (message, remedy) = match lang {
+            Lang::Zh => (
+                format!(
+                    "第 {line_list} 行发现裸 `cargo test`（Rust 层强制使用 `cargo nextest run`，仅 `--doc` 允许保留 `cargo test`）"
+                ),
+                "改用 `cargo nextest run`（文档测试保留 `cargo test --doc`）".to_string(),
+            ),
+            Lang::En => (
+                format!(
+                    "bare `cargo test` found at line(s) {line_list} (Rust layers require `cargo nextest run`; only `--doc` may keep `cargo test`)"
+                ),
+                "switch to `cargo nextest run` (keep `cargo test --doc` for doc tests only)"
+                    .to_string(),
+            ),
+        };
+        details.push(DoctorDetail {
+            level: DoctorLevel::Warn,
+            name: rel,
+            message,
+            remedy: Some(remedy),
+        });
+    }
+
+    if checked == 0 {
+        return None;
+    }
+
+    if details.is_empty() {
+        Some(DoctorItem {
+            id: "bare-cargo-test".to_string(),
+            category: "rust".to_string(),
+            level: DoctorLevel::Ok,
+            summary: match lang {
+                Lang::Zh => {
+                    format!("裸 cargo test 扫描：已检查 {checked} 个文件，未发现裸 `cargo test`")
+                }
+                Lang::En => {
+                    format!("bare cargo test scan: {checked} file(s) checked, no bare `cargo test` found")
+                }
+            },
+            details: Vec::new(),
+            output: None,
+        })
+    } else {
+        let file_count = details.len();
+        Some(DoctorItem {
+            id: "bare-cargo-test".to_string(),
+            category: "rust".to_string(),
+            level: DoctorLevel::Warn,
+            summary: match lang {
+                Lang::Zh => format!(
+                    "裸 cargo test 扫描：在 {file_count} 个文件中发现 {total_hits} 处裸 `cargo test`（建议改用 `cargo nextest run`）"
+                ),
+                Lang::En => format!(
+                    "bare cargo test scan: found {total_hits} bare `cargo test` occurrence(s) across {file_count} file(s) (prefer `cargo nextest run`)"
+                ),
+            },
+            details,
+            output: None,
+        })
+    }
+}
+
+fn is_cli_word_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
+}
+
+/// 判断单行是否包含独立标志 `--doc`（带词边界，避免误匹配 `--document` 等）。
+fn line_has_doc_flag(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    let needle = b"--doc";
+    let mut start = 0usize;
+    while let Some(pos) = line[start..].find("--doc") {
+        let abs = start + pos;
+        let before_ok = abs == 0 || !is_cli_word_char(bytes[abs - 1]);
+        let after = abs + needle.len();
+        let after_ok = after == bytes.len() || !is_cli_word_char(bytes[after]);
+        if before_ok && after_ok {
+            return true;
+        }
+        start = abs + 1;
+    }
+    false
+}
+
+/// 判断单行是否包含裸 `cargo test` 调用：
+/// - 跳过 `trim_start` 后以 `#` 开头的注释行；
+/// - 放行包含 `--doc` 标志的行；
+/// - 要求 `cargo` 与 `test` 均满足词边界（中间允许一个或多个空白字符）。
+fn line_has_bare_cargo_test(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with('#') {
+        return false;
+    }
+    if line_has_doc_flag(trimmed) {
+        return false;
+    }
+    let bytes = trimmed.as_bytes();
+    let mut start = 0usize;
+    while let Some(pos) = trimmed[start..].find("cargo") {
+        let abs = start + pos;
+        let before_ok = abs == 0 || !is_cli_word_char(bytes[abs - 1]);
+        if before_ok {
+            let mut idx = abs + "cargo".len();
+            let ws_start = idx;
+            while idx < bytes.len() && matches!(bytes[idx], b' ' | b'\t') {
+                idx += 1;
+            }
+            if idx > ws_start && trimmed[idx..].starts_with("test") {
+                let after = idx + "test".len();
+                let after_ok = after == bytes.len() || !is_cli_word_char(bytes[after]);
+                if after_ok {
+                    return true;
+                }
+            }
+        }
+        start = abs + 1;
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1785,6 +2017,8 @@ mod tests {
         assert!(!ids.contains(&"just"));
         assert!(!ids.contains(&"cargo"));
         assert!(!ids.contains(&"rustc"));
+        assert!(!ids.contains(&"nextest"));
+        assert!(!ids.contains(&"bare-cargo-test"));
         assert!(!ids.contains(&"bque"));
         assert!(!ids.contains(&"node"));
         assert!(!ids.contains(&"gate"));
@@ -2303,5 +2537,154 @@ jobs:
         let ok = evaluate_just_version(Some("just 1.56.0"), Lang::Zh);
         assert_eq!(ok.level, DoctorLevel::Ok);
         assert_eq!(ok.summary, "just 1.56.0");
+    }
+
+    #[test]
+    fn nextest检查支持存在通过与缺失报错及中英双语零汉字() {
+        let ok_zh = nextest_item_from_version(Some("cargo-nextest 0.9.95".to_string()), Lang::Zh);
+        assert_eq!(ok_zh.id, "nextest");
+        assert_eq!(ok_zh.category, "tool");
+        assert_eq!(ok_zh.level, DoctorLevel::Ok);
+        assert_eq!(ok_zh.summary, "cargo-nextest 0.9.95");
+
+        let ok_en = nextest_item_from_version(Some("0.9.95".to_string()), Lang::En);
+        assert_eq!(ok_en.level, DoctorLevel::Ok);
+        assert_eq!(ok_en.summary, "cargo-nextest 0.9.95");
+        assert!(!contains_han(&ok_en.summary));
+
+        let missing_zh = nextest_item_from_version(None, Lang::Zh);
+        assert_eq!(missing_zh.id, "nextest");
+        assert_eq!(missing_zh.level, DoctorLevel::Error);
+        assert!(contains_han(&missing_zh.summary));
+        assert!(missing_zh.summary.contains("pengj-templates-cli setup"));
+        assert!(missing_zh.summary.contains("https://get.nexte.st/0.9/"));
+
+        let missing_en = nextest_item_from_version(None, Lang::En);
+        assert_eq!(missing_en.id, "nextest");
+        assert_eq!(missing_en.level, DoctorLevel::Error);
+        assert!(
+            !contains_han(&missing_en.summary),
+            "英文模式 nextest 缺失提示不应含汉字: {}",
+            missing_en.summary
+        );
+        assert!(missing_en.summary.contains("pengj-templates-cli setup"));
+        assert!(missing_en.summary.contains("https://get.nexte.st/0.9/"));
+    }
+
+    #[test]
+    fn 裸cargo_test扫描放行注释与doc并告警裸调用及英文零汉字() {
+        // 词边界与放行规则单行校验
+        assert!(!line_has_bare_cargo_test("# cargo test --workspace"));
+        assert!(!line_has_bare_cargo_test("    # cargo test"));
+        assert!(!line_has_bare_cargo_test("cargo test --doc"));
+        assert!(!line_has_bare_cargo_test("cargo test --workspace --doc"));
+        assert!(!line_has_bare_cargo_test("cargo nextest run --workspace"));
+        assert!(!line_has_bare_cargo_test("cargo testing"));
+        assert!(!line_has_bare_cargo_test("cargo test-utils"));
+        assert!(!line_has_bare_cargo_test("my-cargo test"));
+        assert!(!line_has_bare_cargo_test("echo cargo_test"));
+
+        assert!(line_has_bare_cargo_test("cargo test"));
+        assert!(line_has_bare_cargo_test("    cargo test --workspace"));
+        assert!(line_has_bare_cargo_test("run: cargo test --all-targets"));
+        assert!(line_has_bare_cargo_test("bque run -- cargo   test"));
+        assert!(line_has_bare_cargo_test("cargo test --document"));
+
+        let dir = temp_dir("bare-cargo-test");
+        // 无可扫描文件时返回 None
+        assert!(check_bare_cargo_test(&dir, Lang::Zh).is_none());
+
+        // 仅含注释、--doc 与 cargo nextest run 时返回 Ok（不告警）
+        write_file(
+            &dir.join("justfile"),
+            "# cargo test --workspace
+test:
+    cargo nextest run --workspace
+    cargo test --doc
+",
+        );
+        write_file(
+            &dir.join(".pengj-templates/just/rust.just"),
+            "test-doc:
+    cargo test --doc
+",
+        );
+        write_file(
+            &dir.join(".github/workflows/ci.yml"),
+            "jobs:
+  test:
+    steps:
+      # cargo test
+      - run: cargo nextest run
+      - run: cargo test --doc
+",
+        );
+        // 扫描范围之外的文件（如 docs/README.md）即使含裸 cargo test 也不应触发告警
+        write_file(
+            &dir.join("docs/README.md"),
+            "cargo test
+",
+        );
+
+        let clean_zh = check_bare_cargo_test(&dir, Lang::Zh).expect("存在扫描文件应返回 Ok");
+        assert_eq!(clean_zh.id, "bare-cargo-test");
+        assert_eq!(clean_zh.level, DoctorLevel::Ok);
+        assert!(clean_zh.details.is_empty());
+
+        let clean_en = check_bare_cargo_test(&dir, Lang::En).expect("存在扫描文件应返回 Ok");
+        assert_eq!(clean_en.level, DoctorLevel::Ok);
+        assert!(!contains_han(&clean_en.summary));
+
+        // 写入裸 cargo test 后应返回 Warn，列出文件与行号，英文模式零汉字
+        write_file(
+            &dir.join("justfile"),
+            "# cargo test comment
+test:
+    cargo test --workspace
+    cargo test --doc
+",
+        );
+        write_file(
+            &dir.join(".github/workflows/ci.yaml"),
+            "jobs:
+  test:
+    steps:
+      - run: cargo test --all-targets
+",
+        );
+
+        let warn_zh = check_bare_cargo_test(&dir, Lang::Zh).expect("命中裸 cargo test 应返回 Warn");
+        assert_eq!(warn_zh.level, DoctorLevel::Warn);
+        assert_eq!(warn_zh.details.len(), 2);
+        assert!(contains_han(&warn_zh.summary));
+        assert!(warn_zh
+            .details
+            .iter()
+            .any(|d| d.name == "justfile" && d.message.contains('3')));
+        assert!(warn_zh
+            .details
+            .iter()
+            .any(|d| d.name == ".github/workflows/ci.yaml" && d.message.contains('4')));
+
+        let warn_en = check_bare_cargo_test(&dir, Lang::En).expect("命中裸 cargo test 应返回 Warn");
+        assert_eq!(warn_en.level, DoctorLevel::Warn);
+        assert!(
+            !contains_han(&warn_en.summary),
+            "英文摘要不应含汉字: {}",
+            warn_en.summary
+        );
+        for d in &warn_en.details {
+            assert!(!contains_han(&d.name), "en detail.name 含汉字: {}", d.name);
+            assert!(
+                !contains_han(&d.message),
+                "en detail.message 含汉字: {}",
+                d.message
+            );
+            if let Some(r) = &d.remedy {
+                assert!(!contains_han(r), "en detail.remedy 含汉字: {r}");
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

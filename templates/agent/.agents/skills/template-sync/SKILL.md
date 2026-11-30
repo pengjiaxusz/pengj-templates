@@ -150,7 +150,7 @@ Inspect the CLI execution report:
 1. Switch to the target project directory and run verification checks matching its stack:
    ```powershell
    # e.g., for Rust
-   cargo check && cargo test
+   cargo check && cargo nextest run
    # e.g., for Frontend
    pnpm build
    ```
@@ -300,7 +300,7 @@ cargo run -p pengj-templates-cli -- audit --dir <目标项目目录> --diff
 1. 进入目标项目目录，执行对应技术栈的验证检查：
    ```powershell
    # 如 Rust 项目
-   cargo check; cargo test
+   cargo check; cargo nextest run
    # 如前端项目
    pnpm build
    ```

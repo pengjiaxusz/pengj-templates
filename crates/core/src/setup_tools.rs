@@ -23,6 +23,12 @@ const JUST_INSTALL_SH_URL: &str = "https://just.systems/install.sh";
 /// `rustup` 官方 Unix 安装脚本地址
 const RUSTUP_INSTALL_SH_URL: &str = "https://sh.rustup.rs";
 
+/// `cargo-nextest` 官方 0.9 系列预编译归档地址（绝不走 `cargo install` 源码编译）
+const NEXTEST_LINUX_X86_64_URL: &str = "https://get.nexte.st/0.9/linux";
+const NEXTEST_LINUX_ARM64_URL: &str = "https://get.nexte.st/0.9/linux-arm";
+const NEXTEST_MACOS_URL: &str = "https://get.nexte.st/0.9/mac";
+const NEXTEST_WINDOWS_URL: &str = "https://get.nexte.st/0.9/windows";
+
 /// 当环境变量 `GITHUB_PATH` 存在时，幂等追加工具目录到 `GITHUB_PATH` 文件（不重复写入）。
 ///
 /// 返回 `Ok(true)` 表示本次实际追加了新目录，`Ok(false)` 表示未设置 `GITHUB_PATH` 或该目录已存在。
@@ -819,6 +825,179 @@ pub(crate) fn execute_rust(root: &Path, env: &dyn SetupEnv, lang: Lang) -> Setup
     }
 }
 
+/// 根据目标平台与架构推导 `cargo-nextest` 官方 0.9 系列预编译归档地址。
+pub(crate) fn nextest_archive_url(os: SetupOs, env: &dyn SetupEnv) -> &'static str {
+    match os {
+        SetupOs::Linux => {
+            let arch = env
+                .probe_command_version("uname", &["-m"])
+                .unwrap_or_default();
+            match arch.trim() {
+                "aarch64" | "arm64" => NEXTEST_LINUX_ARM64_URL,
+                _ => NEXTEST_LINUX_X86_64_URL,
+            }
+        }
+        SetupOs::MacOs => NEXTEST_MACOS_URL,
+        SetupOs::Windows => NEXTEST_WINDOWS_URL,
+    }
+}
+
+/// 执行 `nextest` 步骤：下载官方 0.9 系列预编译归档并解压到 Cargo bin 目录（绝不走 `cargo install` 源码编译），
+/// 完成后幂等追加该目录到 `GITHUB_PATH`。
+pub(crate) fn execute_nextest(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
+    if let Some(ver) = env.probe_command_version("cargo-nextest", &["--version"]) {
+        let trimmed = ver.strip_prefix("cargo-nextest ").unwrap_or(&ver).trim();
+        return SetupStep {
+            id: "nextest".to_string(),
+            category: "tool".to_string(),
+            status: SetupStatus::Skipped,
+            summary: match lang {
+                Lang::Zh => format!("cargo-nextest 已安装（{trimmed}），跳过"),
+                Lang::En => format!("cargo-nextest already installed ({trimmed}); skipped"),
+            },
+            detail: None,
+            remedy: None,
+        };
+    }
+
+    let bin_dir = cargo_bin_dir_for_os(os, env);
+    let url = nextest_archive_url(os, env);
+
+    match os {
+        SetupOs::Linux | SetupOs::MacOs => {
+            let quoted_dir = shell_single_quote(&bin_dir);
+            let tmp_prefix = unix_exec_tmpdir_prefix(env);
+            let script = format!(
+                "{tmp_prefix}mkdir -p {quoted_dir} && curl -LsSf {url} | tar zxf - -C {quoted_dir}"
+            );
+            let spec = CommandSpec::new("sh", &["-c", &script]);
+            let manual = match lang {
+                Lang::Zh => format!(
+                    "手动安装：mkdir -p ~/.cargo/bin && curl -LsSf {url} | tar zxf - -C ~/.cargo/bin"
+                ),
+                Lang::En => format!(
+                    "manual install: mkdir -p ~/.cargo/bin && curl -LsSf {url} | tar zxf - -C ~/.cargo/bin"
+                ),
+            };
+            match env.run_command(&spec) {
+                Ok(out) if out.success => {
+                    let gh_note = record_github_path_note(env, &bin_dir, lang);
+                    SetupStep {
+                        id: "nextest".to_string(),
+                        category: "tool".to_string(),
+                        status: SetupStatus::Installed,
+                        summary: match lang {
+                            Lang::Zh => "已通过官方 0.9 预编译包安装 cargo-nextest".to_string(),
+                            Lang::En => "installed cargo-nextest via official 0.9 prebuilt archive"
+                                .to_string(),
+                        },
+                        detail: Some(join_detail(
+                            match lang {
+                                Lang::Zh => format!("安装目录：{bin_dir}；归档：{url}"),
+                                Lang::En => format!("install directory: {bin_dir}; archive: {url}"),
+                            },
+                            gh_note,
+                        )),
+                        remedy: None,
+                    }
+                }
+                Ok(out) => failed_step(
+                    "nextest",
+                    "tool",
+                    match lang {
+                        Lang::Zh => "安装 cargo-nextest 失败".to_string(),
+                        Lang::En => "failed to install cargo-nextest".to_string(),
+                    },
+                    format_cmd_failure(lang, "cargo-nextest download", &out),
+                    manual,
+                ),
+                Err(err) => failed_step(
+                    "nextest",
+                    "tool",
+                    match lang {
+                        Lang::Zh => "安装 cargo-nextest 失败".to_string(),
+                        Lang::En => "failed to install cargo-nextest".to_string(),
+                    },
+                    format_io_error(lang, "sh", &err),
+                    manual,
+                ),
+            }
+        }
+        SetupOs::Windows => {
+            let ps_dir = bin_dir.replace('\'', "''");
+            let ps_cmd = format!(
+                "$ErrorActionPreference = 'Stop'; $dest = '{ps_dir}'; New-Item -ItemType Directory -Force -Path $dest | Out-Null; $zip = Join-Path ([System.IO.Path]::GetTempPath()) ('cargo-nextest-' + [guid]::NewGuid().ToString('N') + '.zip'); try {{ Invoke-WebRequest -Uri '{url}' -OutFile $zip; Expand-Archive -Path $zip -DestinationPath $dest -Force }} finally {{ Remove-Item -Force -ErrorAction SilentlyContinue $zip }}"
+            );
+            let shell = if env.has_command("pwsh") {
+                "pwsh"
+            } else {
+                "powershell"
+            };
+            let spec = CommandSpec::new(
+                shell,
+                &[
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-Command",
+                    &ps_cmd,
+                ],
+            );
+            let manual = match lang {
+                Lang::Zh => format!(
+                    "手动安装：下载 {url} 并解压 cargo-nextest.exe 到 %USERPROFILE%\\.cargo\\bin"
+                ),
+                Lang::En => format!(
+                    "manual install: download {url} and extract cargo-nextest.exe to %USERPROFILE%\\.cargo\\bin"
+                ),
+            };
+            match env.run_command(&spec) {
+                Ok(out) if out.success => {
+                    let gh_note = record_github_path_note(env, &bin_dir, lang);
+                    SetupStep {
+                        id: "nextest".to_string(),
+                        category: "tool".to_string(),
+                        status: SetupStatus::Installed,
+                        summary: match lang {
+                            Lang::Zh => "已通过官方 0.9 预编译包安装 cargo-nextest".to_string(),
+                            Lang::En => "installed cargo-nextest via official 0.9 prebuilt archive"
+                                .to_string(),
+                        },
+                        detail: Some(join_detail(
+                            match lang {
+                                Lang::Zh => format!("安装目录：{bin_dir}；归档：{url}"),
+                                Lang::En => format!("install directory: {bin_dir}; archive: {url}"),
+                            },
+                            gh_note,
+                        )),
+                        remedy: None,
+                    }
+                }
+                Ok(out) => failed_step(
+                    "nextest",
+                    "tool",
+                    match lang {
+                        Lang::Zh => "安装 cargo-nextest 失败".to_string(),
+                        Lang::En => "failed to install cargo-nextest".to_string(),
+                    },
+                    format_cmd_failure(lang, "cargo-nextest download", &out),
+                    manual,
+                ),
+                Err(err) => failed_step(
+                    "nextest",
+                    "tool",
+                    match lang {
+                        Lang::Zh => "安装 cargo-nextest 失败".to_string(),
+                        Lang::En => "failed to install cargo-nextest".to_string(),
+                    },
+                    format_io_error(lang, shell, &err),
+                    manual,
+                ),
+            }
+        }
+    }
+}
+
 /// 受支持的 Linux 系统包管理器
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LinuxPkgManager {
@@ -1021,7 +1200,11 @@ fn unix_local_bin_dir(env: &dyn SetupEnv) -> String {
 }
 
 fn cargo_bin_dir(env: &dyn SetupEnv) -> String {
-    match (env.target_os(), env.home_dir()) {
+    cargo_bin_dir_for_os(env.target_os(), env)
+}
+
+fn cargo_bin_dir_for_os(os: SetupOs, env: &dyn SetupEnv) -> String {
+    match (os, env.home_dir()) {
         (SetupOs::Windows, Some(home)) => {
             let trimmed = home.to_string_lossy().trim_end_matches('\\').to_string();
             format!(r"{trimmed}\.cargo\bin")
@@ -1178,6 +1361,7 @@ mod tests {
             .with_command("rustup", "rustup 1.28.1")
             .with_command("cargo", "cargo 1.85.0")
             .with_command("rustc", "rustc 1.85.0")
+            .with_command("cargo-nextest", "cargo-nextest 0.9.95")
             .with_command("ld.lld", "Debian LLD 18.1.3");
 
         let report = run_setup_with_env(
@@ -1191,7 +1375,7 @@ mod tests {
         )
         .expect("执行应成功");
 
-        for id in ["just", "bque", "rust", "lld"] {
+        for id in ["just", "bque", "rust", "nextest", "lld"] {
             let step = report
                 .steps
                 .iter()
@@ -1477,6 +1661,7 @@ mod tests {
 
         let gh_path = PathBuf::from("/tmp/rust-gh-path");
         let env = FakeSetupEnv::new(SetupOs::Linux)
+            .with_command("cargo-nextest", "cargo-nextest 0.9.95")
             .with_env("GITHUB_PATH", gh_path.to_string_lossy().to_string())
             .with_env("PATH", "/usr/bin:/bin")
             .with_file(
@@ -1526,6 +1711,7 @@ mod tests {
             .with_command("rustup", "rustup 1.28.1")
             .with_command("cargo", "cargo 1.85.0")
             .with_command("rustc", "rustc 1.85.0")
+            .with_command("cargo-nextest", "cargo-nextest 0.9.95")
             .with_file(
                 abs.join("rust-toolchain.toml"),
                 "[toolchain]\nchannel = \"1.85.0\"\n",
@@ -1563,6 +1749,7 @@ mod tests {
             .with_command("rustup", "rustup 1.28.1")
             .with_command("cargo", "cargo 1.85.0")
             .with_command("rustc", "rustc 1.85.0")
+            .with_command("cargo-nextest", "cargo-nextest 0.9.95")
             .with_command("apt-get", "apt 2.8.0")
             .with_passwordless_sudo(true);
         let r_apt = run_setup_with_env(
@@ -1592,6 +1779,7 @@ mod tests {
             .with_command("rustup", "rustup 1.28.1")
             .with_command("cargo", "cargo 1.85.0")
             .with_command("rustc", "rustc 1.85.0")
+            .with_command("cargo-nextest", "cargo-nextest 0.9.95")
             .with_command("dnf", "4.19.0")
             .with_passwordless_sudo(true);
         let r_dnf = run_setup_with_env(
@@ -1616,6 +1804,7 @@ mod tests {
             .with_command("rustup", "rustup 1.28.1")
             .with_command("cargo", "cargo 1.85.0")
             .with_command("rustc", "rustc 1.85.0")
+            .with_command("cargo-nextest", "cargo-nextest 0.9.95")
             .with_command("pacman", "Pacman v6.1.0")
             .with_passwordless_sudo(true);
         let r_pacman = run_setup_with_env(
@@ -1650,6 +1839,7 @@ mod tests {
             .with_command("rustup", "rustup 1.28.1")
             .with_command("cargo", "cargo 1.85.0")
             .with_command("rustc", "rustc 1.85.0")
+            .with_command("cargo-nextest", "cargo-nextest 0.9.95")
             .with_command("apt-get", "apt 2.8.0")
             .with_passwordless_sudo(false);
 
@@ -1775,5 +1965,106 @@ mod tests {
         let rendered_zh = format_setup_report(&report_zh, Lang::Zh);
         assert!(contains_han(&rendered_zh));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nextest按平台与架构下载0_9预编译包并幂等写入github_path() {
+        // 1. Linux x86_64
+        let gh_x64 = PathBuf::from("/tmp/nextest-gh-x64");
+        let env_x64 = FakeSetupEnv::new(SetupOs::Linux)
+            .with_command("uname", "x86_64")
+            .with_env("GITHUB_PATH", gh_x64.to_string_lossy().to_string());
+        let step_x64 = execute_nextest(SetupOs::Linux, &env_x64, Lang::Zh);
+        assert_eq!(step_x64.id, "nextest");
+        assert_eq!(step_x64.status, SetupStatus::Installed);
+        let cmds_x64 = env_x64.executed_commands();
+        assert_eq!(cmds_x64.len(), 1);
+        assert_eq!(cmds_x64[0].program, "sh");
+        assert!(cmds_x64[0].args[1].contains(NEXTEST_LINUX_X86_64_URL));
+        assert!(cmds_x64[0].args[1].contains("/home/demo/.cargo/bin"));
+        assert!(!cmds_x64[0].args[1].contains("cargo install"));
+        assert_eq!(
+            env_x64.read_virtual_file(&gh_x64).as_deref(),
+            Some("/home/demo/.cargo/bin\n")
+        );
+
+        // 2. Linux aarch64
+        let env_arm = FakeSetupEnv::new(SetupOs::Linux).with_command("uname", "aarch64");
+        let step_arm = execute_nextest(SetupOs::Linux, &env_arm, Lang::En);
+        assert_eq!(step_arm.status, SetupStatus::Installed);
+        assert!(!contains_han(&step_arm.summary));
+        assert!(!contains_han(step_arm.detail.as_deref().unwrap_or("")));
+        let cmds_arm = env_arm.executed_commands();
+        assert_eq!(cmds_arm.len(), 1);
+        assert!(cmds_arm[0].args[1].contains(NEXTEST_LINUX_ARM64_URL));
+
+        // 3. macOS
+        let env_mac = FakeSetupEnv::new(SetupOs::MacOs);
+        let step_mac = execute_nextest(SetupOs::MacOs, &env_mac, Lang::En);
+        assert_eq!(step_mac.status, SetupStatus::Installed);
+        assert!(!contains_han(&step_mac.summary));
+        let cmds_mac = env_mac.executed_commands();
+        assert_eq!(cmds_mac.len(), 1);
+        assert!(cmds_mac[0].args[1].contains(NEXTEST_MACOS_URL));
+
+        // 4. Windows（PowerShell 下载 zip 解压到 %USERPROFILE%\.cargo\bin 并写入 GITHUB_PATH）
+        let gh_win = PathBuf::from(r"C:\Temp\nextest_gh_path");
+        let env_win = FakeSetupEnv::new(SetupOs::Windows)
+            .with_command("pwsh", "PowerShell 7.4.6")
+            .with_env("GITHUB_PATH", gh_win.to_string_lossy().to_string());
+        let step_win = execute_nextest(SetupOs::Windows, &env_win, Lang::En);
+        assert_eq!(step_win.status, SetupStatus::Installed);
+        assert!(!contains_han(&step_win.summary));
+        assert!(!contains_han(step_win.detail.as_deref().unwrap_or("")));
+        let cmds_win = env_win.executed_commands();
+        assert_eq!(cmds_win.len(), 1);
+        assert_eq!(cmds_win[0].program, "pwsh");
+        assert!(cmds_win[0]
+            .args
+            .iter()
+            .any(|a| a.contains(NEXTEST_WINDOWS_URL)));
+        assert!(cmds_win[0]
+            .args
+            .iter()
+            .any(|a| a.contains(r"C:\Users\demo\.cargo\bin")));
+        assert!(!cmds_win[0].args.iter().any(|a| a.contains("cargo install")));
+        assert_eq!(
+            env_win.read_virtual_file(&gh_win).as_deref(),
+            Some("C:\\Users\\demo\\.cargo\\bin\n")
+        );
+
+        // 5. 已安装时幂等跳过且不执行任何外部命令
+        let env_skip =
+            FakeSetupEnv::new(SetupOs::Linux).with_command("cargo-nextest", "cargo-nextest 0.9.95");
+        let step_skip = execute_nextest(SetupOs::Linux, &env_skip, Lang::Zh);
+        assert_eq!(step_skip.status, SetupStatus::Skipped);
+        assert!(env_skip.executed_commands().is_empty());
+    }
+
+    #[test]
+    fn nextest安装失败时返回结构化错误且英文零汉字() {
+        let env_en = FakeSetupEnv::new(SetupOs::Linux).with_command("uname", "x86_64");
+        env_en.push_command_output(CommandOutput::fail(22, "curl: (22) HTTP 404"));
+        let fail_en = execute_nextest(SetupOs::Linux, &env_en, Lang::En);
+        assert_eq!(fail_en.status, SetupStatus::Failed);
+        assert!(!contains_han(&fail_en.summary));
+        assert!(!contains_han(fail_en.detail.as_deref().unwrap_or("")));
+        assert!(!contains_han(fail_en.remedy.as_deref().unwrap_or("")));
+        assert!(fail_en
+            .remedy
+            .as_deref()
+            .unwrap_or("")
+            .contains(NEXTEST_LINUX_X86_64_URL));
+
+        let env_zh = FakeSetupEnv::new(SetupOs::Windows);
+        env_zh.push_command_output(CommandOutput::fail(1, "Invoke-WebRequest failed"));
+        let fail_zh = execute_nextest(SetupOs::Windows, &env_zh, Lang::Zh);
+        assert_eq!(fail_zh.status, SetupStatus::Failed);
+        assert!(contains_han(&fail_zh.summary));
+        assert!(fail_zh
+            .remedy
+            .as_deref()
+            .unwrap_or("")
+            .contains(NEXTEST_WINDOWS_URL));
     }
 }

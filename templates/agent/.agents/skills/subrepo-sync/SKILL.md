@@ -254,7 +254,7 @@ never parsed by any tool. If it drifts from the registry, the registry wins.
 # pnpm build
 
 # Automated test & hygiene gates
-# cargo test --workspace
+# cargo nextest run --workspace
 # pwsh tools/hygiene.ps1
 ```
 {% else %}
@@ -284,7 +284,7 @@ never parsed by any tool. If it drifts from the registry, the registry wins.
 # pnpm build
 
 # 自动化测试与卫生门禁
-# cargo test --workspace
+# cargo nextest run --workspace
 # pwsh tools/hygiene.ps1
 ```
 {% endif %}
