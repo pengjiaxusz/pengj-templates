@@ -2108,71 +2108,6 @@ fn cmd_setup(
     Ok(())
 }
 
-#[cfg(test)]
-mod setup_cli_tests {
-    use super::*;
-
-    #[test]
-    fn setup子命令参数解析支持dry_run与临时环境覆盖() {
-        let cli = Cli::try_parse_from([
-            "pengj-templates-cli",
-            "setup",
-            "--dir",
-            "/tmp/demo",
-            "--dry-run",
-            "--ci",
-            "--lang",
-            "en",
-            "--json",
-        ])
-        .expect("--ci 别名与 --dry-run/--lang/--json 应可解析");
-
-        match cli.command {
-            Command::Setup {
-                dir,
-                dry_run,
-                ephemeral,
-                no_ephemeral,
-                lang,
-                json,
-            } => {
-                assert_eq!(dir, PathBuf::from("/tmp/demo"));
-                assert!(dry_run);
-                assert!(ephemeral);
-                assert!(!no_ephemeral);
-                assert_eq!(lang.as_deref(), Some("en"));
-                assert!(json);
-            }
-            _ => panic!("预期解析为 Command::Setup"),
-        }
-
-        let cli_no_eph = Cli::try_parse_from(["pengj-templates-cli", "setup", "--no-ephemeral"])
-            .expect("--no-ephemeral 应可解析");
-        match cli_no_eph.command {
-            Command::Setup {
-                ephemeral,
-                no_ephemeral,
-                ..
-            } => {
-                assert!(!ephemeral);
-                assert!(no_ephemeral);
-            }
-            _ => panic!("预期解析为 Command::Setup"),
-        }
-
-        let conflict = Cli::try_parse_from([
-            "pengj-templates-cli",
-            "setup",
-            "--ephemeral",
-            "--no-ephemeral",
-        ]);
-        assert!(
-            conflict.is_err(),
-            "--ephemeral 与 --no-ephemeral 同时传入应报错"
-        );
-    }
-}
-
 fn cmd_test_part(cmd: TestPartCommand) -> anyhow::Result<()> {
     match cmd {
         TestPartCommand::List { dir, json } => {
@@ -2311,5 +2246,70 @@ fn cmd_test_part(cmd: TestPartCommand) -> anyhow::Result<()> {
             }
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod setup_cli_tests {
+    use super::*;
+
+    #[test]
+    fn setup子命令参数解析支持dry_run与临时环境覆盖() {
+        let cli = Cli::try_parse_from([
+            "pengj-templates-cli",
+            "setup",
+            "--dir",
+            "/tmp/demo",
+            "--dry-run",
+            "--ci",
+            "--lang",
+            "en",
+            "--json",
+        ])
+        .expect("--ci 别名与 --dry-run/--lang/--json 应可解析");
+
+        match cli.command {
+            Command::Setup {
+                dir,
+                dry_run,
+                ephemeral,
+                no_ephemeral,
+                lang,
+                json,
+            } => {
+                assert_eq!(dir, PathBuf::from("/tmp/demo"));
+                assert!(dry_run);
+                assert!(ephemeral);
+                assert!(!no_ephemeral);
+                assert_eq!(lang.as_deref(), Some("en"));
+                assert!(json);
+            }
+            _ => panic!("预期解析为 Command::Setup"),
+        }
+
+        let cli_no_eph = Cli::try_parse_from(["pengj-templates-cli", "setup", "--no-ephemeral"])
+            .expect("--no-ephemeral 应可解析");
+        match cli_no_eph.command {
+            Command::Setup {
+                ephemeral,
+                no_ephemeral,
+                ..
+            } => {
+                assert!(!ephemeral);
+                assert!(no_ephemeral);
+            }
+            _ => panic!("预期解析为 Command::Setup"),
+        }
+
+        let conflict = Cli::try_parse_from([
+            "pengj-templates-cli",
+            "setup",
+            "--ephemeral",
+            "--no-ephemeral",
+        ]);
+        assert!(
+            conflict.is_err(),
+            "--ephemeral 与 --no-ephemeral 同时传入应报错"
+        );
     }
 }
