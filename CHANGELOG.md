@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.93.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.92.0...v0.93.0) (2026-12-01)
+
+
+### Features
+
+* **core:** 按会话精修 incremental 并在超水位线时启用 2h 增量热保护 ([#200](https://github.com/pengjiaxusz/pengj-templates/issues/200)) ([e23646b](https://github.com/pengjiaxusz/pengj-templates/commit/e23646b20aaf9f6fffef3faad43a6ae0ade6f2c9))
+
 ## [0.92.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.91.0...v0.92.0) (2026-11-30)
 
 
