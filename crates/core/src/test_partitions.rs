@@ -456,10 +456,7 @@ pub fn compute_plan_from_files(
     let mut rev_deps: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (pkg, info) in crates {
         for dep in &info.internal_deps {
-            rev_deps
-                .entry(dep.as_str())
-                .or_default()
-                .push(pkg.as_str());
+            rev_deps.entry(dep.as_str()).or_default().push(pkg.as_str());
         }
     }
 
@@ -542,7 +539,9 @@ pub fn plan_partitions(
     } else {
         git_changed_files(dir, base, head, include_working_tree)?
     };
-    Ok(compute_plan_from_files(&config, &crates, changed, force_all))
+    Ok(compute_plan_from_files(
+        &config, &crates, changed, force_all,
+    ))
 }
 
 /// 自动探测本机默认的对比基线分支（优先 `origin/main` -> `main` -> `HEAD~1`）。
