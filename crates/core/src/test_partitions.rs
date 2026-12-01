@@ -472,7 +472,7 @@ pub fn compute_plan_from_files(
             (c.name.as_str(), prefix)
         })
         .collect();
-    dir_entries.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+    dir_entries.sort_by_key(|entry| std::cmp::Reverse(entry.1.len()));
 
     let mut direct: BTreeSet<String> = BTreeSet::new();
     for fpath in &changed_files {
