@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.94.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.93.0...v0.94.0) (2026-12-01)
+
+
+### Features
+
+* **templates:** 新增 rust-ci 分区并发测试层与 CLI 声明式测试分区引擎 ([#203](https://github.com/pengjiaxusz/pengj-templates/issues/203)) ([14bb1ba](https://github.com/pengjiaxusz/pengj-templates/commit/14bb1ba7b1cabcc0b0a21f54d1b4c331866edc09))
+
 ## [0.93.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.92.0...v0.93.0) (2026-12-01)
 
 
