@@ -33,8 +33,10 @@ pub const DEFAULT_INCREMENTAL_KEEP_DAYS: u64 = 3;
 pub const DEFAULT_COOLDOWN_DAYS: u64 = 7;
 /// 默认单仓 `target/` 容量水位线（20 GiB）
 pub const DEFAULT_MAX_SIZE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
-/// 硬保护热产物窗口（小时）：绝不删除该窗口内被触碰过的产物
+/// 硬保护热产物窗口（小时）：绝不删除该窗口内被触碰过的第三方依赖单元（`.fingerprint/` + `deps/`）
 pub const DEFAULT_HOT_PROTECT_HOURS: u64 = 24;
+/// 增量编译目录热保护窗口（小时）：超水位线/低盘压 LRU 时对 `incremental/` 启用更短保护窗
+pub const DEFAULT_INCREMENTAL_HOT_PROTECT_HOURS: u64 = 2;
 /// 低盘压绝对上限（50 GiB）：与总容量百分比取较小值以适配大小盘
 pub const DEFAULT_DISK_FREE_CAP_BYTES: u64 = 50 * 1024 * 1024 * 1024;
 /// 低盘压相对比例（卷总容量的 15%）
@@ -60,8 +62,10 @@ pub struct TargetPruneOptions {
     pub max_size_bytes: Option<u64>,
     /// `--auto` 常规冷却天数（缺省 7 天）
     pub cooldown_days: Option<u64>,
-    /// 热产物硬保护窗口（小时，缺省 24 小时）
+    /// 热产物硬保护窗口（小时，缺省 24 小时，保护 `.fingerprint/` 与 `deps/`）
     pub hot_protect_hours: Option<u64>,
+    /// `incremental/` 热保护窗口（小时，缺省 2 小时，不超过 `hot_protect_hours`）
+    pub incremental_hot_protect_hours: Option<u64>,
     /// 输出语言覆盖（缺省按 manifest `skill_lang` 或 `zh`）
     pub lang: Option<Lang>,
 }
@@ -293,6 +297,10 @@ pub fn prune_target_with_context(
     let max_size_bytes = resolve_max_size_bytes(opts.max_size_bytes);
     let cooldown_days = opts.cooldown_days.unwrap_or(DEFAULT_COOLDOWN_DAYS);
     let hot_protect_hours = opts.hot_protect_hours.unwrap_or(DEFAULT_HOT_PROTECT_HOURS);
+    let inc_hot_protect_hours = opts
+        .incremental_hot_protect_hours
+        .unwrap_or(DEFAULT_INCREMENTAL_HOT_PROTECT_HOURS)
+        .min(hot_protect_hours);
 
     let disk_under_pressure = disk.is_some_and(is_disk_under_pressure);
 
@@ -332,10 +340,15 @@ pub fn prune_target_with_context(
     let hot_cutoff = now
         .checked_sub(Duration::from_secs(hot_protect_hours.saturating_mul(3600)))
         .unwrap_or(SystemTime::UNIX_EPOCH);
+    let inc_hot_cutoff = now
+        .checked_sub(Duration::from_secs(
+            inc_hot_protect_hours.saturating_mul(3600),
+        ))
+        .unwrap_or(SystemTime::UNIX_EPOCH);
     let inc_cutoff = now
         .checked_sub(Duration::from_secs(inc_keep_days.saturating_mul(86_400)))
         .unwrap_or(SystemTime::UNIX_EPOCH)
-        .min(hot_cutoff);
+        .min(inc_hot_cutoff);
     let unit_cutoff = now
         .checked_sub(Duration::from_secs(keep_days.saturating_mul(86_400)))
         .unwrap_or(SystemTime::UNIX_EPOCH)
@@ -352,7 +365,7 @@ pub fn prune_target_with_context(
     let mut lru_units: Vec<UnitCandidate> = Vec::new();
 
     for profile in &profiles {
-        // 第 1 层：优先清理过期 incremental/ 会话
+        // 第 1 层：优先清理过期 incremental/ 会话（并按 crate 精修被取代的旧 s-* 会话）
         let inc_dir = profile.join("incremental");
         if inc_dir.is_dir() {
             if let Ok(entries) = fs::read_dir(&inc_dir) {
@@ -361,18 +374,40 @@ pub fn prune_target_with_context(
                     if !path.is_dir() {
                         continue;
                     }
-                    let mtime = latest_mtime_shallow(&path);
-                    if mtime >= hot_cutoff {
-                        continue;
-                    }
-                    let size = dir_size(&path);
+                    let mtime = latest_mtime_incremental(&path);
                     if mtime < inc_cutoff {
+                        let size = dir_size(&path);
                         if opts.dry_run || remove_path_best_effort(&path) {
                             reclaimed_bytes = reclaimed_bytes.saturating_add(size);
                             removed_incremental += 1;
                         }
-                    } else {
-                        lru_incremental.push(IncrementalCandidate { path, mtime, size });
+                        continue;
+                    }
+
+                    // 同一 crate 目录内若存在多个 `s-*` 增量会话，保留最新 1 个，立即回收其余旧会话
+                    let mut pruned_session_bytes: u64 = 0;
+                    for (sess_paths, sess_size) in collect_superseded_incremental_sessions(&path) {
+                        if opts.dry_run || remove_unit_paths(&sess_paths) {
+                            reclaimed_bytes = reclaimed_bytes.saturating_add(sess_size);
+                            pruned_session_bytes = pruned_session_bytes.saturating_add(sess_size);
+                            removed_incremental += 1;
+                        }
+                    }
+
+                    // 剩余目录若超过增量热保护窗（默认 2h），纳入第 3 层 LRU 候选池
+                    if mtime < inc_hot_cutoff {
+                        let remaining_size = if opts.dry_run {
+                            dir_size(&path).saturating_sub(pruned_session_bytes)
+                        } else {
+                            dir_size(&path)
+                        };
+                        if remaining_size > 0 {
+                            lru_incremental.push(IncrementalCandidate {
+                                path,
+                                mtime,
+                                size: remaining_size,
+                            });
+                        }
                     }
                 }
             }
@@ -714,6 +749,76 @@ fn extract_unit_hash_suffix(unit_name: &str) -> Option<&str> {
     } else {
         None
     }
+}
+
+/// 收集单个 `incremental/<crate>-<hash>/` 目录内已被更新会话取代的旧 `s-*` 会话及其 `.lock` 文件。
+/// 始终保留最新 1 个 `s-*` 会话目录，仅当存在 2 个及以上会话目录时返回待回收项。
+fn collect_superseded_incremental_sessions(crate_dir: &Path) -> Vec<(Vec<PathBuf>, u64)> {
+    let Ok(entries) = fs::read_dir(crate_dir) else {
+        return Vec::new();
+    };
+    let mut sessions: Vec<(PathBuf, String, SystemTime)> = Vec::new();
+    let mut lock_files: Vec<(String, PathBuf, u64)> = Vec::new();
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()).map(String::from) else {
+            continue;
+        };
+        if path.is_dir() && name.starts_with("s-") {
+            let mtime = latest_mtime_shallow(&path);
+            sessions.push((path, name, mtime));
+        } else if path.is_file() && name.starts_with("s-") && name.ends_with(".lock") {
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            lock_files.push((name, path, size));
+        }
+    }
+
+    if sessions.len() <= 1 {
+        return Vec::new();
+    }
+
+    // 按修改时间降序，索引 0 为最新会话，予以保留
+    sessions.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.1.cmp(&a.1)));
+
+    let mut superseded = Vec::new();
+    for (sess_path, sess_name, _) in sessions.into_iter().skip(1) {
+        let mut paths = vec![sess_path.clone()];
+        let mut size = dir_size(&sess_path);
+        let lock_prefix = sess_name.strip_suffix("-working").unwrap_or(&sess_name);
+        let expected_lock = format!("{lock_prefix}.lock");
+        for (lname, lpath, lsize) in &lock_files {
+            if lname == &expected_lock {
+                paths.push(lpath.clone());
+                size = size.saturating_add(*lsize);
+            }
+        }
+        superseded.push((paths, size));
+    }
+    superseded
+}
+
+/// 计算 `incremental/<crate>-<hash>/` 的活跃时间：
+/// 若存在 `s-*` 会话子目录，取各会话子目录内部文件的最新修改时间；否则回退到浅层目录扫描。
+fn latest_mtime_incremental(crate_dir: &Path) -> SystemTime {
+    let mut latest_session: Option<SystemTime> = None;
+    if let Ok(entries) = fs::read_dir(crate_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("s-"))
+            {
+                let m = latest_mtime_shallow(&p);
+                latest_session = Some(match latest_session {
+                    Some(prev) if prev >= m => prev,
+                    _ => m,
+                });
+            }
+        }
+    }
+    latest_session.unwrap_or_else(|| latest_mtime_shallow(crate_dir))
 }
 
 fn latest_mtime_shallow(dir: &Path) -> SystemTime {
@@ -1112,5 +1217,115 @@ mod tests {
         assert_eq!(triggered.trigger, PruneTrigger::DiskPressure);
 
         let _ = fs::remove_dir_all(&target);
+    }
+
+    #[test]
+    fn prunes_superseded_incremental_sessions_within_hot_window() {
+        let now = SystemTime::now();
+        let root = std::env::temp_dir().join(format!(
+            "pengj-target-prune-sessions-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let crate_inc = root.join("debug/incremental/my_crate-abcd1234");
+        let t_old = now - Duration::from_secs(1800); // 30 分钟前
+        let t_new = now - Duration::from_secs(60); // 1 分钟前
+
+        write_aged_file(
+            &crate_inc.join("s-1111-aaaa/dep-graph.bin"),
+            &vec![b'x'; 4096],
+            t_old,
+        );
+        write_aged_file(&crate_inc.join("s-1111-aaaa.lock"), b"", t_old);
+        write_aged_file(
+            &crate_inc.join("s-2222-bbbb-working/dep-graph.bin"),
+            &vec![b'y'; 2048],
+            t_new,
+        );
+        write_aged_file(&crate_inc.join("s-2222-bbbb.lock"), b"", t_new);
+
+        let healthy_disk = Some(DiskSpace {
+            available_bytes: 200 * GIB,
+            total_bytes: 500 * GIB,
+        });
+        let rep = prune_target_with_context(
+            &root,
+            &TargetPruneOptions::default(),
+            Lang::Zh,
+            now,
+            healthy_disk,
+            false,
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(rep.outcome, PruneOutcome::Pruned);
+        assert_eq!(rep.removed_incremental, 1);
+        assert!(!crate_inc.join("s-1111-aaaa").exists());
+        assert!(!crate_inc.join("s-1111-aaaa.lock").exists());
+        assert!(crate_inc.join("s-2222-bbbb-working").exists());
+        assert!(crate_inc.join("s-2222-bbbb.lock").exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn lru_evicts_incremental_older_than_2h_while_protecting_deps_24h() {
+        let now = SystemTime::now();
+        let root =
+            std::env::temp_dir().join(format!("pengj-target-prune-inc-lru-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let debug = root.join("debug");
+        let t_4h = now - Duration::from_secs(4 * 3600);
+        let t_1h = now - Duration::from_secs(3600);
+
+        // 4 小时前的 incremental（> 2h 增量热保护，超水位线时应被 LRU 淘汰）
+        write_aged_file(
+            &debug.join("incremental/stale_4h-1111/s-aaa/data.bin"),
+            &vec![b'a'; 8192],
+            t_4h,
+        );
+        // 1 小时前的 incremental（< 2h 增量热保护，应保留）
+        write_aged_file(
+            &debug.join("incremental/hot_1h-2222/s-bbb/data.bin"),
+            &vec![b'b'; 2048],
+            t_1h,
+        );
+        // 4 小时前的依赖单元（< 24h 依赖热保护，绝不可误删）
+        write_aged_file(
+            &debug.join(".fingerprint/dep_4h-0123456789abcdef/lib-dep_4h"),
+            &vec![b'c'; 256],
+            t_4h,
+        );
+        write_aged_file(
+            &debug.join("deps/libdep_4h-0123456789abcdef.rlib"),
+            &vec![b'd'; 4096],
+            t_4h,
+        );
+
+        let healthy_disk = Some(DiskSpace {
+            available_bytes: 200 * GIB,
+            total_bytes: 500 * GIB,
+        });
+        let rep = prune_target_with_context(
+            &root,
+            &TargetPruneOptions {
+                max_size_bytes: Some(1024),
+                ..Default::default()
+            },
+            Lang::Zh,
+            now,
+            healthy_disk,
+            false,
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(rep.outcome, PruneOutcome::Pruned);
+        assert!(!debug.join("incremental/stale_4h-1111").exists());
+        assert!(debug.join("incremental/hot_1h-2222").exists());
+        assert!(debug.join("deps/libdep_4h-0123456789abcdef.rlib").exists());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
