@@ -20,6 +20,9 @@ import '.pengj-templates/just/subrepo.just'
 {% endif %}{% if "worktree" in layers %}
 import '.pengj-templates/just/worktree.just'
 {% endif -%}
+{% if "rust-ci" in layers %}
+import '.pengj-templates/just/rust-ci.just'
+{% endif -%}
 {% if options["just_recipes"] is defined %}
 {% if options["just_recipes"] == "rust" %}
 import '.pengj-templates/just/rust.just'

@@ -19,6 +19,7 @@ Template content is split into layers by applicability. Layers compose freely at
 | `vscode` | VS Code workspace configuration: recommended extensions, clippy for the Rust checks under Chinese programming | Repositories developed in VS Code |
 | `rust` | Rust-specific: `Cargo.toml`, clippy/rustfmt, optional sccache, `.pengj-templates/just/rust.just` | Rust projects |
 | `rust-workspace` | Rust multi-crate workspace: workspace `Cargo.toml`, optional sccache/lld, `.pengj-templates/just/rust-workspace.just` | Rust workspaces |
+| `rust-ci` | Partitioned Rust CI & local affected testing: `.pengj-templates/test-partitions.toml`, dynamic GitHub Actions matrix with `rust-cache` + `sccache`, weekly PR cache cleanup, and `just test-part` / `just test-affected` recipes | Rust projects on GitHub Actions |
 | `subrepo` | Sub-repository registry: machine-readable `.pengj-templates/subrepo.toml` (name, relative path, dependency mode, upstream branch, owns-a-workspace flag) plus `.pengj-templates/just/subrepo.just`; ships the `subrepo-sync` skill | Projects that consume external repositories (submodules, FetchContent, sibling directories) |
 | `worktree` | Parallel worktrees **and** a shared build directory: `.pengj-templates/just/worktree.just` (`wt-target` / `wt-check` / `wt-fix` / `wt-create`), `CARGO_TARGET_DIR` derived per machine and injected by the build recipes, submodules filled in on creation; ships the `worktree` skill | Projects that run several git worktrees in parallel |
 | ... | Extend as needed (just add a directory + `layer.toml`) | ... |

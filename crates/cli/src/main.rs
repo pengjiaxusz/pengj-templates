@@ -221,6 +221,12 @@ enum Command {
         #[command(subcommand)]
         cmd: TargetCommand,
     },
+
+    /// 声明式测试分区规划与执行（读取 .pengj-templates/test-partitions.toml）
+    TestPart {
+        #[command(subcommand)]
+        cmd: TestPartCommand,
+    },
     /// 项目环境自检：按 manifest 启用的层检查工具链、提交钩子、工作区链接、子仓库与共享编译目录
     ///
     /// 不依赖模板目录；以 `.pengj-templates/manifest.json` 为唯一事实源。
@@ -424,6 +430,88 @@ enum WorktreeCommand {
 }
 
 #[derive(Subcommand, Clone)]
+enum TestPartCommand {
+    /// 列出所有声明式测试分区及其包含的 crate
+    List {
+        /// 目标项目目录（默认当前目录）
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 根据 git diff 与 Cargo 反向依赖图计算受影响的测试分区
+    Plan {
+        /// 目标项目目录（默认当前目录）
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        /// 对比基线（commit SHA 或分支名）
+        #[arg(long)]
+        base: Option<String>,
+        /// 目标提交（默认 HEAD）
+        #[arg(long, default_value = "HEAD")]
+        head: String,
+        /// 纳入本机工作区未提交变动
+        #[arg(long)]
+        include_working_tree: bool,
+        /// 强制选择全部分区
+        #[arg(long)]
+        force_all: bool,
+        /// 输出格式：json / gha-matrix / names
+        #[arg(long, default_value = "json")]
+        format: String,
+    },
+    /// 执行单个命名测试分区
+    Run {
+        /// 目标项目目录（默认当前目录）
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        /// 分区名称
+        #[arg(long)]
+        partition: String,
+        /// cargo-nextest 配置档（default / fast / ci）
+        #[arg(long, default_value = "default")]
+        profile: String,
+        /// 同步运行该分区库包的文档测试（cargo test --doc）
+        #[arg(long)]
+        with_doc: bool,
+        /// 通过 bque run -- 排队执行 cargo 命令
+        #[arg(long)]
+        bque: bool,
+        /// 仅打印待执行命令，不真正运行
+        #[arg(long)]
+        dry_run: bool,
+        /// 透传给 cargo nextest run 的额外参数
+        #[arg(last = true)]
+        extra_args: Vec<String>,
+    },
+    /// 本机按需测试：自动计算并只跑受当前改动影响的分区
+    Affected {
+        /// 目标项目目录（默认当前目录）
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        /// 对比基线（默认自动探测 origin/main / main / HEAD~1）
+        #[arg(long)]
+        base: Option<String>,
+        /// cargo-nextest 配置档（default / fast / ci）
+        #[arg(long, default_value = "fast")]
+        profile: String,
+        /// 同步运行受影响分区库包的文档测试
+        #[arg(long)]
+        with_doc: bool,
+        /// 通过 bque run -- 排队执行 cargo 命令
+        #[arg(long)]
+        bque: bool,
+        /// 仅预览受影响分区与命令，不真正运行
+        #[arg(long)]
+        dry_run: bool,
+        /// 透传给 cargo nextest run 的额外参数
+        #[arg(last = true)]
+        extra_args: Vec<String>,
+    },
+}
+
+#[derive(Subcommand, Clone)]
 enum TargetCommand {
     /// 按龄与自适应低盘压修剪 target/ 陈旧产物（绝不误删近期已编译依赖）
     Prune {
@@ -529,6 +617,7 @@ fn main() -> anyhow::Result<()> {
                 | Command::CheckUpdate { .. }
                 | Command::SelfCmd { .. }
                 | Command::Target { .. }
+                | Command::TestPart { .. }
         );
     update::begin(skip);
     let result = run(cli);
@@ -577,6 +666,9 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     }
     if let Command::Target { cmd } = &cli.command {
         return cmd_target(cmd.clone());
+    }
+    if let Command::TestPart { cmd } = &cli.command {
+        return cmd_test_part(cmd.clone());
     }
     // doctor 子命令读取项目 manifest，不依赖模板目录，提前分发
     if let Command::Doctor {
@@ -737,6 +829,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Command::Gate { .. } => unreachable!("gate 子命令已在加载模板前分发"),
         Command::Subrepo { .. } => unreachable!("subrepo 子命令已在加载模板前分发"),
         Command::Target { .. } => unreachable!("target 子命令已在加载模板前分发"),
+        Command::TestPart { .. } => unreachable!("test-part 子命令已在加载模板前分发"),
         Command::Worktree { .. } => unreachable!("worktree 子命令已在加载模板前分发"),
         Command::Doctor { .. } => unreachable!("doctor 子命令已在加载模板前分发"),
         Command::Setup { .. } => unreachable!("setup 子命令已在加载模板前分发"),
@@ -2077,5 +2170,151 @@ mod setup_cli_tests {
             conflict.is_err(),
             "--ephemeral 与 --no-ephemeral 同时传入应报错"
         );
+    }
+}
+
+fn cmd_test_part(cmd: TestPartCommand) -> anyhow::Result<()> {
+    match cmd {
+        TestPartCommand::List { dir, json } => {
+            let config = pengj_core::TestPartitionsConfig::load_or_default(&dir)?;
+            let crates = pengj_core::discover_workspace(&dir)?;
+            let (partitions, warnings) = pengj_core::resolve_partitions(&config, &crates);
+            for w in &warnings {
+                eprintln!("警告: {w}");
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&partitions)?);
+            } else {
+                for p in &partitions {
+                    let apt = if p.apt_packages.is_empty() {
+                        "none".to_string()
+                    } else {
+                        p.apt_packages.join(",")
+                    };
+                    println!(
+                        "{:<14} [apt: {}] ({:2} crates): {}",
+                        p.name,
+                        apt,
+                        p.packages.len(),
+                        p.packages.join(", ")
+                    );
+                }
+            }
+            Ok(())
+        }
+        TestPartCommand::Plan {
+            dir,
+            base,
+            head,
+            include_working_tree,
+            force_all,
+            format,
+        } => {
+            let plan = pengj_core::plan_partitions(
+                &dir,
+                base.as_deref(),
+                &head,
+                include_working_tree,
+                force_all,
+            )?;
+            for w in &plan.warnings {
+                eprintln!("警告: {w}");
+            }
+            match format.as_str() {
+                "names" => {
+                    for p in &plan.partitions {
+                        println!("{}", p.name);
+                    }
+                }
+                "gha-matrix" => {
+                    let matrix = pengj_core::build_gha_matrix(&plan);
+                    println!("{}", serde_json::to_string(&matrix)?);
+                }
+                "json" => {
+                    println!("{}", serde_json::to_string_pretty(&plan)?);
+                }
+                other => {
+                    anyhow::bail!("不支持的输出格式 '{other}'，可选: json / gha-matrix / names");
+                }
+            }
+            Ok(())
+        }
+        TestPartCommand::Run {
+            dir,
+            partition,
+            profile,
+            with_doc,
+            bque,
+            dry_run,
+            extra_args,
+        } => {
+            let config = pengj_core::TestPartitionsConfig::load_or_default(&dir)?;
+            let crates = pengj_core::discover_workspace(&dir)?;
+            let (partitions, warnings) = pengj_core::resolve_partitions(&config, &crates);
+            for w in &warnings {
+                eprintln!("警告: {w}");
+            }
+            let Some(target) = partitions.iter().find(|p| p.name == partition) else {
+                let valid: Vec<&str> = partitions.iter().map(|p| p.name.as_str()).collect();
+                anyhow::bail!(
+                    "未知的测试分区 '{partition}'，可用分区: {}",
+                    valid.join(", ")
+                );
+            };
+            let opts = pengj_core::RunPartitionOptions {
+                profile,
+                with_doc,
+                use_bque: bque,
+                dry_run,
+                extra_args,
+            };
+            pengj_core::run_partition(&dir, target, &crates, &opts)?;
+            Ok(())
+        }
+        TestPartCommand::Affected {
+            dir,
+            base,
+            profile,
+            with_doc,
+            bque,
+            dry_run,
+            extra_args,
+        } => {
+            let resolved_base = base.or_else(|| pengj_core::detect_default_base(&dir));
+            let plan = pengj_core::plan_partitions(
+                &dir,
+                resolved_base.as_deref(),
+                "HEAD",
+                true,
+                false,
+            )?;
+            for w in &plan.warnings {
+                eprintln!("警告: {w}");
+            }
+            let names: Vec<&str> = plan.partitions.iter().map(|p| p.name.as_str()).collect();
+            println!(
+                "Affected plan (mode={:?}, reason={}, base={}): {:?}",
+                plan.mode,
+                plan.reason,
+                resolved_base.as_deref().unwrap_or("<none>"),
+                names
+            );
+            if plan.partitions.is_empty() {
+                println!("No test partitions affected by current changes.");
+                return Ok(());
+            }
+            let crates = pengj_core::discover_workspace(&dir)?;
+            let opts = pengj_core::RunPartitionOptions {
+                profile,
+                with_doc,
+                use_bque: bque,
+                dry_run,
+                extra_args,
+            };
+            for part in &plan.partitions {
+                pengj_core::run_partition(&dir, part, &crates, &opts)?;
+            }
+            Ok(())
+        }
     }
 }
