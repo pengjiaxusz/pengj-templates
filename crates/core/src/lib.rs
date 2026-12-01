@@ -20,6 +20,7 @@ pub(crate) mod setup_tools;
 pub mod subrepo;
 pub mod subrepo_check;
 pub mod target_prune;
+pub mod test_partitions;
 pub(crate) mod toml_merge;
 pub mod worktree;
 pub mod worktree_create;
@@ -60,6 +61,12 @@ pub use target_prune::{
     inspect_target_health, is_disk_under_pressure, parse_size_bytes, prune_target,
     prune_target_with_context, resolve_target_dir, PruneOutcome, PruneTrigger,
     TargetHealthSnapshot, TargetPruneOptions, TargetPruneReport,
+};
+pub use test_partitions::{
+    build_gha_matrix, build_partition_commands, compute_plan_from_files, default_full_run_paths,
+    detect_default_base, discover_workspace, plan_partitions, resolve_partitions, run_partition,
+    GhaMatrix, GhaMatrixEntry, PartitionPlan, PlanMode, RunPartitionOptions, TestPartition,
+    TestPartitionsConfig, TestProbe, WorkspaceCrate, TEST_PARTITIONS_REL,
 };
 pub use worktree::{
     check_shared_target, conflicting_override, ensure_shared_target, main_worktree,

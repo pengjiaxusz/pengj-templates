@@ -18,3 +18,12 @@ non_ascii_literal = "allow"
 {% endif %}
 
 [workspace.dependencies]
+
+# {% if options["skill_lang"] | default("zh") == "en" %}Lean test profile: workspace crates use opt-level = 0 to cut compile time and CI runner peak RAM while keeping line tables locally; third-party deps stay at opt-level = 3 with debug = 0.{% else %}测试构建瘦身：工作区 crate 采用 opt-level = 0 压低编译耗时与 CI 内存峰值（本机保留行号表维持完整 panic 堆栈）；第三方依赖保持最高优化且关闭调试信息。{% endif %}
+[profile.test]
+debug = "line-tables-only"
+opt-level = 0
+
+[profile.test.package."*"]
+opt-level = 3
+debug = 0

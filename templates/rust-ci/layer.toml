@@ -1,0 +1,7 @@
+name = "Rust CI"
+description = "Rust 分区并发 CI 与本机按需测试：声明式测试分区表、按 Cargo 反向依赖图动态调度的 GitHub Actions 矩阵、rust-cache + sccache 双层缓存、过期 PR 缓存定时清理与本机 test-part / test-affected 配方"
+depends = ["common", "just", "ci"]
+
+# 更新黑名单：`.pengj-templates/test-partitions.toml` 的分区清单归项目所有，模板不覆盖。
+# 文件头部的受管说明块（PENGJ_TEMPLATE_START/END）仍随模板演进自动刷新。
+update_ignore = [".pengj-templates/test-partitions.toml"]
