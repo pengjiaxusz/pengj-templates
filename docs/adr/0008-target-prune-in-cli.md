@@ -19,9 +19,9 @@ accepted
 
 1. **清理范围聚焦 `target/`**：全局下载缓存交由 Cargo 原生 GC；`pengj-templates-cli target prune` 只作用于当前仓库的 `target/`（启用 `worktree` 层时自动指向主工作树的共享编译目录）。
 2. **三层保守保护策略（绝不误伤近期已编译依赖）**：
-   - **优先清理过期 `incremental/` 会话**：默认保留最近 `3 天`（`incremental/` 仅服务本地 crate 增量，不影响第三方已编译依赖）。
+   - **优先清理过期与被取代的 `incremental/` 会话**：默认保留最近 `3 天`；同一 crate 目录下存在多个 `s-*` 会话时，仅保留最新 1 个并立即回收更早的历史会话（`incremental/` 仅服务本地 crate 增量，不影响第三方已编译依赖）。
    - **按 `.fingerprint/` 单元成组按龄淘汰**：以 profile 目录下的 `.fingerprint/<unit>` 活跃时间为准，成组移除超过保留期（默认 `14 天`）的 `.fingerprint/<unit>`、`deps/` 与 `build/` 对应产物，避免留下半残指纹；近期用过的已编译库 100% 保留。
-   - **容量水位线与低盘压 LRU 淘汰**：当单仓 `target/` 超过上限（默认 `20 GiB`）或触发低盘压时，按最久未使用顺序淘汰旧单元直到达标，同时始终硬保护最近 `24 小时` 内的热产物。
+   - **容量水位线与低盘压分级 LRU 淘汰**：当单仓 `target/` 超过上限（默认 `20 GiB`）或触发低盘压时，按最久未使用顺序淘汰旧单元直到达标；对第三方依赖产物（`.fingerprint/` + `deps/`）始终硬保护最近 `24 小时`，对本地 `incremental/` 启用更短的 `2 小时` 热保护窗，避免高频开发下几十 GiB 增量缓存被 24h 窗口锁死。
 3. **跨平台自适应磁盘压力公式**：
    - 卷低余量条件定义为 `available < min(50 GiB, total × 15%)`（Windows 使用 `GetDiskFreeSpaceExW`，Unix 使用 POSIX `df -Pk`），兼顾大容量主力盘与小容量 WSL2/虚拟机盘。
 4. **“顺便修剪”时机与并发安全不变式**：
