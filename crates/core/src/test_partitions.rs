@@ -549,7 +549,12 @@ pub fn plan_partitions(
 pub fn detect_default_base(dir: &Path) -> Option<String> {
     for candidate in ["origin/main", "main", "HEAD~1"] {
         let status = Command::new("git")
-            .args(["rev-parse", "--verify", "--quiet", &format!("{candidate}^{{commit}}")])
+            .args([
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{candidate}^{{commit}}"),
+            ])
             .current_dir(dir)
             .output();
         if let Ok(out) = status {
@@ -574,7 +579,12 @@ fn git_changed_files(
             return Ok(None);
         }
         let verify = Command::new("git")
-            .args(["rev-parse", "--verify", "--quiet", &format!("{base_ref}^{{commit}}")])
+            .args([
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{base_ref}^{{commit}}"),
+            ])
             .current_dir(dir)
             .output()?;
         if !verify.status.success() {
