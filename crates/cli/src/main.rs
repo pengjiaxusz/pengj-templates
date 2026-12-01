@@ -2281,13 +2281,8 @@ fn cmd_test_part(cmd: TestPartCommand) -> anyhow::Result<()> {
             extra_args,
         } => {
             let resolved_base = base.or_else(|| pengj_core::detect_default_base(&dir));
-            let plan = pengj_core::plan_partitions(
-                &dir,
-                resolved_base.as_deref(),
-                "HEAD",
-                true,
-                false,
-            )?;
+            let plan =
+                pengj_core::plan_partitions(&dir, resolved_base.as_deref(), "HEAD", true, false)?;
             for w in &plan.warnings {
                 eprintln!("警告: {w}");
             }
