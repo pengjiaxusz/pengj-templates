@@ -30,7 +30,8 @@ The route most work travels. You have an idea and want it built.
 3. **Branch: is this a multi-session build?**
    - **Yes** → **`/to-spec`** (turn the thread into a spec), then **`/to-tickets`** to split it into tracer-bullet tickets, each declaring its **blocking edges**. Then work the tickets one of two ways:
      - **`/implement`** per ticket, **`/clear`ing context between each one**. On a local tracker that's one file per ticket under `.scratch/<feature>/issues/`, worked blockers-first by hand; on a real tracker the edges become native blocking links, so any ticket whose blockers are done can be grabbed. Each ticket is self-contained, so the last one's context is disposable.
-     - **`/implement-spec`** for the whole spec in one run. It reads the tickets as a **task graph**, runs implementer subagents across the ready **frontier** in parallel, and lands everything on one **integration branch**. Reach for it when you'd rather orchestrate the build than drive each ticket yourself.
+     - **`/implement-spec`** for the whole spec in one run.
+   - **Want one-shot autopilot from grilling to PR?** → **`/ship`** runs `/grill-with-docs` interactively, then automatically chains `/to-spec` → `/to-tickets` → `/implement-spec` after consensus. It reads the tickets as a **task graph**, runs implementer subagents across the ready **frontier** in parallel, and lands everything on one **integration branch**. Reach for it when you'd rather orchestrate the build than drive each ticket yourself.
    - **No** → **`/implement`** right here, in the same context window.
 
    Either way, the code gets built by driving **`/tdd`** (one red-green slice at a time) and closes out with **`/code-review`**, a two-axis review (Standards + Spec) of the diff. `/implement` runs both per ticket; `/implement-spec`'s implementers each drive `/tdd`, and it runs one `/code-review` over the integration branch. Reach for **`/tdd`** on its own when you just want to build a concrete behaviour test-first without a full spec, and **`/code-review`** on its own whenever you want to review a branch or PR against a fixed point.
@@ -122,7 +123,8 @@ Off the main flow entirely.
 3. **分支：这需要跨多个会话来构建吗？**
    - **是** → 先用 **`/to-spec`**（把讨论线程整理成 spec），再用 **`/to-tickets`** 拆分成带**阻塞边（blocking edges）**的曳光弹（tracer-bullet）工单。然后有两种推进方式：
      - 逐个工单跑 **`/implement`**，**每个工单之间 `/clear` 清空上下文**。若使用本地跟踪器，`.scratch/<feature>/issues/` 下每个工单对应一个文件，按先解决阻塞项的顺序手动推进；若使用真实 issue tracker，阻塞边会变成原生的阻塞关系，任何前置阻塞已完成的工单都可直接认领。每个工单都是自包含的，因此上一个工单的上下文可以直接丢弃。
-     - 用 **`/implement-spec`** 一次性跑完整个 spec。它把工单读取为一张**任务图（task graph）**，并行拉起多个实现者 sub-agent 处理已就绪的**前沿（frontier）**工单，并最终汇入同一条**集成分支（integration branch）**。当你更希望编排整个构建而不是亲自逐个驱动工单时使用它。
+     - 用 **`/implement-spec`** 一次性跑完整个 spec。
+   - **想从追问到 PR 一条龙全自动？** → 直接用 **`/ship`**，先交互完成 `/grill-with-docs`，达成共识后自动贯通 `/to-spec` → `/to-tickets` → `/implement-spec`。它把工单读取为一张**任务图（task graph）**，并行拉起多个实现者 sub-agent 处理已就绪的**前沿（frontier）**工单，并最终汇入同一条**集成分支（integration branch）**。当你更希望编排整个构建而不是亲自逐个驱动工单时使用它。
    - **否** → 直接在当前上下文窗口运行 **`/implement`**。
 
    无论哪种方式，代码都会通过驱动 **`/tdd`**（一次一个红-绿切片）来构建，并以 **`/code-review`** 收尾——沿双轴（规范 Standards + 需求 Spec）评审 diff。`/implement` 会在每个工单结束时跑这两项；`/implement-spec` 的每个实现者各自跑 `/tdd`，并在集成分支上统一跑一次 `/code-review`。当你只想不写完整 spec、直接测试先行地实现一个具体行为时，可单独调用 **`/tdd`**；想基于某个固定基准点评审分支或 PR 时，可单独调用 **`/code-review`**。

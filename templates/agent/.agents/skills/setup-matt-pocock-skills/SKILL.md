@@ -109,7 +109,7 @@ The block:
 
 Include the `### Triage labels` sub-block, and write `docs/agents/triage-labels.md`, only when `triage` is installed and Section B ran. When it isn't, both are omitted.
 
-When Section B ran on GitHub or GitLab, create each configured label the tracker lacks (`gh label create` / `glab label create`).
+On GitHub, run `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs sync-labels --prune-defaults` to bootstrap the managed label vocabulary (`spec`, `ticket:*`, `wayfinder:*`, `bug`, exception triage labels) and prune deprecated GitHub default noise labels (strictly preserving `autorelease:*`). On GitLab, create each configured label the tracker lacks (`glab label create`).
 
 Then write the docs files using the seed templates in this skill folder as a starting point:
 
@@ -226,7 +226,7 @@ Tell the user the setup is complete and which engineering skills will now read f
 
 仅当安装了 `triage` 且执行了 B 部分时，才包含 `### Triage labels` 子块并写入 `docs/agents/triage-labels.md`；否则两者均省略。
 
-当在 GitHub 或 GitLab 上执行了 B 部分时，创建 tracker 中尚未存在的已配置标签（`gh label create` / `glab label create`）。
+在 GitHub 上运行 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs sync-labels --prune-defaults`，一键初始化受管标签体系（`spec`、`ticket:*`、`wayfinder:*`、`bug` 与例外分诊标签）并清理 GitHub 默认噪音标签（严格保护 `autorelease:*`）。在 GitLab 上则用 `glab label create` 创建尚未存在的标签。
 
 然后以本技能目录下的种子模板为起点写入文档文件：
 
