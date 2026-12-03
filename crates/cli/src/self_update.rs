@@ -11,37 +11,39 @@
 //!
 //! 两条通道：
 //!
-//! - 默认走 GitHub Releases：查最新版 → 下载便携包（CLI + templates）→ 解包 →
-//!   原地替换。装着的已是最新就一个字节都不写。
-//! - `--from-source` 走本机构建：`cargo build --release` 后用工作区里的产物覆
-//!   盖安装。这条路拿得到**未发布**的改动，是日常开发「让机器上的 CLI 用上刚
-//!   写的代码」的正解，而发布包永远慢一步。
+//! - 默认走 GitHub Releases：底层版本解析比较、SHA-256 校验、归档安全解压、
+//!   可执行文件与 `templates/` 目录同版本原子切换、失败自动回滚与旧备份清理
+//!   统一委托给公共自更新引擎 `pengj-updater`。
+//! - `--from-source` 走本机构建：`cargo build --release` 后同样通过
+//!   `pengj-updater` 的 `BinaryWithAssets` 布局原子切换安装。
 //!
-//! 三个平台细节值得记一笔：
+//! 平台细节：
 //!
-//! - Windows 上运行中的 exe 不能覆盖，但**可以改名**：先挪成 `.old-<pid>`，
-//!   再写新文件，写失败就把旧的挪回来。`tools/install.ps1` 用的是同一招。
 //! - PATH 上可能同时躺着好几份副本（scoop 的 `.cargo/bin`、`~/.cargo/bin`、
 //!   安装目录），排在前面的会抢占。装完顺手把它们一起刷成新版本，否则会出现
 //!   「升了，但敲命令还是旧的」。
-//! - 便携包解出来带一层 `pengj-templates/` 前缀，按目录找根，不认死结构。
 
 use std::env;
 use std::fs;
-use std::io;
-#[cfg(any(windows, test))]
-use std::path::Component;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
+use pengj_updater::{
+    ArchiveExtractor, InstallLayout, MemoryArchiveExtractor, MemoryReleaseSource, PlatformTarget,
+    ReleaseMetadata, ReleaseSource, SemVer, SystemArchiveExtractor, UpdateConfig, UpdateError,
+    UpdateReport, UpdateResult, UpdaterEngine, VersionPolicy,
+};
 
 use crate::update::{self, Version};
 
 const REPO: &str = "pengjiaxusz/pengj-templates";
 /// 便携包里的顶层目录名（release.yml 打包时固定这一层）。
 const BUNDLE_DIR: &str = "pengj-templates";
+/// 发布压缩包资产前缀（与 release.yml 保持一致）。
+const ASSET_PREFIX: &str = "pengj-templates-cli";
 #[cfg(windows)]
 const EXE_NAME: &str = "pengj-templates-cli.exe";
 #[cfg(not(windows))]
@@ -89,6 +91,16 @@ impl Layout {
             root,
         }
     }
+
+    fn to_install_layout(&self) -> InstallLayout {
+        InstallLayout::BinaryWithAssets {
+            install_root: self.root.clone(),
+            binary_rel_path: PathBuf::from("bin").join(EXE_NAME),
+            binary_name: String::from(EXE_NAME),
+            assets_dir_name: String::from("templates"),
+            bundle_subdir: Some(String::from(BUNDLE_DIR)),
+        }
+    }
 }
 
 /// 安装根：与 engine 找模板用的是同一个位置，测试与 CI 可用 `PENGJ_INSTALL_ROOT` 改指。
@@ -105,8 +117,8 @@ fn install_root() -> anyhow::Result<PathBuf> {
 
 pub fn run(options: &Options) -> anyhow::Result<()> {
     let layout = Layout::resolve()?;
-    let current = Version::parse(update::CURRENT_VERSION)
-        .ok_or_else(|| anyhow!("内置版本号无法解析: {}", update::CURRENT_VERSION))?;
+    let current = SemVer::parse(update::CURRENT_VERSION)
+        .map_err(|_| anyhow!("内置版本号无法解析: {}", update::CURRENT_VERSION))?;
     if options.from_source {
         return from_source(&layout, options);
     }
@@ -114,14 +126,62 @@ pub fn run(options: &Options) -> anyhow::Result<()> {
 }
 
 // ---------------------------------------------------------------------------
-// 通道一：GitHub Releases
+// 通道一：GitHub Releases（委托给 pengj-updater）
 // ---------------------------------------------------------------------------
 
-fn from_release(layout: &Layout, current: &Version, options: &Options) -> anyhow::Result<()> {
+/// 基于 `update::agent` 的发布源实现，保留代理环境变量与 `PENGJ_UPDATE_API` 兼容。
+struct UreqReleaseSource {
+    version_timeout: Duration,
+    download_timeout: Duration,
+}
+
+impl ReleaseSource for UreqReleaseSource {
+    fn list_releases(&self, repo: &str) -> UpdateResult<Vec<ReleaseMetadata>> {
+        let latest = self.fetch_latest_release(repo, &VersionPolicy::stable())?;
+        Ok(vec![latest])
+    }
+
+    fn fetch_latest_release(
+        &self,
+        repo: &str,
+        _policy: &VersionPolicy,
+    ) -> UpdateResult<ReleaseMetadata> {
+        let version = update::latest_version(self.version_timeout)
+            .map_err(|err| UpdateError::Transport(err.to_string()))?;
+        ReleaseMetadata::github(repo, &version.to_string(), false)
+    }
+
+    fn download_bytes(&self, url: &str) -> UpdateResult<Vec<u8>> {
+        let agent = update::agent(self.download_timeout);
+        let response = agent
+            .get(url)
+            .call()
+            .map_err(|err| UpdateError::Transport(format!("下载失败: {err}")))?;
+        let mut bytes = Vec::new();
+        response
+            .into_reader()
+            .read_to_end(&mut bytes)
+            .map_err(|err| UpdateError::Transport(format!("读取下载内容失败: {err}")))?;
+        if bytes.is_empty() {
+            return Err(UpdateError::Transport(String::from(
+                "下载到的文件是空的，请稍后重试",
+            )));
+        }
+        Ok(bytes)
+    }
+}
+
+fn from_release(layout: &Layout, current: &SemVer, options: &Options) -> anyhow::Result<()> {
     let timeout = Duration::from_secs(options.timeout.unwrap_or(VERSION_TIMEOUT.as_secs()).max(1));
+    let source = UreqReleaseSource {
+        version_timeout: timeout,
+        download_timeout: DOWNLOAD_TIMEOUT,
+    };
     let target = match &options.version {
-        Some(raw) => Version::parse(raw).ok_or_else(|| anyhow!("无法解析版本号: {raw}"))?,
-        None => update::latest_version(timeout)
+        Some(raw) => SemVer::parse(raw).map_err(|_| anyhow!("无法解析版本号: {raw}"))?,
+        None => source
+            .fetch_latest_release(REPO, &VersionPolicy::stable())
+            .map(|meta| meta.version)
             .context("查询最新版本失败（网络或代理？也可用 --version 指定）")?,
     };
 
@@ -137,13 +197,27 @@ fn from_release(layout: &Layout, current: &Version, options: &Options) -> anyhow
         return Ok(());
     }
 
-    let (os, arch) = platform()?;
-    let asset = bundle_asset_name(os, arch);
-    let url = format!("https://github.com/{REPO}/releases/download/v{target}/{asset}");
+    let platform = current_platform()?;
+    let asset = platform.asset_name(ASSET_PREFIX);
+    let url = format!(
+        "https://github.com/{REPO}/releases/download/{}/{asset}",
+        target.to_tag()
+    );
 
     println!("安装根: {}", layout.root.display());
     println!("下载: {url}");
-    if options.dry_run {
+
+    let report = execute_release_update(
+        source,
+        SystemArchiveExtractor,
+        layout,
+        current,
+        &target,
+        &asset,
+        options,
+    )?;
+
+    if report.dry_run {
         println!(
             "[dry-run] 将替换 {} 与 {}",
             layout.exe.display(),
@@ -152,142 +226,102 @@ fn from_release(layout: &Layout, current: &Version, options: &Options) -> anyhow
         return Ok(());
     }
 
-    let temp = TempDir::new("pengj-self-update")?;
-    let archive = temp.path().join(&asset);
-    let size = download(&url, &archive)?;
-    println!("已下载: {:.1} MiB", size as f64 / (1024.0 * 1024.0));
-
-    let staging = temp.path().join("unpacked");
-    fs::create_dir_all(&staging)?;
-    extract(&archive, &staging)?;
-    let bundle = bundle_root(&staging);
-
-    let source_exe = bundle.join(EXE_NAME);
-    let source_templates = bundle.join("templates");
-    if !source_exe.is_file() {
-        bail!("便携包里没有 {EXE_NAME}，包可能损坏");
+    if let Some(sha256) = &report.sha256 {
+        println!("SHA-256 校验通过: {sha256}");
     }
-    if !source_templates.is_dir() {
-        bail!("便携包里没有 templates/，拒绝装半套（engine 运行时依赖它）");
+    println!("安装 CLI: {}", layout.exe.display());
+    println!("安装模板: {}", layout.templates.display());
+    if options.no_path_refresh {
+        println!("跳过 PATH 副本刷新（--no-path-refresh）");
+    } else {
+        refresh_path_copies(layout);
     }
 
-    apply(layout, &source_exe, &source_templates, options)?;
     verify(layout, Some(&target))?;
-    update::record_installed(&target);
+    record_installed_semver(&target);
     closing_hint();
     Ok(())
 }
 
-/// 平台与架构标签，必须和 release.yml 矩阵里的 `os` / `arch` 对齐。
-fn platform() -> anyhow::Result<(&'static str, &'static str)> {
-    let os = if cfg!(windows) {
-        "windows"
-    } else if cfg!(target_os = "macos") {
-        "macos"
-    } else if cfg!(target_os = "linux") {
-        "linux"
-    } else {
-        bail!("暂不支持当前操作系统，请用 tools/install 脚本手工安装");
-    };
-    let arch = if cfg!(target_arch = "x86_64") {
-        "x86_64"
-    } else if cfg!(target_arch = "aarch64") {
-        "arm64"
-    } else {
-        bail!("暂不支持当前架构，请用 tools/install 脚本手工安装");
-    };
-    Ok((os, arch))
+/// 委托 `pengj_updater::UpdaterEngine` 执行校验、解压与 `bin/<exe>` + `templates/` 原子切换。
+fn execute_release_update<S: ReleaseSource, E: ArchiveExtractor>(
+    source: S,
+    extractor: E,
+    layout: &Layout,
+    current: &SemVer,
+    target: &SemVer,
+    asset: &str,
+    options: &Options,
+) -> anyhow::Result<UpdateReport> {
+    let mut config = UpdateConfig::new(
+        REPO,
+        current.to_version_string(),
+        asset.to_string(),
+        layout.to_install_layout(),
+    );
+    config.target_version = Some(target.to_tag());
+    config.policy = VersionPolicy::stable().with_force(options.force);
+    config.dry_run = options.dry_run;
+    config.verify_checksum = true;
+    config.cleanup_old_files = true;
+
+    UpdaterEngine::new(source, extractor)
+        .update(&config)
+        .map_err(format_update_error)
 }
 
-fn bundle_asset_name(os: &str, arch: &str) -> String {
-    let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    format!("pengj-templates-cli-{os}-{arch}.{ext}")
+fn current_platform() -> anyhow::Result<PlatformTarget> {
+    PlatformTarget::current()
+        .map_err(|_| anyhow!("暂不支持当前操作系统或架构，请用 tools/install 脚本手工安装"))
 }
 
-fn download(url: &str, dest: &Path) -> anyhow::Result<u64> {
-    let agent = update::agent(DOWNLOAD_TIMEOUT);
-    let response = agent
-        .get(url)
-        .call()
-        .map_err(|error| anyhow!("下载失败: {error}"))?;
-    let mut reader = response.into_reader();
-    let mut file =
-        fs::File::create(dest).with_context(|| format!("无法创建临时文件 {}", dest.display()))?;
-    let size = io::copy(&mut reader, &mut file).context("写入下载文件失败")?;
-    if size == 0 {
-        bail!("下载到的文件是空的，请稍后重试");
-    }
-    Ok(size)
-}
-
-#[cfg(windows)]
-fn extract(archive: &Path, dest: &Path) -> anyhow::Result<()> {
-    let file =
-        fs::File::open(archive).with_context(|| format!("无法打开 {}", archive.display()))?;
-    let mut zip = zip::ZipArchive::new(file).context("便携包不是有效的 zip")?;
-    for index in 0..zip.len() {
-        let mut entry = zip.by_index(index)?;
-        // 压缩包里的路径只是数据，不能当指令用：绝对路径与 `..` 一律丢弃
-        let Some(relative) = safe_relative(Path::new(entry.name())) else {
-            continue;
-        };
-        let out = dest.join(relative);
-        if entry.is_dir() {
-            fs::create_dir_all(&out)?;
-            continue;
+fn format_update_error(err: UpdateError) -> anyhow::Error {
+    match err {
+        UpdateError::MissingArtifact(name) if name == EXE_NAME => {
+            anyhow!("便携包里没有 {EXE_NAME}，包可能损坏")
         }
-        if let Some(parent) = out.parent() {
-            fs::create_dir_all(parent)?;
+        UpdateError::MissingArtifact(name) if name == "templates" => {
+            anyhow!("便携包里没有 templates/，拒绝装半套（engine 运行时依赖它）")
         }
-        let mut target = fs::File::create(&out)?;
-        io::copy(&mut entry, &mut target)?;
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn extract(archive: &Path, dest: &Path) -> anyhow::Result<()> {
-    let file =
-        fs::File::open(archive).with_context(|| format!("无法打开 {}", archive.display()))?;
-    let decoder = flate2::read::GzDecoder::new(file);
-    let mut archive = tar::Archive::new(decoder);
-    // tar 的 unpack 自己会跳过越界条目，解不到 dest 之外
-    archive.unpack(dest).context("解包 tar.gz 失败")?;
-    Ok(())
-}
-
-/// 只接受纯相对路径；`..`、盘符、根路径一律判为不可信。
-// 调用方是 zip 解包（仅 Windows）；非 Windows 只在测试里用到。
-#[cfg(any(windows, test))]
-fn safe_relative(path: &Path) -> Option<PathBuf> {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => out.push(part),
-            Component::CurDir => {}
-            _ => return None,
+        UpdateError::MissingChecksum(asset) => {
+            anyhow!("校验清单 SHA256SUMS.txt 缺少 {asset} 的校验条目")
         }
-    }
-    if out.as_os_str().is_empty() {
-        None
-    } else {
-        Some(out)
-    }
-}
-
-/// 便携包可能带一层 `pengj-templates/`，也可能直接摊在根上。
-fn bundle_root(staging: &Path) -> PathBuf {
-    let nested = staging.join(BUNDLE_DIR);
-    if nested.is_dir() {
-        nested
-    } else {
-        staging.to_path_buf()
+        UpdateError::ChecksumMismatch {
+            asset,
+            expected,
+            actual,
+        } => anyhow!("便携包 {asset} 的 SHA-256 校验失败：期望 {expected}，实际 {actual}"),
+        UpdateError::UnsafePath(path) => anyhow!("便携包含不安全路径，已拒绝解压: {path}"),
+        UpdateError::InstallFailed {
+            message,
+            rolled_back: true,
+        } => anyhow!("原子切换失败，已自动回滚至原版本: {message}"),
+        UpdateError::InstallFailed {
+            message,
+            rolled_back: false,
+        } => anyhow!("原子切换失败且回滚不完整: {message}"),
+        other => anyhow!("{other}"),
     }
 }
 
 // ---------------------------------------------------------------------------
 // 通道二：本机构建
 // ---------------------------------------------------------------------------
+
+/// 将本机构建产物与工作区 `templates/` 装载至 `UpdaterEngine` 暂存目录的本地解压器。
+struct LocalSourceExtractor {
+    built_exe: PathBuf,
+    templates_dir: PathBuf,
+}
+
+impl ArchiveExtractor for LocalSourceExtractor {
+    fn extract(&self, _archive_path: &Path, dest_dir: &Path) -> UpdateResult<()> {
+        fs::create_dir_all(dest_dir)?;
+        fs::copy(&self.built_exe, dest_dir.join(EXE_NAME))?;
+        copy_dir(&self.templates_dir, &dest_dir.join("templates"))?;
+        Ok(())
+    }
+}
 
 fn from_source(layout: &Layout, options: &Options) -> anyhow::Result<()> {
     let workspace = match &options.workspace {
@@ -313,14 +347,44 @@ fn from_source(layout: &Layout, options: &Options) -> anyhow::Result<()> {
 
     let built = build(&workspace)?;
     println!("构建产物: {}", built.display());
-    apply(layout, &built, &templates, options)?;
+
+    let release = ReleaseMetadata::github(REPO, "v999.0.0", false)
+        .map_err(|err| anyhow!("构造本地安装元数据失败: {err}"))?;
+    let source = MemoryReleaseSource::new()
+        .with_release(release.clone())
+        .with_asset(release.asset_url("local-source.bundle"), Vec::new());
+    let extractor = LocalSourceExtractor {
+        built_exe: built,
+        templates_dir: templates,
+    };
+    let mut config = UpdateConfig::new(
+        REPO,
+        "0.0.0",
+        "local-source.bundle",
+        layout.to_install_layout(),
+    );
+    config.target_version = Some(release.tag);
+    config.verify_checksum = false;
+    config.cleanup_old_files = true;
+
+    UpdaterEngine::new(source, extractor)
+        .update(&config)
+        .map_err(format_update_error)?;
+
+    println!("安装 CLI: {}", layout.exe.display());
+    println!("安装模板: {}", layout.templates.display());
+    if options.no_path_refresh {
+        println!("跳过 PATH 副本刷新（--no-path-refresh）");
+    } else {
+        refresh_path_copies(layout);
+    }
 
     // 本机构建的版本号来自 Cargo.toml，可能和已发布版本相同而内容不同，
     // 所以这里以实际装上的为准，不拿 current 作比较。
     match probe_version(&layout.exe) {
         Some(version) => {
             println!("验证: 已安装 {version}（本机构建）");
-            update::record_installed(&version);
+            record_installed_semver(&version);
         }
         None => eprintln!("警告: 装好后无法读出 --version，请手工确认"),
     }
@@ -405,91 +469,11 @@ fn find_workspace() -> Option<PathBuf> {
 }
 
 // ---------------------------------------------------------------------------
-// 落盘
+// 落盘与 PATH 副本刷新
 // ---------------------------------------------------------------------------
 
-fn apply(
-    layout: &Layout,
-    source_exe: &Path,
-    source_templates: &Path,
-    options: &Options,
-) -> anyhow::Result<()> {
-    install_binary(source_exe, &layout.exe)?;
-    println!("安装 CLI: {}", layout.exe.display());
-    install_templates(source_templates, &layout.templates)?;
-    println!("安装模板: {}", layout.templates.display());
-    if options.no_path_refresh {
-        println!("跳过 PATH 副本刷新（--no-path-refresh）");
-    } else {
-        refresh_path_copies(layout);
-    }
-    Ok(())
-}
-
-/// 就地替换一个可执行文件；目标正在运行也能换。
-fn install_binary(source: &Path, dest: &Path) -> anyhow::Result<()> {
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent).with_context(|| format!("无法创建目录 {}", parent.display()))?;
-    }
-    let name = dest
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(EXE_NAME);
-    // 上一轮升级留下的 `.old-<pid>` 这时多半已经解除占用，顺手清掉；
-    // 名字带 pid 就不会互相覆盖，所以必须按前缀扫，不能只删自己这一轮的。
-    if let Some(parent) = dest.parent() {
-        sweep(parent, &format!("{name}.old-"));
-    }
-    if !dest.exists() {
-        fs::copy(source, dest).with_context(|| format!("写入 {} 失败", dest.display()))?;
-        return Ok(());
-    }
-    // 目标可能正是当前进程的镜像：Windows 不允许覆盖运行中的 exe，但允许改名。
-    let backup = backup_path(dest, "old");
-    remove_file_if_exists(&backup);
-    fs::rename(dest, &backup)
-        .with_context(|| format!("无法替换 {}（文件被占用？）", dest.display()))?;
-    if let Err(error) = fs::copy(source, dest) {
-        let _ = fs::rename(&backup, dest);
-        return Err(error).with_context(|| format!("写入 {} 失败，已回滚", dest.display()));
-    }
-    // 旧镜像可能还映射在别的进程里，删不掉就先留着，下次升级再清
-    let _ = fs::remove_file(&backup);
-    Ok(())
-}
-
-/// 整目录替换：先在同一父目录里铺好新的，再换名，避免「删了一半」的中间态。
-fn install_templates(source: &Path, dest: &Path) -> anyhow::Result<()> {
-    let parent = dest
-        .parent()
-        .ok_or_else(|| anyhow!("模板目录没有父目录: {}", dest.display()))?;
-    fs::create_dir_all(parent)?;
-    // 上次中途崩掉留下的半成品，先清掉
-    sweep(parent, ".templates-incoming-");
-    sweep(parent, ".templates-old-");
-
-    let incoming = parent.join(format!(".templates-incoming-{}", std::process::id()));
-    remove_dir_if_exists(&incoming);
-    copy_dir(source, &incoming)
-        .with_context(|| format!("复制模板到 {} 失败", incoming.display()))?;
-
-    let backup = parent.join(format!(".templates-old-{}", std::process::id()));
-    if dest.exists() {
-        remove_dir_if_exists(&backup);
-        fs::rename(dest, &backup)
-            .with_context(|| format!("无法移走旧模板目录 {}", dest.display()))?;
-    }
-    if let Err(error) = fs::rename(&incoming, dest) {
-        if backup.exists() {
-            let _ = fs::rename(&backup, dest);
-        }
-        return Err(error).with_context(|| "启用新模板目录失败，已回滚".to_string());
-    }
-    remove_dir_if_exists(&backup);
-    Ok(())
-}
-
-fn copy_dir(source: &Path, dest: &Path) -> anyhow::Result<()> {
+/// 递归复制模板目录树至暂存目录（跳过符号链接以防安装目录指向外部敏感路径）。
+fn copy_dir(source: &Path, dest: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dest)?;
     for entry in fs::read_dir(source)? {
         let entry = entry?;
@@ -499,12 +483,49 @@ fn copy_dir(source: &Path, dest: &Path) -> anyhow::Result<()> {
         if file_type.is_dir() {
             copy_dir(&from, &to)?;
         } else if file_type.is_symlink() {
-            // 模板树里没有软链，遇到就跳过，别把安装目录写成指向别处的东西
             continue;
         } else {
-            fs::copy(&from, &to).with_context(|| format!("复制 {} 失败", from.display()))?;
+            fs::copy(&from, &to)?;
         }
     }
+    Ok(())
+}
+
+/// 委托 `pengj-updater` 的 `SingleBinary` 布局原子替换单个可执行文件副本并清理旧备份。
+fn install_binary(source: &Path, dest: &Path) -> anyhow::Result<()> {
+    let parent = dest
+        .parent()
+        .ok_or_else(|| anyhow!("目标路径没有父目录: {}", dest.display()))?;
+    let name = dest
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(EXE_NAME)
+        .to_string();
+    let payload = fs::read(source).with_context(|| format!("读取 {} 失败", source.display()))?;
+
+    let release = ReleaseMetadata::github(REPO, "v999.0.0", false)
+        .map_err(|err| anyhow!("构造副本刷新元数据失败: {err}"))?;
+    let release_source = MemoryReleaseSource::new()
+        .with_release(release.clone())
+        .with_asset(release.asset_url(&name), payload);
+    let mut config = UpdateConfig::new(
+        REPO,
+        "0.0.0",
+        name.clone(),
+        InstallLayout::SingleBinary {
+            install_dir: parent.to_path_buf(),
+            binary_name: name,
+            bundle_subdir: None,
+            raw_binary_asset: true,
+        },
+    );
+    config.target_version = Some(release.tag);
+    config.verify_checksum = false;
+    config.cleanup_old_files = true;
+
+    UpdaterEngine::new(release_source, MemoryArchiveExtractor::new())
+        .update(&config)
+        .map_err(|err| anyhow!("替换 {} 失败: {err}", dest.display()))?;
     Ok(())
 }
 
@@ -593,7 +614,7 @@ fn same_file(left: &Path, right: &Path) -> bool {
 // 收尾
 // ---------------------------------------------------------------------------
 
-fn verify(layout: &Layout, expected: Option<&Version>) -> anyhow::Result<()> {
+fn verify(layout: &Layout, expected: Option<&SemVer>) -> anyhow::Result<()> {
     let probed = probe_version(&layout.exe);
     match (&probed, expected) {
         (Some(version), Some(expected)) => {
@@ -610,13 +631,19 @@ fn verify(layout: &Layout, expected: Option<&Version>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn probe_version(exe: &Path) -> Option<Version> {
+fn probe_version(exe: &Path) -> Option<SemVer> {
     let output = Command::new(exe).arg("--version").output().ok()?;
     if !output.status.success() {
         return None;
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    Version::parse(text.split_whitespace().last()?)
+    SemVer::parse(text.split_whitespace().last()?).ok()
+}
+
+fn record_installed_semver(version: &SemVer) {
+    if let Some(parsed) = Version::parse(&version.to_version_string()) {
+        update::record_installed(&parsed);
+    }
 }
 
 fn closing_hint() {
@@ -625,84 +652,50 @@ fn closing_hint() {
     );
 }
 
-fn backup_path(dest: &Path, tag: &str) -> PathBuf {
-    let name = dest
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(EXE_NAME);
-    dest.with_file_name(format!("{name}.{tag}-{}", std::process::id()))
-}
-
-fn remove_file_if_exists(path: &Path) {
-    if path.exists() {
-        let _ = fs::remove_file(path);
-    }
-}
-
-fn remove_dir_if_exists(path: &Path) {
-    if path.exists() {
-        let _ = fs::remove_dir_all(path);
-    }
-}
-
-/// 清掉目录里以 `prefix` 开头的历史残留（上一次升级的备份、半途中断的临时目录）。
-///
-/// 删不掉不算错：正在运行的镜像一定删不掉，那是预期内的，下一轮再来。
-fn sweep(dir: &Path, prefix: &str) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if !name.starts_with(prefix) {
-            continue;
-        }
-        let path = entry.path();
-        if path.is_dir() {
-            let _ = fs::remove_dir_all(&path);
-        } else {
-            let _ = fs::remove_file(&path);
-        }
-    }
-}
-
-/// 用完即删的临时目录；进程被 Ctrl-C 掉也不会留下几十 MB 的残骸。
-struct TempDir {
-    path: PathBuf,
-}
-
-impl TempDir {
-    fn new(prefix: &str) -> anyhow::Result<Self> {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_nanos())
-            .unwrap_or(0);
-        let path = env::temp_dir().join(format!("{prefix}-{}-{nanos}", std::process::id()));
-        fs::create_dir_all(&path)
-            .with_context(|| format!("无法创建临时目录 {}", path.display()))?;
-        Ok(Self { path })
-    }
-
-    fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pengj_updater::{sanitize_relative_path, ChecksumVerifier, CHECKSUM_MANIFEST_NAME};
+    use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn version(raw: &str) -> Version {
-        Version::parse(raw).unwrap_or_else(|| panic!("无法解析版本号 {raw}"))
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new(prefix: &str) -> Self {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0);
+            let path = env::temp_dir().join(format!("{prefix}-{}-{nanos}", std::process::id()));
+            fs::create_dir_all(&path).expect("创建测试临时目录");
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn semver(raw: &str) -> SemVer {
+        SemVer::parse(raw).unwrap_or_else(|err| panic!("无法解析版本号 {raw}: {err}"))
+    }
+
+    fn default_options() -> Options {
+        Options {
+            from_source: false,
+            version: None,
+            force: false,
+            dry_run: false,
+            no_path_refresh: true,
+            workspace: None,
+            timeout: None,
+        }
     }
 
     #[test]
@@ -714,32 +707,170 @@ mod tests {
 
     #[test]
     fn 便携包名带系统与架构且扩展名按平台() {
-        let name = bundle_asset_name("linux", "arm64");
-        assert!(name.starts_with("pengj-templates-cli-linux-arm64."));
-        assert!(name.ends_with(if cfg!(windows) { ".zip" } else { ".tar.gz" }));
+        let target = PlatformTarget {
+            os: "linux",
+            arch: "arm64",
+            archive_ext: "tar.gz",
+            binary_ext: "",
+        };
+        assert_eq!(
+            target.asset_name(ASSET_PREFIX),
+            "pengj-templates-cli-linux-arm64.tar.gz"
+        );
     }
 
     #[test]
     fn 拒绝解包出界的路径() {
         assert_eq!(
-            safe_relative(Path::new("pengj-templates/a.txt")),
+            sanitize_relative_path(Path::new("pengj-templates/a.txt")),
             Some(PathBuf::from("pengj-templates/a.txt"))
         );
         assert_eq!(
-            safe_relative(Path::new("./a.txt")),
+            sanitize_relative_path(Path::new("./a.txt")),
             Some(PathBuf::from("a.txt"))
         );
-        assert_eq!(safe_relative(Path::new("../evil.txt")), None);
-        assert_eq!(safe_relative(Path::new("/etc/passwd")), None);
-        assert_eq!(safe_relative(Path::new("")), None);
+        assert_eq!(sanitize_relative_path(Path::new("../evil.txt")), None);
+        assert_eq!(sanitize_relative_path(Path::new("/etc/passwd")), None);
+        assert_eq!(sanitize_relative_path(Path::new("")), None);
     }
 
     #[test]
-    fn 便携包根优先取顶层目录() {
-        let temp = TempDir::new("pengj-test-bundle").expect("临时目录");
-        assert_eq!(bundle_root(temp.path()), temp.path());
-        fs::create_dir_all(temp.path().join(BUNDLE_DIR)).expect("建目录");
-        assert_eq!(bundle_root(temp.path()), temp.path().join(BUNDLE_DIR));
+    fn 校验_sha256_并原子切换可执行文件与模板目录() {
+        let dir = TestDir::new("pengj-self-update-ok");
+        let layout = Layout::at(dir.path().to_path_buf());
+        fs::create_dir_all(layout.root.join("bin")).expect("创建 bin 目录");
+        fs::create_dir_all(&layout.templates).expect("创建旧 templates 目录");
+        fs::write(&layout.exe, b"old-cli-0.96.0").expect("写旧 CLI");
+        fs::write(layout.templates.join("layer.toml"), b"old-template").expect("写旧模板");
+        fs::write(
+            layout.root.join("bin").join(format!("{EXE_NAME}.old-1")),
+            b"stale",
+        )
+        .expect("写残留备份");
+
+        let asset = "pengj-templates-cli-linux-x86_64.tar.gz";
+        let payload = b"fake-bundle-v0.98.0".to_vec();
+        let hash = ChecksumVerifier::compute_hex(&payload);
+        let sums = format!("{hash}  {asset}\n");
+        let release = ReleaseMetadata::github(REPO, "v0.98.0", false).expect("构造发布");
+        let source = MemoryReleaseSource::new()
+            .with_release(release.clone())
+            .with_asset(release.asset_url(CHECKSUM_MANIFEST_NAME), sums.into_bytes())
+            .with_asset(release.asset_url(asset), payload);
+        let extractor = MemoryArchiveExtractor::new()
+            .with_file(format!("{BUNDLE_DIR}/{EXE_NAME}"), b"new-cli-0.98.0")
+            .with_file(
+                format!("{BUNDLE_DIR}/templates/layer.toml"),
+                b"new-template",
+            );
+
+        let report = execute_release_update(
+            source,
+            extractor,
+            &layout,
+            &semver("0.96.0"),
+            &semver("0.98.0"),
+            asset,
+            &default_options(),
+        )
+        .expect("原子切换应成功");
+
+        assert_eq!(report.sha256.as_deref(), Some(hash.as_str()));
+        assert_eq!(fs::read(&layout.exe).expect("读新 CLI"), b"new-cli-0.98.0");
+        assert_eq!(
+            fs::read(layout.templates.join("layer.toml")).expect("读新模板"),
+            b"new-template"
+        );
+        assert!(!layout
+            .root
+            .join("bin")
+            .join(format!("{EXE_NAME}.old-1"))
+            .exists());
+    }
+
+    #[test]
+    fn 校验和失败时拒绝安装并保留原有文件() {
+        let dir = TestDir::new("pengj-self-update-bad-sha");
+        let layout = Layout::at(dir.path().to_path_buf());
+        fs::create_dir_all(layout.root.join("bin")).expect("创建 bin 目录");
+        fs::create_dir_all(&layout.templates).expect("创建旧 templates 目录");
+        fs::write(&layout.exe, b"intact-cli").expect("写旧 CLI");
+        fs::write(layout.templates.join("layer.toml"), b"intact-tpl").expect("写旧模板");
+
+        let asset = "pengj-templates-cli-linux-x86_64.tar.gz";
+        let sums = format!(
+            "{}  {asset}\n",
+            "0000000000000000000000000000000000000000000000000000000000000000"
+        );
+        let release = ReleaseMetadata::github(REPO, "v0.98.0", false).expect("构造发布");
+        let source = MemoryReleaseSource::new()
+            .with_release(release.clone())
+            .with_asset(release.asset_url(CHECKSUM_MANIFEST_NAME), sums.into_bytes())
+            .with_asset(release.asset_url(asset), b"tampered".to_vec());
+
+        let err = execute_release_update(
+            source,
+            MemoryArchiveExtractor::new(),
+            &layout,
+            &semver("0.96.0"),
+            &semver("0.98.0"),
+            asset,
+            &default_options(),
+        )
+        .expect_err("篡改包必须被拒绝");
+
+        assert!(
+            err.to_string().contains("SHA-256 校验失败"),
+            "实际错误: {err}"
+        );
+        assert_eq!(fs::read(&layout.exe).expect("旧 CLI 完整"), b"intact-cli");
+        assert_eq!(
+            fs::read(layout.templates.join("layer.toml")).expect("旧模板完整"),
+            b"intact-tpl"
+        );
+    }
+
+    #[test]
+    fn 缺失模板目录时拒绝装半套并保留旧版() {
+        let dir = TestDir::new("pengj-self-update-no-tpl");
+        let layout = Layout::at(dir.path().to_path_buf());
+        fs::create_dir_all(layout.root.join("bin")).expect("创建 bin 目录");
+        fs::create_dir_all(&layout.templates).expect("创建旧 templates 目录");
+        fs::write(&layout.exe, b"old-cli").expect("写旧 CLI");
+        fs::write(layout.templates.join("layer.toml"), b"old-tpl").expect("写旧模板");
+
+        let asset = "pengj-templates-cli-linux-x86_64.tar.gz";
+        let payload = b"half-bundle".to_vec();
+        let hash = ChecksumVerifier::compute_hex(&payload);
+        let sums = format!("{hash}  {asset}\n");
+        let release = ReleaseMetadata::github(REPO, "v0.98.0", false).expect("构造发布");
+        let source = MemoryReleaseSource::new()
+            .with_release(release.clone())
+            .with_asset(release.asset_url(CHECKSUM_MANIFEST_NAME), sums.into_bytes())
+            .with_asset(release.asset_url(asset), payload);
+        let extractor =
+            MemoryArchiveExtractor::new().with_file(format!("{BUNDLE_DIR}/{EXE_NAME}"), b"new-cli");
+
+        let err = execute_release_update(
+            source,
+            extractor,
+            &layout,
+            &semver("0.96.0"),
+            &semver("0.98.0"),
+            asset,
+            &default_options(),
+        )
+        .expect_err("缺模板目录必须拒绝安装");
+
+        assert!(
+            err.to_string().contains("便携包里没有 templates/"),
+            "实际错误: {err}"
+        );
+        assert_eq!(fs::read(&layout.exe).expect("旧 CLI 未被覆盖"), b"old-cli");
+        assert_eq!(
+            fs::read(layout.templates.join("layer.toml")).expect("旧模板未被覆盖"),
+            b"old-tpl"
+        );
     }
 
     #[test]
@@ -776,20 +907,14 @@ mod tests {
     }
 
     #[test]
-    fn 备份名与目标同目录且带进程号() {
-        let backup = backup_path(Path::new("/tmp/bin/pengj-templates-cli.exe"), "old");
-        assert_eq!(backup.parent(), Some(Path::new("/tmp/bin")));
-        assert!(backup
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("pengj-templates-cli.exe.old-")));
-    }
-
-    #[test]
     fn 降级与同版本默认不动() {
-        let current = version("0.80.1");
-        let older = version("0.79.0");
+        let current = semver("0.80.1");
+        let older = semver("0.79.0");
         assert!(older < current);
-        assert!(version("0.81.0") > current);
+        assert!(semver("0.81.0") > current);
+        let policy = VersionPolicy::stable();
+        assert!(!policy.should_update(&current, &current));
+        assert!(!policy.should_update(&current, &older));
+        assert!(policy.should_update(&current, &semver("0.81.0")));
     }
 }

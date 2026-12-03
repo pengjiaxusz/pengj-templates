@@ -14,16 +14,9 @@ path = "src/main.rs"
 pengj-core = { path = "../core" }
 pengj-mcp = { path = "../mcp" }
 pengj-gate = { path = "../gate" }
+pengj-updater = { git = "https://github.com/pengjiaxusz/pengj-updater.git", rev = "597c813a16a483843f040a59c7568f39fb0b8e4d" }
 clap.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
-
-# `self update` 的解包能力按平台分开：Windows 的便携包是 zip，Unix 是 tar.gz。
-[target.'cfg(windows)'.dependencies]
-zip.workspace = true
-
-[target.'cfg(not(windows))'.dependencies]
-tar.workspace = true
-flate2.workspace = true
