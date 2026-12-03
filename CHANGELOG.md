@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.95.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.94.0...v0.95.0) (2026-12-03)
+
+
+### Features
+
+* **templates:** 新增 /ship 一条龙技能、确定性 Issue 脚本与精简标签体系 ([#205](https://github.com/pengjiaxusz/pengj-templates/issues/205)) ([a67d360](https://github.com/pengjiaxusz/pengj-templates/commit/a67d360d62681cd6860f755b771dd04c0faedf24))
+
 ## [0.94.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.93.0...v0.94.0) (2026-12-01)
 
 
