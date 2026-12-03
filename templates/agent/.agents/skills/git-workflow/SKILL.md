@@ -53,7 +53,7 @@ Always push immediately after committing to prevent work loss.
 This step belongs to the **PROJECT**, not the template: follow whatever the project-specific area below the managed block defines (which commands to run, what to verify). If undefined, use the generic fallback (scan diff: verify build / update docs / run format as appropriate).
 If this change touches module boundaries, public APIs, data flow, lifecycle, or adds a module/subsystem, update the matching architecture/design docs before committing.
 {%- if 'rust' in layers or 'rust-workspace' in layers %}
-- **Rust static check**: run `just check` (or `cargo clippy --all-targets --all-features -- -D warnings`, adding `--workspace` for workspaces) and keep warnings at zero before committing.
+- **Rust static check**: run `just check` (or `cargo clippy --all-targets --all-features -- -D warnings`, adding `--workspace` for workspaces) and keep warnings at zero before committing. In a No-Build Environment (total RAM `<= 4 GiB` or avail `< 3 GiB`), skip local `cargo check`/`clippy`/`test` and verify via remote CI (`verify-routing` skill) after pushing.
 {%- endif %}
 
 ### 1.3 Commit Format & Immediate Push
@@ -164,7 +164,7 @@ Detailed rebase and conflict resolution steps: [references/rebase-conflict.md](r
 本步骤归**项目**所有，模板不硬编码具体检查：按下方托管块外「项目专属提交流程与红线」的定义执行。项目专属区未定义时执行兜底自检（扫 diff 校验构建/更新文档/跑格式化）。
 改动涉及模块边界、公共 API、数据流、生命周期或新增模块/子系统时，同步更新对应的架构/设计文档再提交。
 {%- if 'rust' in layers or 'rust-workspace' in layers %}
-- **Rust 静态检查**：运行 `just check`（或 `cargo clippy --all-targets --all-features -- -D warnings`，工作区加 `--workspace`），warnings 清零后再提交。
+- **Rust 静态检查**：运行 `just check`（或 `cargo clippy --all-targets --all-features -- -D warnings`，工作区加 `--workspace`），warnings 清零后再提交。若处于**免编译环境**（总内存 `<= 4 GiB` 或可用 `< 3 GiB`），跳过本地编译检查，推送后交由远程 CI 验证（见 `verify-routing` 技能）。
 {%- endif %}
 
 ### 1.3 提交格式与立即推送

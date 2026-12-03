@@ -1,0 +1,7 @@
+name = "CI Worker"
+description = "私有仓库公开代理 CI 配置清单：声明 .pengj-templates/ci-worker.toml（列入 update_ignore + 顶部受管说明块），供同组织零差异 Fork 的 ci-worker 动态调度执行并回写 Commit Status"
+depends = ["common", "ci"]
+
+# 更新黑名单：`.pengj-templates/ci-worker.toml` 的作业配置归项目所有，模板不覆盖。
+# 文件头部的受管说明块（PENGJ_TEMPLATE_START/END）仍随模板演进自动刷新。
+update_ignore = [".pengj-templates/ci-worker.toml"]

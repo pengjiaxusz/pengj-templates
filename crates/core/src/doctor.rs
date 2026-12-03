@@ -11,10 +11,14 @@ use std::process::Command;
 
 use serde::Serialize;
 
+use crate::ci_worker::validate_ci_worker_file;
 use crate::error::{CoreError, Result};
 use crate::i18n_audit::{contains_han, Lang};
 use crate::manifest::ProjectManifest;
 use crate::repo::{default_links, repo_init, repo_status, RepoItem, RepoStatus};
+use crate::setup::{
+    probe_system_memory, NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES, NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES,
+};
 use crate::subrepo_check::{check_project_with_lang, CheckLevel};
 use crate::worktree::{
     check_shared_target, conflicting_override, ensure_shared_target, SharedTargetState,
@@ -153,6 +157,9 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
         if let Some(item) = check_target_prune(&root, opts.fix, lang) {
             items.push(item);
         }
+        if let Some(item) = check_memory_env(lang) {
+            items.push(item);
+        }
     }
 
     // 5. bque 层
@@ -190,6 +197,11 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
         if let Some(item) = check_ci_workflows(&root, lang) {
             items.push(item);
         }
+    }
+
+    // 10.6 ci-worker 层：纯离线校验 `.pengj-templates/ci-worker.toml`
+    if has_layer(&manifest, "ci-worker") {
+        items.push(validate_ci_worker_file(&root, lang));
     }
 
     // 11. 自定义扩展 .pengj-templates/scripts/doctor.d/
@@ -1482,6 +1494,66 @@ fn check_worktree(root: &Path, fix: bool, lang: Lang) -> DoctorItem {
 }
 
 // ---------------------------------------------------------------------------
+
+fn check_memory_env(lang: Lang) -> Option<DoctorItem> {
+    let is_ci = ["CI", "GITHUB_ACTIONS"].iter().any(|k| {
+        std::env::var(k)
+            .ok()
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+            .unwrap_or(false)
+    });
+    if is_ci {
+        return None;
+    }
+
+    let mem = probe_system_memory()?;
+    let total_gib = mem.total_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+    let avail_gib = mem.available_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+    let no_build = mem.total_bytes <= NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES
+        || mem.available_bytes < NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES;
+
+    if no_build {
+        Some(DoctorItem {
+            id: "memory".to_string(),
+            category: "env".to_string(),
+            level: DoctorLevel::Warn,
+            summary: match lang {
+                Lang::Zh => format!(
+                    "免编译环境（可用 {avail_gib:.1} GiB / 总计 {total_gib:.1} GiB）：禁止本地 cargo check/clippy/test，改走远程 CI"
+                ),
+                Lang::En => format!(
+                    "no-build environment ({avail_gib:.1} GiB avail / {total_gib:.1} GiB total): skip local cargo check/clippy/test and use remote CI"
+                ),
+            },
+            details: vec![DoctorDetail {
+                level: DoctorLevel::Warn,
+                name: "memory".to_string(),
+                message: match lang {
+                    Lang::Zh => "总内存 <= 4 GiB 或可用内存 < 3 GiB，仅允许本地运行 fmt / gate-check 等非编译门禁".to_string(),
+                    Lang::En => "total RAM <= 4 GiB or avail < 3 GiB; run only non-compiling gates (fmt / gate-check) locally".to_string(),
+                },
+                remedy: Some(match lang {
+                    Lang::Zh => "公开库推送后走自身 GitHub Actions CI；私有库走同组织 ci-worker 代理仓（见 verify-routing 技能）".to_string(),
+                    Lang::En => "push to trigger native GitHub Actions CI (public) or same-org ci-worker (private); see verify-routing skill".to_string(),
+                }),
+            }],
+            output: None,
+        })
+    } else {
+        Some(DoctorItem {
+            id: "memory".to_string(),
+            category: "env".to_string(),
+            level: DoctorLevel::Ok,
+            summary: match lang {
+                Lang::Zh => format!("系统内存充裕（可用 {avail_gib:.1} GiB / 总计 {total_gib:.1} GiB）"),
+                Lang::En => format!("sufficient system memory ({avail_gib:.1} GiB avail / {total_gib:.1} GiB total)"),
+            },
+            details: Vec::new(),
+            output: None,
+        })
+    }
+}
+
 // 自定义扩展：.pengj-templates/scripts/doctor.d/
 // ---------------------------------------------------------------------------
 

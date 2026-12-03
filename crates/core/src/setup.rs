@@ -18,13 +18,21 @@ use crate::doctor::{
 use crate::error::Result;
 use crate::i18n_audit::{contains_han, Lang};
 use crate::manifest::ProjectManifest;
-use crate::setup_ephemeral::{detect_ephemeral, execute_ephemeral_step, plan_ephemeral_step};
+use crate::setup_ephemeral::{
+    detect_ephemeral, detect_no_build, execute_ephemeral_step, plan_ephemeral_step,
+};
 
 /// 临时受限环境自动判定的可用磁盘空间阈值（20 GiB）
 pub const EPHEMERAL_AVAIL_THRESHOLD_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 
 /// 临时受限环境自动判定的分区总容量阈值（40 GiB）
 pub const EPHEMERAL_TOTAL_THRESHOLD_BYTES: u64 = 40 * 1024 * 1024 * 1024;
+
+/// 免编译环境自动判定的物理内存总容量阈值（4 GiB）
+pub const NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+/// 免编译环境自动判定的可用内存阈值（3 GiB）
+pub const NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES: u64 = 3 * 1024 * 1024 * 1024;
 
 /// 目标操作系统类型（供装机计划按平台裁剪，并允许测试注入任意平台）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -90,6 +98,15 @@ pub struct DiskSpace {
     /// 可用字节数
     pub available_bytes: u64,
     /// 分区总字节数
+    pub total_bytes: u64,
+}
+
+/// 系统内存统计（字节）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct MemoryInfo {
+    /// 可用内存字节数
+    pub available_bytes: u64,
+    /// 物理内存总字节数
     pub total_bytes: u64,
 }
 
@@ -182,6 +199,11 @@ pub trait SetupEnv {
     /// 查询指定路径所在分区的磁盘空间
     fn disk_space(&self, path: &Path) -> Option<DiskSpace>;
 
+    /// 查询系统物理内存与可用内存
+    fn memory_info(&self) -> Option<MemoryInfo> {
+        None
+    }
+
     /// 读取环境变量
     fn env_var(&self, key: &str) -> Option<String>;
 
@@ -247,6 +269,10 @@ impl SetupEnv for SystemSetupEnv {
 
     fn disk_space(&self, path: &Path) -> Option<DiskSpace> {
         probe_system_disk_space(path)
+    }
+
+    fn memory_info(&self) -> Option<MemoryInfo> {
+        probe_system_memory()
     }
 
     fn env_var(&self, key: &str) -> Option<String> {
@@ -434,12 +460,120 @@ fn parse_posix_df_pk(stdout: &str) -> Option<DiskSpace> {
     })
 }
 
+pub(crate) fn probe_system_memory() -> Option<MemoryInfo> {
+    #[cfg(target_os = "linux")]
+    {
+        let raw = std::fs::read_to_string("/proc/meminfo").ok()?;
+        parse_linux_meminfo(&raw)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let output = Command::new("sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let total: u64 = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .ok()?;
+        Some(MemoryInfo {
+            available_bytes: total,
+            total_bytes: total,
+        })
+    }
+    #[cfg(windows)]
+    {
+        probe_windows_memory()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        None
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn parse_linux_meminfo(raw: &str) -> Option<MemoryInfo> {
+    let mut total_kib: Option<u64> = None;
+    let mut avail_kib: Option<u64> = None;
+    let mut free_kib: Option<u64> = None;
+
+    for line in raw.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(key) = parts.next() else {
+            continue;
+        };
+        let Some(val) = parts.next().and_then(|v| v.parse::<u64>().ok()) else {
+            continue;
+        };
+        match key {
+            "MemTotal:" => total_kib = Some(val),
+            "MemAvailable:" => avail_kib = Some(val),
+            "MemFree:" => free_kib = Some(val),
+            _ => {}
+        }
+    }
+
+    let total = total_kib?.saturating_mul(1024);
+    let avail = avail_kib.or(free_kib).unwrap_or(0).saturating_mul(1024);
+    Some(MemoryInfo {
+        available_bytes: avail,
+        total_bytes: total,
+    })
+}
+
+#[cfg(windows)]
+fn probe_windows_memory() -> Option<MemoryInfo> {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        dw_length: u32,
+        dw_memory_load: u32,
+        ull_total_phys: u64,
+        ull_avail_phys: u64,
+        ull_total_page_file: u64,
+        ull_avail_page_file: u64,
+        ull_total_virtual: u64,
+        ull_avail_virtual: u64,
+        ull_avail_extended_virtual: u64,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+    }
+
+    let mut status = MemoryStatusEx {
+        dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+        dw_memory_load: 0,
+        ull_total_phys: 0,
+        ull_avail_phys: 0,
+        ull_total_page_file: 0,
+        ull_avail_page_file: 0,
+        ull_total_virtual: 0,
+        ull_avail_virtual: 0,
+        ull_avail_extended_virtual: 0,
+    };
+    // SAFETY: `status` 已按 Win32 约定初始化 `dw_length`，指针指向有效栈上结构体。
+    let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+    if ok != 0 && status.ull_total_phys > 0 {
+        Some(MemoryInfo {
+            available_bytes: status.ull_avail_phys,
+            total_bytes: status.ull_total_phys,
+        })
+    } else {
+        None
+    }
+}
+
 /// 离线测试用内存替身（可注入任意操作系统、已装命令、磁盘余量、环境变量与虚拟文件）
 #[derive(Debug)]
 pub struct FakeSetupEnv {
     os: SetupOs,
     commands: BTreeMap<String, String>,
     disk: Option<DiskSpace>,
+    memory: Option<MemoryInfo>,
     env_vars: BTreeMap<String, String>,
     home: Option<PathBuf>,
     passwordless_sudo: bool,
@@ -464,6 +598,10 @@ impl FakeSetupEnv {
                 available_bytes: 100 * 1024 * 1024 * 1024,
                 total_bytes: 256 * 1024 * 1024 * 1024,
             }),
+            memory: Some(MemoryInfo {
+                available_bytes: 16 * 1024 * 1024 * 1024,
+                total_bytes: 32 * 1024 * 1024 * 1024,
+            }),
             env_vars: BTreeMap::new(),
             home: Some(default_home),
             passwordless_sudo: true,
@@ -484,6 +622,12 @@ impl FakeSetupEnv {
     /// 设置磁盘空间查询结果
     pub fn with_disk_space(mut self, disk: Option<DiskSpace>) -> Self {
         self.disk = disk;
+        self
+    }
+
+    /// 设置系统内存查询结果
+    pub fn with_memory_info(mut self, memory: Option<MemoryInfo>) -> Self {
+        self.memory = memory;
         self
     }
 
@@ -564,6 +708,10 @@ impl SetupEnv for FakeSetupEnv {
 
     fn disk_space(&self, _path: &Path) -> Option<DiskSpace> {
         self.disk
+    }
+
+    fn memory_info(&self) -> Option<MemoryInfo> {
+        self.memory
     }
 
     fn env_var(&self, key: &str) -> Option<String> {
@@ -739,6 +887,10 @@ pub struct SetupReport {
     pub ephemeral: bool,
     /// 临时受限环境判定原因说明
     pub ephemeral_reason: String,
+    /// 是否处于免编译环境（总内存 <= 4 GiB 或可用内存 < 3 GiB 且非 CI 运行器）
+    pub no_build: bool,
+    /// 免编译环境判定原因说明
+    pub no_build_reason: String,
     /// 整体是否成功（无失败步骤即为 true）
     pub ok: bool,
     /// 总步骤数
@@ -787,6 +939,7 @@ pub fn run_setup_with_env(
     let lang = resolve_lang(&manifest, opts.lang);
 
     let (ephemeral, ephemeral_reason) = detect_ephemeral(&root, opts.ephemeral, env, lang);
+    let (no_build, no_build_reason) = detect_no_build(env, lang);
     let planned_steps = build_setup_plan(&root, &manifest, env, ephemeral, &ephemeral_reason, lang);
 
     let steps = if opts.dry_run {
@@ -838,6 +991,8 @@ pub fn run_setup_with_env(
         layers: manifest.layers,
         ephemeral,
         ephemeral_reason,
+        no_build,
+        no_build_reason,
         ok: failed == 0,
         total,
         planned,
@@ -1771,6 +1926,12 @@ pub fn format_setup_report(report: &SetupReport, lang: Lang) -> String {
                 "[setup] 临时受限环境：{eph_state}（{}）",
                 report.ephemeral_reason
             );
+            let nb_state = if report.no_build { "开启" } else { "关闭" };
+            let _ = writeln!(
+                out,
+                "[setup] 免编译环境：{nb_state}（{}）",
+                report.no_build_reason
+            );
         }
         Lang::En => {
             let mode = if report.dry_run {
@@ -1788,6 +1949,16 @@ pub fn format_setup_report(report: &SetupReport, lang: Lang) -> String {
                 out,
                 "[setup] ephemeral environment: {eph_state} ({})",
                 report.ephemeral_reason
+            );
+            let nb_state = if report.no_build {
+                "enabled"
+            } else {
+                "disabled"
+            };
+            let _ = writeln!(
+                out,
+                "[setup] no-build environment: {nb_state} ({})",
+                report.no_build_reason
             );
         }
     }
