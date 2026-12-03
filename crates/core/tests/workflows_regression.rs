@@ -1,0 +1,200 @@
+//! 工作流 Action 版本防退化与可复用工作流契约回归测试。
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use pengj_core::i18n_audit::{audit_generated, Lang};
+use pengj_core::{generate, Templates};
+use serde_json::json;
+
+/// 获取仓库根目录（`crates/core` 的上两级目录）。
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("crates/core 应位于仓库根目录下两级")
+        .to_path_buf()
+}
+
+/// 递归收集目录下所有 `.yml` / `.yaml` 文件。
+fn collect_yaml_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    if !dir.is_dir() {
+        return;
+    }
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .expect("读取工作流目录失败")
+        .filter_map(Result::ok)
+        .collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_yaml_files(&path, out);
+        } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            if matches!(ext, "yml" | "yaml") {
+                out.push(path);
+            }
+        }
+    }
+}
+
+#[test]
+fn all_workflow_yamls_avoid_deprecated_actions_and_use_no_install_recommends() {
+    let root = repo_root();
+    let mut files = Vec::new();
+    collect_yaml_files(&root.join(".github").join("workflows"), &mut files);
+    collect_yaml_files(&root.join("templates"), &mut files);
+    assert!(
+        !files.is_empty(),
+        "应至少扫描到仓库工作流与模板中的 YAML 文件"
+    );
+
+    // 禁止出现触发 Node 20 告警或已过时的旧版 Action 引用
+    let forbidden_actions = [
+        "actions/checkout@v1",
+        "actions/checkout@v2",
+        "actions/checkout@v3",
+        "actions/checkout@v4",
+        "actions/checkout@v5",
+        "actions/checkout@v6",
+        "actions/cache@v1",
+        "actions/cache@v2",
+        "actions/cache@v3",
+        "actions/cache@v4",
+        "actions/cache@v5",
+        "actions/upload-artifact@v1",
+        "actions/upload-artifact@v2",
+        "actions/upload-artifact@v3",
+        "actions/upload-artifact@v4",
+        "actions/upload-artifact@v5",
+        "actions/upload-artifact@v6",
+        "actions/download-artifact@v1",
+        "actions/download-artifact@v2",
+        "actions/download-artifact@v3",
+        "actions/download-artifact@v4",
+        "actions/download-artifact@v5",
+        "actions/download-artifact@v6",
+        "dorny/paths-filter@v1",
+        "dorny/paths-filter@v2",
+        "dorny/paths-filter@v3",
+        "taiki-e/install-action@cargo-nextest",
+    ];
+
+    let mut violations = Vec::new();
+    for path in &files {
+        let rel = path
+            .strip_prefix(&root)
+            .unwrap_or(path)
+            .display()
+            .to_string();
+        let content = std::fs::read_to_string(path).expect("读取 YAML 文件失败");
+
+        for (idx, line) in content.lines().enumerate() {
+            let line_no = idx + 1;
+            for forbidden in &forbidden_actions {
+                if line.contains(forbidden) {
+                    violations.push(format!(
+                        "{rel}:{line_no} 包含已禁止的旧版 Action `{forbidden}`"
+                    ));
+                }
+            }
+            if line.contains("apt-get install -y") && !line.contains("--no-install-recommends") {
+                violations.push(format!(
+                    "{rel}:{line_no} 的 `apt-get install -y` 缺少 `--no-install-recommends`"
+                ));
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "发现过时 Action 或不规范 apt-get 用法:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn reusable_workflows_exist_and_expose_expected_contracts() {
+    let wf_dir = repo_root().join(".github").join("workflows");
+
+    let rust_ci = std::fs::read_to_string(wf_dir.join("rust-ci-reusable.yml"))
+        .expect("缺少 rust-ci-reusable.yml");
+    assert!(rust_ci.contains("workflow_call:"));
+    assert!(rust_ci.contains("test-part plan"));
+    assert!(rust_ci.contains("Swatinem/rust-cache@v2"));
+    assert!(rust_ci.contains("mozilla-actions/sccache-action@v0.0.11"));
+    assert!(rust_ci.contains("jobs:"));
+    assert!(rust_ci.contains("test_filter:"));
+
+    let gate =
+        std::fs::read_to_string(wf_dir.join("gate-reusable.yml")).expect("缺少 gate-reusable.yml");
+    assert!(gate.contains("workflow_call:"));
+    assert!(gate.contains("gate check-commits"));
+    assert!(gate.contains("gate check"));
+    assert!(gate.contains("cargo fmt --all -- --check"));
+
+    let cleanup = std::fs::read_to_string(wf_dir.join("cache-cleanup-reusable.yml"))
+        .expect("缺少 cache-cleanup-reusable.yml");
+    assert!(cleanup.contains("workflow_call:"));
+    assert!(cleanup.contains("pr_ttl_days:"));
+    assert!(cleanup.contains("stale_ttl_days:"));
+
+    let release = std::fs::read_to_string(wf_dir.join("release-manual-reusable.yml"))
+        .expect("缺少 release-manual-reusable.yml");
+    assert!(release.contains("workflow_call:"));
+    assert!(
+        !release.lines().any(|line| line.trim() == "push:"),
+        "release-manual-reusable.yml 不得绑定 push 自动触发"
+    );
+    assert!(release.contains("SHA256SUMS.txt"));
+    assert!(release.contains("tools/install.ps1"));
+    assert!(release.contains("tools/install.sh"));
+    assert!(release.contains("prerelease"));
+    assert!(release.contains("Cargo.lock"));
+}
+
+#[test]
+fn rust_ci_template_renders_reusable_callers_in_both_languages() {
+    let root = repo_root();
+    let templates = Templates::new(root.join("templates"));
+    let tmp = std::env::temp_dir().join(format!("pengj-rust-ci-reusable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).expect("创建临时输出目录失败");
+
+    for (lang_str, lang_enum, name) in [("zh", Lang::Zh, "demo_zh"), ("en", Lang::En, "demo_en")] {
+        let mut options = BTreeMap::new();
+        options.insert("skill_lang".to_string(), json!(lang_str));
+        generate(&templates, name, &["rust-ci".to_string()], options, &tmp)
+            .expect("渲染 rust-ci 模板失败");
+
+        let proj = tmp.join(name);
+        let ci_yml = std::fs::read_to_string(proj.join(".github/workflows/ci.yml"))
+            .expect("应生成 .github/workflows/ci.yml");
+        assert!(
+            ci_yml.contains(
+                "pengjiaxusz/pengj-templates/.github/workflows/rust-ci-reusable.yml@main"
+            ),
+            "rust-ci 模板 ci.yml 应引用上游 rust-ci-reusable.yml"
+        );
+        assert!(ci_yml.contains("jobs:"));
+        assert!(ci_yml.contains("test_filter:"));
+
+        let cleanup_yml = std::fs::read_to_string(proj.join(".github/workflows/cache-cleanup.yml"))
+            .expect("应生成 .github/workflows/cache-cleanup.yml");
+        assert!(
+            cleanup_yml.contains(
+                "pengjiaxusz/pengj-templates/.github/workflows/cache-cleanup-reusable.yml@main"
+            ),
+            "rust-ci 模板 cache-cleanup.yml 应引用上游 cache-cleanup-reusable.yml"
+        );
+
+        let audit = audit_generated(&proj, lang_enum);
+        assert!(
+            !audit.has_violations(),
+            "{lang_str} 渲染结果存在语言门禁违规: {:?}",
+            audit.findings
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

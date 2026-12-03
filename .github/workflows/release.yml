@@ -101,7 +101,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y lld musl-tools
+          sudo apt-get install -y --no-install-recommends lld musl-tools
       # Rust 编译缓存（含失败缓存：打包中途失败时，修复后的重跑也能吃到缓存）
       - uses: Swatinem/rust-cache@v2
         with:

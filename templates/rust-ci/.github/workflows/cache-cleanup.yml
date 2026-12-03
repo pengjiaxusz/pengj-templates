@@ -1,67 +1,25 @@
 name: {% if options["skill_lang"] | default("zh") == "en" %}Prune Stale CI Caches{% else %}清理过期 CI 缓存{% endif %}
 
+# {% if options["skill_lang"] | default("zh") == "en" %}Thin caller delegating PR cache pruning and 7-day stale prefix TTL eviction to the upstream reusable workflow.{% else %}薄调用壳：将过期 PR 缓存清理与 7 天废弃前缀 TTL 淘汰委托给上游可复用工作流统一维护。{% endif %}
 on:
   schedule:
-    # {% if options["skill_lang"] | default("zh") == "en" %}Prune stale PR branch caches every Monday at 03:00 UTC to keep the 10 GiB repository cache quota healthy{% else %}每周一 03:00 UTC 清理过期 PR 分支缓存，防止 10 GiB 仓库缓存配额被已关闭 PR 占满{% endif %}
+    # {% if options["skill_lang"] | default("zh") == "en" %}Prune stale PR caches and unused prefixes every Monday at 03:00 UTC to keep the 10 GiB repository cache quota healthy{% else %}每周一 03:00 UTC 清理过期 PR 缓存与废弃前缀缓存，防止 10 GiB 仓库缓存配额被占满{% endif %}
     - cron: '0 3 * * 1'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Print matching caches without deleting them{% else %}演习模式：仅打印待清理列表，不实际删除{% endif %}"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   actions: write
 
 jobs:
   cleanup-pr-caches:
-    name: cleanup-pr-caches
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Delete PR caches unused for more than 3 days{% else %}删除超过 3 天未访问的 PR 缓存条目{% endif %}
-        env:
-          GH_TOKEN: {% raw %}${{ github.token }}{% endraw %}
-          REPO: {% raw %}${{ github.repository }}{% endraw %}
-        run: |
-          python3 - << 'EOF'
-          import datetime, json, os, urllib.request
-
-          token = os.environ["GH_TOKEN"]
-          repo = os.environ["REPO"]
-          cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3)
-
-          def api(path, method="GET"):
-              req = urllib.request.Request(
-                  f"https://api.github.com{path}",
-                  headers={
-                      "Authorization": f"Bearer {token}",
-                      "Accept": "application/vnd.github+json",
-                      "User-Agent": "pengj-templates-cache-cleanup",
-                  },
-                  method=method,
-              )
-              with urllib.request.urlopen(req, timeout=20) as resp:
-                  raw = resp.read().decode()
-                  return json.loads(raw) if raw else {}
-
-          deleted = 0
-          freed = 0
-          page = 1
-          while True:
-              data = api(f"/repos/{repo}/actions/caches?per_page=100&page={page}")
-              items = data.get("actions_caches", [])
-              if not items:
-                  break
-              for item in items:
-                  ref = item.get("ref", "")
-                  if not ref.startswith("refs/pull/"):
-                      continue
-                  last_used = datetime.datetime.fromisoformat(
-                      item["last_accessed_at"].replace("Z", "+00:00")
-                  )
-                  if last_used < cutoff:
-                      api(f"/repos/{repo}/actions/caches/{item['id']}", method="DELETE")
-                      deleted += 1
-                      freed += item.get("size_in_bytes", 0)
-              if len(items) < 100:
-                  break
-              page += 1
-          print(f"Deleted {deleted} stale PR caches, freed {freed / (1024 ** 3):.2f} GiB.")
-          EOF
+    uses: pengjiaxusz/pengj-templates/.github/workflows/cache-cleanup-reusable.yml@main
+    with:
+      pr_ttl_days: 3
+      stale_ttl_days: 7
+      dry_run: {% raw %}${{ inputs.dry_run || false }}{% endraw %}

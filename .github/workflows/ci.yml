@@ -59,7 +59,9 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: 安装 cargo-nextest
-        uses: taiki-e/install-action@cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
       # 仓库根的 .cargo/config.toml 把 linux-gnu 目标的链接器写死为 lld，
       # 而 GitHub 的 ubuntu runner 镜像不带 lld，缺了会直接报
       # `linker 'lld' not found`（连 build script 都编不过）。
@@ -67,13 +69,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y lld
+          sudo apt-get install -y --no-install-recommends lld
       # Rust 编译缓存（含失败缓存，修复 commit 也能吃到）
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
       - name: 格式检查
-        run: cargo fmt --check
+        run: cargo fmt --all -- --check
       - name: Clippy（warnings 视为错误）
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: 构建
@@ -85,4 +87,4 @@ jobs:
       - name: 文档测试（doctest）
         run: cargo test --workspace --doc
 
-# checkout@v7 / paths-filter@v4 已是 Node 24 运行时，无 Node 20 弃用警告。
+# checkout@v7 / paths-filter@v4 / install-action@v2 已是 Node 24 运行时，无 Node 20 弃用警告。

@@ -1,0 +1,148 @@
+name: cache-cleanup-reusable
+
+# 可复用工作流：清理过期 PR 缓存并对超过 7 天未访问的废弃前缀缓存执行 TTL 淘汰。
+#
+# 下游公开仓极简调用示例：
+#   jobs:
+#     cleanup:
+#       uses: pengjiaxusz/pengj-templates/.github/workflows/cache-cleanup-reusable.yml@main
+#       with:
+#         pr_ttl_days: 3
+#         stale_ttl_days: 7
+
+on:
+  workflow_call:
+    inputs:
+      pr_ttl_days:
+        description: "PR 分支缓存（refs/pull/*）未访问淘汰天数（默认 3 天）"
+        required: false
+        type: number
+        default: 3
+      stale_ttl_days:
+        description: "任意分支/废弃前缀缓存的强制 TTL 淘汰天数（默认 7 天）"
+        required: false
+        type: number
+        default: 7
+      keep_latest_per_prefix:
+        description: "同一活跃前缀保留的最新缓存份数（0 表示仅按 TTL 清理；超时废弃前缀不受保底保护）"
+        required: false
+        type: number
+        default: 1
+      dry_run:
+        description: "演习模式：仅打印待清理条目，不执行实际删除"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup-caches:
+    name: cleanup-caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 清理过期 PR 缓存并按 7 天 TTL 淘汰废弃前缀缓存
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_TTL_DAYS: ${{ inputs.pr_ttl_days }}
+          STALE_TTL_DAYS: ${{ inputs.stale_ttl_days }}
+          KEEP_LATEST: ${{ inputs.keep_latest_per_prefix }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          python3 - << 'EOF'
+          import collections, datetime, json, os, re, urllib.request
+
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["REPO"]
+          pr_ttl_days = int(float(os.environ.get("PR_TTL_DAYS", "3")))
+          stale_ttl_days = int(float(os.environ.get("STALE_TTL_DAYS", "7")))
+          keep_latest = int(float(os.environ.get("KEEP_LATEST", "1")))
+          dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
+
+          now = datetime.datetime.now(datetime.timezone.utc)
+          pr_cutoff = now - datetime.timedelta(days=pr_ttl_days)
+          stale_cutoff = now - datetime.timedelta(days=stale_ttl_days)
+
+          def api(path, method="GET"):
+              req = urllib.request.Request(
+                  f"https://api.github.com{path}",
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "User-Agent": "pengj-templates-cache-cleanup",
+                  },
+                  method=method,
+              )
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  raw = resp.read().decode()
+                  return json.loads(raw) if raw else {}
+
+          def key_prefix(key: str) -> str:
+              # 剥离尾部的哈希段（如 -abcdef0123456789），归并同一缓存前缀的多个版本
+              return re.sub(r"-[0-9a-fA-F]{8,}$", "", key)
+
+          # 先全量分页拉取，避免边删除边分页导致漏删
+          all_items = []
+          page = 1
+          while True:
+              data = api(f"/repos/{repo}/actions/caches?per_page=100&page={page}")
+              items = data.get("actions_caches", [])
+              if not items:
+                  break
+              all_items.extend(items)
+              if len(items) < 100:
+                  break
+              page += 1
+
+          to_delete = {}
+          active_groups = collections.defaultdict(list)
+
+          for item in all_items:
+              cid = item["id"]
+              ref = item.get("ref", "")
+              key = item.get("key", "")
+              last_used = datetime.datetime.fromisoformat(
+                  item["last_accessed_at"].replace("Z", "+00:00")
+              )
+
+              # 规则 1：PR 缓存超过 pr_ttl_days 未访问即清理
+              if ref.startswith("refs/pull/") and last_used < pr_cutoff:
+                  to_delete[cid] = (item, f"pr-ttl>{pr_ttl_days}d")
+                  continue
+
+              # 规则 2：任何超过 stale_ttl_days 未访问的缓存（含已改名/废弃前缀）一律强制 TTL 淘汰
+              if last_used < stale_cutoff:
+                  to_delete[cid] = (item, f"stale-ttl>{stale_ttl_days}d")
+                  continue
+
+              # 规则 3：仍在活跃期内的缓存按 (ref, prefix) 分组，仅保留最新 keep_latest 份
+              if keep_latest > 0:
+                  active_groups[(ref, key_prefix(key))].append((last_used, item))
+
+          if keep_latest > 0:
+              for (_ref, _prefix), entries in active_groups.items():
+                  entries.sort(key=lambda pair: pair[0], reverse=True)
+                  for _ts, item in entries[keep_latest:]:
+                      cid = item["id"]
+                      if cid not in to_delete:
+                          to_delete[cid] = (item, f"excess-over-keep-{keep_latest}")
+
+          deleted = 0
+          freed = 0
+          for cid, (item, reason) in to_delete.items():
+              size = item.get("size_in_bytes", 0)
+              prefix = "[DRY-RUN] " if dry_run else ""
+              print(f"{prefix}删除缓存 #{cid} ({reason}, {size / (1024 ** 2):.1f} MiB): ref={item.get('ref')} key={item.get('key')}")
+              if not dry_run:
+                  api(f"/repos/{repo}/actions/caches/{cid}", method="DELETE")
+              deleted += 1
+              freed += size
+
+          print(
+              f"缓存清理完成（dry_run={dry_run}）：扫描 {len(all_items)} 条，"
+              f"清理 {deleted} 条，释放 {freed / (1024 ** 3):.2f} GiB。"
+          )
+          EOF
