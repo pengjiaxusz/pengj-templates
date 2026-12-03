@@ -20,6 +20,7 @@
 | `rust` | Rust 仓库专属：`Cargo.toml`、clippy/rustfmt、可选 sccache、`.pengj-templates/just/rust.just` | Rust 项目 |
 | `rust-workspace` | Rust 多 crate 工作区：工作区 `Cargo.toml`、可选 sccache/lld、`.pengj-templates/just/rust-workspace.just` | Rust workspace |
 | `rust-ci` | Rust 分区并发 CI 与本机按需测试：`.pengj-templates/test-partitions.toml`、`rust-cache` + `sccache` 动态矩阵工作流、每周过期 PR 缓存清理及 `just test-part` / `just test-affected` 配方 | 托管在 GitHub 的 Rust 项目 |
+| `ci-worker` | 私有仓库公开代理 CI 作业清单（`.pengj-templates/ci-worker.toml`），配合同组织零差异 Fork 的 `ci-worker` 动态矩阵调度与 `doctor` 离线静态校验 | 借助同组织公开代理仓跑 CI 的私有仓库 |
 | `subrepo` | 子仓库登记与校验：机器可读的 `.pengj-templates/subrepo.toml`（名称、相对路径、依赖模式、上游分支、是否自带工作区定义）与 `.pengj-templates/just/subrepo.just`，带走 `subrepo-sync` 技能 | 依赖外部仓库（子模块 / FetchContent / 本地同级目录）的项目 |
 | `worktree` | 多工作树**与**共享编译目录：`.pengj-templates/just/worktree.just`（`wt-target` / `wt-check` / `wt-fix` / `wt-create`），共享目录就是主工作树的 `target/`，由构建配方注入 `CARGO_TARGET_DIR` 到链接工作树，新建工作树时补齐子模块，带走 `worktree` 技能 | 需要并行开多个 git 工作树的项目 |
 | ... | 按需扩展（新增目录 + `layer.toml` 即可） | ... |

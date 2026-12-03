@@ -16,7 +16,8 @@ use crate::i18n_audit::Lang;
 use crate::manifest::ProjectManifest;
 use crate::setup::{
     SetupEnv, SetupOs, SetupStatus, SetupStep, EPHEMERAL_AVAIL_THRESHOLD_BYTES,
-    EPHEMERAL_TOTAL_THRESHOLD_BYTES,
+    EPHEMERAL_TOTAL_THRESHOLD_BYTES, NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES,
+    NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES,
 };
 
 /// 临时受限环境优化向 `$GITHUB_ENV` 注入的环境变量键名
@@ -123,6 +124,76 @@ pub(crate) fn detect_ephemeral(
         match lang {
             Lang::Zh => "未检测到 CI 标记且磁盘空间未触发阈值".to_string(),
             Lang::En => "no CI marker detected and disk threshold not triggered".to_string(),
+        },
+    )
+}
+
+/// 判定当前是否处于「免编译环境（No-Build Environment）」：
+/// - CI 运行器（`CI=true` 或 `GITHUB_ACTIONS=true`）始终返回 `false`（CI 本身即负责编译）；
+/// - 否则若系统物理内存总量 `<= 4 GiB` 或可用内存 `< 3 GiB`，返回 `true`，提示禁止本地
+///   运行 `cargo check`/`clippy`/`test` 并改走远程 CI（见 `verify-routing` 技能）。
+pub(crate) fn detect_no_build(env: &dyn SetupEnv, lang: Lang) -> (bool, String) {
+    if is_truthy_env(env.env_var("GITHUB_ACTIONS").as_deref())
+        || is_truthy_env(env.env_var("CI").as_deref())
+    {
+        return (
+            false,
+            match lang {
+                Lang::Zh => "检测到 CI 运行器，允许执行编译与测试".to_string(),
+                Lang::En => "detected CI runner; local builds and tests allowed".to_string(),
+            },
+        );
+    }
+
+    if let Some(mem) = env.memory_info() {
+        let total_gib = bytes_to_gib(mem.total_bytes);
+        let avail_gib = bytes_to_gib(mem.available_bytes);
+        if mem.total_bytes <= NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES {
+            return (
+                true,
+                match lang {
+                    Lang::Zh => format!(
+                        "物理内存 {total_gib:.1} GiB <= 4 GiB 阈值，禁止本地 cargo check/clippy/test，改走远程 CI"
+                    ),
+                    Lang::En => format!(
+                        "total RAM {total_gib:.1} GiB <= 4 GiB threshold; skip local cargo check/clippy/test and use remote CI"
+                    ),
+                },
+            );
+        }
+        if mem.available_bytes < NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES {
+            return (
+                true,
+                match lang {
+                    Lang::Zh => format!(
+                        "可用内存 {avail_gib:.1} GiB < 3 GiB 阈值（总计 {total_gib:.1} GiB），禁止本地 cargo check/clippy/test，改走远程 CI"
+                    ),
+                    Lang::En => format!(
+                        "available RAM {avail_gib:.1} GiB < 3 GiB threshold (total {total_gib:.1} GiB); skip local cargo check/clippy/test and use remote CI"
+                    ),
+                },
+            );
+        }
+        return (
+            false,
+            match lang {
+                Lang::Zh => {
+                    format!("内存充裕（可用 {avail_gib:.1} GiB / 总计 {total_gib:.1} GiB）")
+                }
+                Lang::En => {
+                    format!(
+                        "sufficient RAM ({avail_gib:.1} GiB available / {total_gib:.1} GiB total)"
+                    )
+                }
+            },
+        );
+    }
+
+    (
+        false,
+        match lang {
+            Lang::Zh => "未探测到系统内存信息，默认允许本地编译".to_string(),
+            Lang::En => "system memory unavailable; allowing local builds by default".to_string(),
         },
     )
 }
@@ -1166,5 +1237,43 @@ rustc-wrapper = \"sccache\"
         assert!(!contains_han(&rendered_no_home));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn 免编译环境内存判定与CI豁免() {
+        use crate::setup::{parse_linux_meminfo, MemoryInfo};
+
+        let low_total = FakeSetupEnv::new(SetupOs::Linux).with_memory_info(Some(MemoryInfo {
+            available_bytes: 2 * GIB,
+            total_bytes: 4 * GIB,
+        }));
+        let (nb, reason_zh) = detect_no_build(&low_total, Lang::Zh);
+        let (nb_en, reason_en) = detect_no_build(&low_total, Lang::En);
+        assert!(nb && nb_en);
+        assert!(reason_zh.contains("4 GiB"));
+        assert!(!contains_han(&reason_en));
+
+        let low_avail = FakeSetupEnv::new(SetupOs::Linux).with_memory_info(Some(MemoryInfo {
+            available_bytes: 2 * GIB,
+            total_bytes: 8 * GIB,
+        }));
+        let (nb2, _) = detect_no_build(&low_avail, Lang::Zh);
+        assert!(nb2);
+
+        let ci_runner = FakeSetupEnv::new(SetupOs::Linux)
+            .with_env("CI", "true")
+            .with_memory_info(Some(MemoryInfo {
+                available_bytes: 2 * GIB,
+                total_bytes: 2 * GIB,
+            }));
+        let (nb_ci, reason_ci_en) = detect_no_build(&ci_runner, Lang::En);
+        assert!(!nb_ci);
+        assert!(!contains_han(&reason_ci_en));
+
+        let parsed =
+            parse_linux_meminfo("MemTotal:        2097152 kB\nMemAvailable:    1048576 kB\n")
+                .expect("解析 /proc/meminfo 失败");
+        assert_eq!(parsed.total_bytes, 2 * GIB);
+        assert_eq!(parsed.available_bytes, GIB);
     }
 }

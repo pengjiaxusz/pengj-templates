@@ -4,6 +4,7 @@
 //! 并在目标项目写入 `.pengj-templates/manifest.json` manifest，供后续 `update` 同步模板变更。
 
 pub mod block;
+pub mod ci_worker;
 pub mod context;
 pub mod doctor;
 pub mod engine;
@@ -25,6 +26,10 @@ pub(crate) mod toml_merge;
 pub mod worktree;
 pub mod worktree_create;
 
+pub use ci_worker::{
+    validate_ci_worker_config, validate_ci_worker_file, CiWorkerConfig, CiWorkerExtraCache,
+    CiWorkerGate, CiWorkerJob, CI_WORKER_REL,
+};
 pub use doctor::{
     format_doctor_report, run_doctor, DoctorDetail, DoctorItem, DoctorLevel, DoctorOptions,
     DoctorReport,
@@ -49,8 +54,9 @@ pub use migrations::{notes_between, MigrationNote, MIGRATIONS};
 pub use repo::{default_links, repo_init, repo_status, LinkSpec, RepoItem, RepoReport, RepoStatus};
 pub use setup::{
     format_setup_report, run_setup, run_setup_with_env, CommandOutput, CommandSpec, DiskSpace,
-    FakeSetupEnv, SetupEnv, SetupOptions, SetupOs, SetupReport, SetupStatus, SetupStep,
+    FakeSetupEnv, MemoryInfo, SetupEnv, SetupOptions, SetupOs, SetupReport, SetupStatus, SetupStep,
     SystemSetupEnv, EPHEMERAL_AVAIL_THRESHOLD_BYTES, EPHEMERAL_TOTAL_THRESHOLD_BYTES,
+    NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES, NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES,
 };
 pub use subrepo::{DependencyMode, SubrepoEntry, SubrepoRegistry, SUBREPO_REGISTRY_REL};
 pub use subrepo_check::{

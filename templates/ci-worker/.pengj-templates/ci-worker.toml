@@ -1,0 +1,93 @@
+# PENGJ_TEMPLATE_START
+{%- if options["skill_lang"] | default("zh") == "en" %}
+# .pengj-templates/ci-worker.toml — declarative CI Worker Manifest for private repositories
+#
+# [template-managed block] `update` replaces only what sits between START and END;
+# the configuration below belongs to this project and is never overwritten.
+#
+# How it works:
+#   - Pair this private repository with a zero-diff public fork of `pengjiaxusz/ci-worker`
+#     under the same GitHub organization (`<org>/ci-worker-<repo>` or `<org>/ci-worker`).
+#   - Configure only two Actions Secrets in that fork: `TARGET_REPO` and `TARGET_TOKEN`.
+#   - When triggered (`repository_dispatch` `run-ci` or `gh workflow run ci-run.yml`), the
+#     worker reads this file at the target SHA, expands a dynamic GitHub Actions matrix,
+#     runs every selected job, and reports native Commit Statuses (`ci/<job.id>`).
+#
+# Top-level fields:
+#   version    — schema version (currently 1)
+#   toolchain  — optional Rust toolchain override (defaults to `rust-toolchain.toml`)
+#   submodules — optional checkout mode: "none" (default) | "shallow" | "recursive"
+#   dep_guard  — optional fast guard command run as `ci/dep-guard`
+#   [gate]     — optional `{ enabled = true, rustfmt = true }`
+#
+# Available fields per `[[job]]`:
+#   id                  — unique job identifier (ASCII `[a-z0-9_-]`, reported as `ci/<id>`)
+#   name                — optional display name (defaults to `id`)
+#   runs_on             — GitHub-hosted runner label (e.g. `ubuntu-24.04`, `windows-latest`)
+#   suite               — list of suites that include this job (`all`, `fast`, `linux`, `windows`)
+#   timeout_minutes     — optional timeout in minutes (default: 30)
+#   apt_packages        — optional Linux apt packages installed before running commands
+#   rust_cache          — optional boolean enabling `Swatinem/rust-cache` (default: true)
+#   sccache             — optional boolean enabling `sccache` (default: false)
+#   nextest             — optional boolean installing `cargo-nextest` (default: false)
+#   use_test_partitions — optional boolean expanding `.pengj-templates/test-partitions.toml`
+#   setup_commands      — optional pre-run shell commands (e.g. service/runtime setup)
+#   commands            — list of commands executed in order (required unless `use_test_partitions = true`)
+#   [job.env]           — optional map of environment variables for this job
+#   [[job.extra_cache]] — optional extra cache entries `{ path = "...", key_prefix = "..." }`
+{%- else %}
+# .pengj-templates/ci-worker.toml —— 私有仓库公开代理 CI 作业清单（Worker Manifest）
+#
+# 【本块由模板托管】update 只替换 START/END 之间的说明，块以下的配置归项目所有，永不被覆盖。
+#
+# 工作方式：
+#   - 在同 GitHub 组织下从上游 `pengjiaxusz/ci-worker` 创建零差异公开 Fork
+#     （命名优先 `<org>/ci-worker-<repo>`，单主力私有库组织可简称 `<org>/ci-worker`）。
+#   - 该 Fork 仓库仅需配置两个 Actions Secrets：`TARGET_REPO` 与 `TARGET_TOKEN`，禁止改代码。
+#   - 触发后（`repository_dispatch` `run-ci` 或 `gh workflow run ci-run.yml`），代理仓按目标
+#     SHA 读取本文件，展开动态 GitHub Actions 矩阵并逐项回写原生 Commit Status（`ci/<job.id>`）。
+#
+# 顶层字段：
+#   version    —— 配置格式版本（当前为 1）
+#   toolchain  —— 可选，Rust 工具链覆盖（默认自动读取仓库根 `rust-toolchain.toml`）
+#   submodules —— 可选，子模块检出模式："none"（默认）| "shallow" | "recursive"
+#   dep_guard  —— 可选，依赖红线快速检查命令（回写 `ci/dep-guard`）
+#   [gate]     —— 可选，`{ enabled = true, rustfmt = true }`
+#
+# 每个 `[[job]]` 可用字段：
+#   id                  —— 作业唯一标识（ASCII `[a-z0-9_-]`，回写为 `ci/<id>`）
+#   name                —— 可选，显示名称（默认同 `id`）
+#   runs_on             —— GitHub Actions runner 标签（如 `ubuntu-24.04`、`windows-latest`）
+#   suite               —— 归属测试套件列表（`all`、`fast`、`linux`、`windows`）
+#   timeout_minutes     —— 可选，超时分钟数（默认 30）
+#   apt_packages        —— 可选，Linux 作业前置安装的 apt 包列表
+#   rust_cache          —— 可选，是否启用 `Swatinem/rust-cache`（默认 true）
+#   sccache             —— 可选，是否启用 `sccache`（默认 false）
+#   nextest             —— 可选，是否安装 `cargo-nextest`（默认 false）
+#   use_test_partitions —— 可选，为 true 时直接展开 `.pengj-templates/test-partitions.toml`
+#   setup_commands      —— 可选，主命令前执行的环境准备命令（如运行时/服务初始化）
+#   commands            —— 按顺序执行的主命令列表（未启用 `use_test_partitions` 时必填）
+#   [job.env]           —— 可选，本作业运行期注入的环境变量表
+#   [[job.extra_cache]] —— 可选，额外缓存目录 `{ path = "...", key_prefix = "..." }`
+{%- endif %}
+# PENGJ_TEMPLATE_END
+
+version = 1
+submodules = "none"
+
+[gate]
+enabled = true
+rustfmt = true
+
+# {% if options["skill_lang"] | default("zh") == "en" %}Define at least one [[job]] entry below for your private repository:{% else %}在下方至少声明一个 [[job]] 作业条目：{% endif %}
+[[job]]
+id = "linux-check"
+runs_on = "ubuntu-24.04"
+suite = ["all", "linux"]
+timeout_minutes = 30
+apt_packages = ["lld"]
+nextest = true
+commands = [
+  "cargo clippy --workspace --all-targets -- -D warnings",
+  "cargo nextest run --workspace",
+]
