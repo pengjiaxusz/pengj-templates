@@ -1,18 +1,30 @@
 {% if options["skill_lang"] == "en" -%}
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
+Issues and specs for this repo live as GitHub issues. Use the `gh` CLI and the deterministic helper script `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs` for all structured operations.
 
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
-- **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
-- **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh issue create --blocked-by <n>,<n> ...` or `gh issue edit <child> --add-blocked-by <blocker>` (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
-- **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable). `gh issue view <n> --json blockedBy` also lists closed blockers, so filter it: `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
+- **Unified title convention**:
+  - Spec: `spec(<scope>): <concise title>` (optionally append `(ADR-XXXX)`).
+  - Ticket: `<type>(<scope>): [i/N] <end-to-end behavior>` (`<type>` in `feat|fix|refactor|test|docs|chore`). Never leak internal grilling question numbers (e.g., `Q1, Q2`) into titles.
+  - When promoting an existing idea issue to a spec, update its title and body in place instead of creating a duplicate issue.
+- **Managed labels & pruning**: run `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs sync-labels --prune-defaults` during repo setup to create `spec`, `ticket:feat|fix|refactor|test|docs|chore`, `wayfinder:map|research|prototype|grilling|task`, `bug`, and exception triage labels (`ready-for-human`, `needs-info`, `needs-triage`), while pruning noisy GitHub defaults (`enhancement`, `documentation`, `duplicate`, `invalid`, `question`, `good first issue`, `help wanted`, `accessibility`, `wontfix`, `ready-for-agent`) and strictly preserving `autorelease:*`.
+- **Apply labels idempotently**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs ensure-labels --issue <number> --labels <a,b>`.
+- **Make an issue a sub-issue of a parent (verified)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-sub-issue --parent <parent> --child <child>`. Resolves the numeric database ID `.id`, calls the native sub-issues API, and reads back `parent_issue_url`. **Never silently fall back** to text-only `Part of #<parent>`.
+- **Blocking (verified)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-blocked-by --child <child> --blocker <b1,b2>`. Calls the native dependencies API and reads back GraphQL `blockedBy`. **Never silently fall back** to text-only `Blocked by`. A ticket is unblocked when every blocker is closed.
+- **Native Issue Status lifecycle**: use `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs set-status --issue <n1,n2> --status "<Status>"`:
+  - `to-spec` published: `Backlog`
+  - `to-tickets` completed: `Todo` (parent spec and all tickets; never bulk-set `In progress`)
+  - `implement-spec` implementer starts a frontier ticket: `In progress` (that ticket + parent spec on first start)
+  - `implement-spec` enters `code-review` / PR Ready for Review: `In review` (parent spec + completed tickets)
+  - Merged / closed: `Done`
+- **Verify a spec and its sub-issues**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec>`.
+- **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable).
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
-- **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
@@ -33,7 +45,7 @@ GitHub shares one number space across issues and PRs, so a bare `#42` may be eit
 
 ## When a skill says "publish to the issue tracker"
 
-Create a GitHub issue.
+Create or update a GitHub issue following the conventions above.
 
 ## When a skill says "fetch the relevant ticket"
 
@@ -43,32 +55,44 @@ Read it as in **Read an issue** above.
 
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
 
-- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. `gh issue create --label wayfinder:map`.
-- **Child ticket**: an issue linked to the map as a GitHub sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
-- **Blocking**: see **Blocking** under Conventions.
-- **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (see **Count open blockers**, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
+- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body.
+- **Child ticket**: an issue linked to the map via `gh-issue-ops.mjs link-sub-issue --parent <map> --child <child>`. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
+- **Blocking**: use `gh-issue-ops.mjs link-blocked-by`.
+- **Frontier query**: list the map's open children, drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`) or an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
 - **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
 {%- else -%}
 # Issue 跟踪器：GitHub
 
-本仓库的 issue 与 spec 存放在 GitHub Issues 中，所有操作使用 `gh` CLI。
+本仓库的 issue 与 spec 存放在 GitHub Issues 中，常规操作使用 `gh` CLI，结构化写操作统一通过确定性脚本 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs` 执行。
 
 ## 约定
 
 - **创建 issue**：`gh issue create --title "..." --body "..."`。多行正文使用 heredoc。
 - **读取 issue**：`gh issue view <number> --json number,title,body,labels,comments`。
 - **列出 issue**：`gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'`，按需搭配 `--label` 与 `--state` 过滤。
-- **设为父 issue 的子 issue**：`gh issue create --parent <parent> ...`，或事后执行 `gh issue edit <parent> --add-sub-issue <child>`（`gh` 2.94+）。旧版 `gh` 用：`gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>`（数据库 ID，见下文**阻塞关系**）。若平台不支持 sub-issues，在子 issue 正文顶部写 `Part of #<parent>`。
-- **阻塞关系（Blocking）**：使用 GitHub **原生 issue 依赖关系**，这是 UI 可见的权威表达。添加依赖边：`gh issue create --blocked-by <n>,<n> ...` 或 `gh issue edit <child> --add-blocked-by <blocker>`（`gh` 2.94+）。旧版 `gh`：`gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`，其中 `<blocker-db-id>` 是阻塞者的数字**数据库 ID**（`gh api repos/<owner>/<repo>/issues/<n> --jq .id`，*不是* `#number` 或 `node_id`）。若原生依赖不可用，退回到在子 issue 正文顶部写一行 `Blocked by: #<n>, #<n>`。当所有阻塞者均已关闭时，工单解除阻塞。
-- **统计未关闭的阻塞者数量**：`gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`（仅统计 open 阻塞者；为 0 表示可开工）。`gh issue view <n> --json blockedBy` 也会列出已关闭的阻塞者，需过滤：`--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`。
+- **统一标题规范**：
+  - Spec：`spec(<scope>): <简明标题>`（关联 ADR 时可选附 `（ADR-XXXX）`）。
+  - Ticket：`<type>(<scope>): [i/N] <端到端行为标题>`（`<type>` 取 `feat|fix|refactor|test|docs|chore`）。**严禁**将 `Q1, Q2` 等内部追问编号写进标题。
+  - 将已有想法 issue 升级为 spec 时，必须**原地更新**标题与正文，绝不另建重复 issue。
+- **受管标签与清理**：仓库初始化或维护时运行 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs sync-labels --prune-defaults`，幂等创建 `spec`、`ticket:feat|fix|refactor|test|docs|chore`、`wayfinder:map|research|prototype|grilling|task`、`bug` 与例外分诊标签（`ready-for-human`、`needs-info`、`needs-triage`），同时删除 GitHub 默认噪音标签（`enhancement`、`documentation`、`duplicate`、`invalid`、`question`、`good first issue`、`help wanted`、`accessibility`、`wontfix`、`ready-for-agent`），并严格保护 `autorelease:*`。
+- **幂等贴标**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs ensure-labels --issue <number> --labels <a,b>`。
+- **设为父 issue 的子 issue（强制校验）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-sub-issue --parent <parent> --child <child>`。脚本自动解析数字数据库 ID `.id`、调用原生 sub-issues API 并读回 `parent_issue_url` 校验；**禁止静默降级**为正文 `Part of #<parent>`。
+- **阻塞关系（强制校验）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-blocked-by --child <child> --blocker <b1,b2>`。脚本调用原生依赖 API 并通过 GraphQL `blockedBy` 读回校验；**禁止退化**为仅写正文 `Blocked by`。当所有阻塞者均已关闭时，工单解除阻塞。
+- **原生 Issue Status 状态机**：通过 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs set-status --issue <n1,n2> --status "<状态>"` 切换：
+  - `to-spec` 发布：`Backlog`
+  - `to-tickets` 拆单完成：`Todo`（父 spec 与全部子工单；严禁批量设 `In progress`）
+  - `implement-spec` 派发前沿工单开工：`In progress`（仅当前开工工单，首张开工时同步父 spec）
+  - `implement-spec` 进入 `code-review` / PR Ready for Review：`In review`（父 spec 与全部已完成工单）
+  - 合并关闭：`Done`
+- **整单核验**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec>`。
+- **统计未关闭的阻塞者数量**：`gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`（仅统计 open 阻塞者；为 0 表示可开工）。
 - **评论 issue**：`gh issue comment <number> --body "..."`
-- **添加 / 移除标签**：`gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **关闭 issue**：先用 `gh issue comment <number> --body "..."` 发说明，再执行 `gh issue close <number>`。对于已关闭的 issue，`gh issue close --comment` 会丢弃评论并仍返回 0。
 
 通过 `git remote -v` 推断仓库；在克隆目录中运行 `gh` 时会自动识别。
 
-只向用户自己的仓库提交 issue。除非用户是仓库所有者，否则绝不要把 issue 发到 `mattpocock/skills`（本套技能来源仓库）。在 fork 仓库中，`gh` 可能默认指向游父仓库，因此在每次会话首次执行 `gh issue create` 前，先用 `gh repo view --json nameWithOwner` 检查目标，若不是用户自己的仓库，先向用户确认。
+只向用户自己的仓库提交 issue。除非用户是仓库所有者，否则绝不要把 issue 发到 `mattpocock/skills`（本套技能来源仓库）。在 fork 仓库中，`gh` 可能默认指向上游父仓库，因此在每次会话首次执行 `gh issue create` 前，先用 `gh repo view --json nameWithOwner` 检查目标，若不是用户自己的仓库，先向用户确认。
 
 ## 将 Pull Request 作为分诊入口
 
@@ -84,7 +108,7 @@ GitHub 的 issue 与 PR 共用同一套编号空间，因此裸写的 `#42` 可�
 
 ## 当技能说“发布到 issue tracker”时
 
-创建一个 GitHub issue。
+按上述约定创建或原地更新 GitHub issue。
 
 ## 当技能说“拉取相关工单”时
 
@@ -94,10 +118,10 @@ GitHub 的 issue 与 PR 共用同一套编号空间，因此裸写的 `#42` 可�
 
 供 `/wayfinder` 使用。**地图（map）**是一个单独的 issue，**子 issue** 作为各决策工单。
 
-- **地图**：带 `wayfinder:map` 标签的单个 issue，正文包含 Notes / Decisions-so-far / Fog。命令：`gh issue create --label wayfinder:map`。
-- **子工单**：作为 GitHub sub-issue 关联到地图的 issue（见**设为父 issue 的子 issue**）。若未开启 sub-issues，把子工单加入地图正文的任务列表，并在子工单正文顶部写 `Part of #<map>`。标签为 `wayfinder:<type>`（`research`/`prototype`/`grilling`/`task`）。认领后指派给推动该任务的开发者。
-- **阻塞关系**：见上文约定中的**阻塞关系**。
-- **前沿查询**：列出地图下所有 open 子工单（`gh issue list --state open`，限定在地图的 sub-issues / 任务列表），排除仍有未关闭阻塞者（见**统计未关闭的阻塞者数量**，或 `Blocked by` 行中仍有 open issue）或已有指派人的工单；按地图顺序取第一个。
+- **地图**：带 `wayfinder:map` 标签的单个 issue，正文包含 Notes / Decisions-so-far / Fog。
+- **子工单**：通过 `gh-issue-ops.mjs link-sub-issue --parent <map> --child <child>` 挂载为地图的原生 sub-issue。标签为 `wayfinder:<type>`（`research`/`prototype`/`grilling`/`task`）。认领后指派给推动该任务的开发者。
+- **阻塞关系**：通过 `gh-issue-ops.mjs link-blocked-by` 挂载原生阻塞边。
+- **前沿查询**：列出地图下所有 open 子工单，排除仍有未关闭阻塞者（`issue_dependencies_summary.blocked_by > 0`）或已有指派人的工单；按地图顺序取第一个。
 - **认领**：`gh issue edit <n> --add-assignee @me`，作为会话的第一次写操作。
 - **解决**：`gh issue comment <n> --body "<answer>"`，然后 `gh issue close <n>`，再向地图的 Decisions-so-far 追加一条上下文指针（要点摘要 + 链接）。
 {%- endif %}

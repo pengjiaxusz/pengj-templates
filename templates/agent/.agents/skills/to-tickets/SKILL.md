@@ -2,9 +2,9 @@
 name: to-tickets
 description: >-
 {%- if options["skill_lang"] == "en" %}
-  Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edges, published to the configured tracker (edges as text in one file per ticket locally, or native blocking links on a real tracker).
+  Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edges, published to the configured tracker with verified sub-issue links, ticket:<type> labels, and Todo status.
 {%- else %}
-  将计划、spec 或当前对话拆分为一组带阻塞边声明的曳光弹工单，并发布到已配置的 tracker（本地模式下每个工单一个文件用文本声明依赖，真实 tracker 上使用原生阻塞链接）。
+  将计划、spec 或当前对话拆分为一组带阻塞边声明的曳光弹工单，并发布到已配置的 tracker（带强校验的原生父子/阻塞链接、ticket:<type> 标签与 Todo 状态）。
 {%- endif %}
 disable-model-invocation: true
 ---
@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 Break a plan, spec, or conversation into a set of **tickets**: tracer-bullet vertical slices, each declaring the tickets that **block** it.
 
-The issue tracker and triage label vocabulary should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
+The issue tracker and label vocabulary should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
 
 ## Process
 
@@ -43,13 +43,16 @@ Break the work into **tracer bullet** tickets.
 
 Give each ticket its **blocking edges**: the other tickets that must complete before it can start. A ticket with no blockers can start immediately.
 
+**Title convention**: every ticket MUST use `<type>(<scope>): [i/N] <end-to-end behavior>` where `<type>` is one of `feat`, `fix`, `refactor`, `test`, `docs`, `chore`. Never leak internal grilling question numbers (e.g., `Q1, Q2`) into titles.
+
 **Wide refactors are the exception to vertical slicing.** A **wide refactor** is one mechanical change (rename a column, retype a shared symbol) whose **blast radius** fans across the whole codebase, so a single edit breaks thousands of call sites at once and no vertical slice can land green. Don't force it into a tracer bullet; sequence it as **expand–contract**. First expand: add the new form beside the old so nothing breaks. Then migrate the call sites over in batches sized by blast radius (per package, per directory), each batch its own ticket blocked by the expand, keeping CI green batch to batch because the old form still exists. Finally contract: delete the old form once no caller remains, in a ticket blocked by every migrate batch. When even the batches can't stay green alone, keep the sequence but let them share an integration branch that all block a final integrate-and-verify ticket; green is promised only there.
 
 ### 4. Quiz the user
 
-Present the proposed breakdown as a numbered list. For each ticket, show:
+Skip this step only when invoked inside `/ship` autopilot after consensus is confirmed. Otherwise present the proposed breakdown as a numbered list. For each ticket, show:
 
-- **Title**: short descriptive name
+- **Title**: `<type>(<scope>): [i/N] <short descriptive name>`
+- **Label**: `ticket:<type>`
 - **Blocked by**: which other tickets (if any) must complete first
 - **What it delivers**: the end-to-end behaviour this ticket makes work
 
@@ -66,11 +69,16 @@ Iterate until the user approves the breakdown.
 Publish the approved tickets. **How** depends on the tracker `/setup-matt-pocock-skills` configured; the tickets are the same either way, only the shape of the blocking edges changes:
 
 - **Local files** → write one file per ticket under `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` in dependency order (blockers first). Each file's "Blocked by" lists the numbers/titles it depends on. Use the per-ticket file template below: one ticket per file, never a single combined file.
-- **A real issue tracker (GitHub, Linear, …)** → publish one issue per ticket in dependency order (blockers first) so each ticket's blocking edges can reference real identifiers. Use the platform's native blocking relationship where it has one; otherwise set each ticket's "Blocked by" to the blocking issues. If the source was an existing issue, make each ticket its sub-issue (tracker doc's operation). Apply the `ready-for-agent` triage label unless instructed otherwise; the tickets are agent-grabbable by construction.
+- **GitHub issue tracker** → publish one issue per ticket in dependency order (blockers first), then **deterministically** wire labels, parent-child links, blocking edges, and native status using `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs`:
+  1. Attach `ticket:<type>` via `ensure-labels --issue <child> --labels ticket:<type>` (do **NOT** apply `ready-for-agent` or GitHub default noise labels like `enhancement`/`documentation`).
+  2. If the source is a parent spec issue, link every ticket with `link-sub-issue --parent <spec> --child <child>`. Read-back verification is mandatory; **never silently degrade** to text `Part of #N`.
+  3. Wire every blocking edge with `link-blocked-by --child <child> --blocker <b1,b2>`. Read-back verification is mandatory; **never silently degrade** to text-only `## Blocked by`.
+  4. After all tickets are created and linked, transition the **parent spec and all tickets** to `Todo` via `set-status --issue <spec,t1,t2,...> --status "Todo"`. **Never** bulk-set tickets to `In progress`.
+  5. Run `verify-spec --spec <spec>` to confirm 100% sub-issue, blocker, label, and `Todo` status integrity before finishing.
 
-Work the **frontier**: any ticket whose blockers are all done. For a purely linear chain that means top to bottom.
+Work the **frontier**: any ticket whose blockers are all done (`blocked_by == 0`). For a purely linear chain that means top to bottom.
 
-Do NOT close or modify any parent issue.
+Do NOT close the parent issue or overwrite its body.
 
 <local-ticket-template>
 
@@ -80,7 +88,7 @@ Do NOT close or modify any parent issue.
 
 **Blocked by:** the numbers/titles of the tickets that gate this one, or "None (can start immediately)".
 
-**Status:** ready-for-agent
+**Status:** Todo
 
 - [ ] Acceptance criterion 1
 - [ ] Acceptance criterion 2
@@ -102,10 +110,6 @@ The end-to-end behaviour this ticket makes work, from the user's perspective, no
 - [ ] Criterion 1
 - [ ] Criterion 2
 
-## Blocked by
-
-- A reference to each blocking ticket, or "None (can start immediately)". Omit this section when blockers were set as native edges.
-
 </issue-template>
 
 In either form, avoid specific file paths or code snippets: they go stale fast. Exception: if a prototype produced a snippet that encodes a decision more precisely than prose can (state machine, reducer, schema, type shape), inline it and note briefly that it came from a prototype. Trim to the decision-rich parts, not a working demo, just the important bits.
@@ -114,7 +118,7 @@ In either form, avoid specific file paths or code snippets: they go stale fast. 
 
 将一份计划、spec 或对话拆分为一组**工单（tickets）**：纵向的曳光弹切片，每张工单都明确声明**阻塞它**的前置工单。
 
-issue tracker 与分诊标签词汇表应当已经提供给你；如果没有，请提示用户先运行 `/setup-matt-pocock-skills`。
+issue tracker 与标签词汇表应当已经提供给你；如果没有，请提示用户先运行 `/setup-matt-pocock-skills`。
 
 ## 流程
 
@@ -143,13 +147,16 @@ issue tracker 与分诊标签词汇表应当已经提供给你；如果没有，
 
 为每张工单标出其**阻塞边（blocking edges）**：在它开工前必须先完成的其他工单。没有阻塞项的工单可以立即开工。
 
+**标题规范**：每张工单必须采用 `<type>(<scope>): [i/N] <端到端行为标题>`，其中 `<type>` 取 `feat|fix|refactor|test|docs|chore` 之一。**严禁**把 `Q1, Q2` 等内部追问编号写进标题。
+
 **大范围重构（Wide refactors）是垂直切片的例外。** **大范围重构**是指某个机械性改动（重命名列名、修改共享符号类型），其**爆炸半径**波及整个代码库，导致改一处就会打断成千上万个调用点，没有任何单个垂直切片能绿灯落地。不要硬把它塞进曳光弹；改用**扩展—收缩（expand–contract）**序列安排：先**扩展**：在旧形式旁边新增新形式，保证现有代码不坏；接着按爆炸半径分批迁移调用点（按包或按目录），每批各自建一张被扩展工单阻塞的工单，由于旧形式仍在，每批都能让 CI 保持绿灯；最后**收缩**：当不再有旧形式调用方时，在被所有迁移批次阻塞的工单里删掉旧形式。如果连分批都无法单独保持绿灯，仍保留此序列，但让它们共享同一条集成分支，并共同阻塞最后一张集成与验证工单，只在终点保证全绿。
 
 ### 4. 向用户核对拆分方案
 
-以编号列表展示拟议的拆分方案。每张工单列出：
+仅在 `/ship` 流水线达成共识后的全自动阶段跳过本步。其余情况以编号列表展示拟议的拆分方案。每张工单列出：
 
-- **标题**：简短清晰的描述性名称
+- **标题**：`<type>(<scope>): [i/N] <简短描述>`
+- **标签**：`ticket:<type>`
 - **阻塞项（Blocked by）**：必须先完成的其他工单（若无则写无）
 - **交付内容**：这张工单打通的端到端行为
 
@@ -166,11 +173,16 @@ issue tracker 与分诊标签词汇表应当已经提供给你；如果没有，
 将认可后的工单发布出去。**发布方式**取决于 `/setup-matt-pocock-skills` 配置的 tracker；工单内容本身完全一样，只有阻塞边的表达形式不同：
 
 - **本地文件** → 按依赖顺序（阻塞者在前）从 `01` 开始编号，在 `.scratch/<feature-slug>/issues/<NN>-<slug>.md` 下为每张工单写一个独立文件。每个文件中的 `Blocked by` 列出它依赖的编号/标题。使用下方的本地工单模板：每张工单一个文件，绝不合并成单一文件。
-- **真实 issue tracker（GitHub、Linear 等）** → 按依赖顺序（阻塞者在前）逐个创建 issue，使每张工单的阻塞边能引用真实编号。平台支持原生阻塞关系时优先使用原生关系；否则在工单的 `Blocked by` 中写明阻塞 issue。如果源头是一个已有 issue，将每张工单设为它的子 issue（按 tracker 文档操作）。除非另有指示，统一贴上 `ready-for-agent` 分诊标签——这些工单在设计上就是 Agent 可直接认领的。
+- **GitHub issue tracker** → 按依赖顺序（阻塞者在前）逐个创建 issue，然后**必须**调用确定性脚本 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs` 完成以下 5 步：
+  1. 用 `ensure-labels --issue <child> --labels ticket:<type>` 贴上对应 `ticket:<type>` 标签（**不要**贴 `ready-for-agent` 或 `enhancement`/`documentation` 等默认噪音标签）。
+  2. 如果源头是父 spec issue，对每张子工单执行 `link-sub-issue --parent <spec> --child <child>`。强制读回校验，**禁止静默降级**为正文 `Part of #N`。
+  3. 对每条依赖边执行 `link-blocked-by --child <child> --blocker <b1,b2>`。强制读回校验，**禁止退化**为仅写正文 `## Blocked by`。
+  4. 全部工单创建并挂链校验通过后，执行 `set-status --issue <spec,t1,t2,...> --status "Todo"` 将 **父 spec 与所有子工单** 统一转为 `Todo`（**严禁**提前批量设为 `In progress`）。
+  5. 结束前执行 `verify-spec --spec <spec>` 确认父子关系、阻塞边、标签与 `Todo` 状态 100% 完整。
 
-按**前沿（frontier）**推进：所有阻塞者都已完成的工单即可认领。对于纯线性链条，就是从上到下依次推进。
+按**前沿（frontier）**推进：所有阻塞者都已完成的工单（`blocked_by == 0`）即可认领。对于纯线性链条，就是从上到下依次推进。
 
-**不要**关闭或修改任何父 issue。
+**不要**关闭父 issue 或改写其正文（状态按上文转为 `Todo` 除外）。
 
 <local-ticket-template>
 
@@ -180,7 +192,7 @@ issue tracker 与分诊标签词汇表应当已经提供给你；如果没有，
 
 **阻塞项：** 卡住本工单的前置工单编号/标题，或写“无（可立即开始）”。
 
-**状态：** ready-for-agent
+**状态：** Todo
 
 - [ ] 验收标准 1
 - [ ] 验收标准 2
@@ -201,10 +213,6 @@ issue tracker 与分诊标签词汇表应当已经提供给你；如果没有，
 
 - [ ] 验收标准 1
 - [ ] 验收标准 2
-
-## Blocked by
-
-- 指向每个阻塞工单的引用，或写“无（可立即开始）”。若已使用平台原生阻塞边，省略本节。
 
 </issue-template>
 
