@@ -1240,7 +1240,7 @@ rustc-wrapper = \"sccache\"
     }
 
     #[test]
-    fn 免编译环境内存判定与CI豁免() {
+    fn 免编译环境内存判定与ci豁免() {
         use crate::setup::{parse_linux_meminfo, MemoryInfo};
 
         let low_total = FakeSetupEnv::new(SetupOs::Linux).with_memory_info(Some(MemoryInfo {
