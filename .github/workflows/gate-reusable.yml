@@ -1,0 +1,185 @@
+name: gate-reusable
+
+# 可复用工作流：服务端通用提交门禁（提交标题校验、代码语言守卫、文案语言校验与可选 rustfmt 检查）。
+#
+# 下游公开仓极简调用示例：
+#   jobs:
+#     gate:
+#       uses: pengjiaxusz/pengj-templates/.github/workflows/gate-reusable.yml@main
+#       with:
+#         check_rust_fmt: true
+
+on:
+  workflow_call:
+    inputs:
+      check_commits:
+        description: "是否校验约定式提交标题（pengj-templates-cli gate check-commits）"
+        required: false
+        type: boolean
+        default: true
+      check_lang_guard:
+        description: "是否执行代码语言守卫（pengj-templates-cli gate check）"
+        required: false
+        type: boolean
+        default: true
+      check_doc_lang:
+        description: "是否执行模板文案语言门禁（pengj-templates-cli check-lang --dir .）"
+        required: false
+        type: boolean
+        default: true
+      check_rust_fmt:
+        description: "是否在代码改动时执行 cargo fmt --all -- --check"
+        required: false
+        type: boolean
+        default: false
+      rust_toolchain:
+        description: "执行 rustfmt 检查时使用的 Rust 工具链"
+        required: false
+        type: string
+        default: "stable"
+      submodules:
+        description: "是否递归检出 Git 子模块"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  gate:
+    # 稳定作业标识，便于下游仓库分支保护 / ruleset 引用
+    name: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 校验提交范围需要完整历史；检出 head ref 可避免混入 GitHub 自动合并提交
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          submodules: ${{ inputs.submodules }}
+
+      # 保持 gate 每次推送与 PR 均运行，纯文档改动跳过代码语言守卫与 rustfmt
+      - name: 探测代码变更
+        id: changes
+        env:
+          GATE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base="${GATE_BASE:-}"
+          if printf '%s' "$base" | grep -qE '^0+$' || [ -z "$base" ] || ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; then
+            echo "code_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$base"..HEAD 2>/dev/null || true)
+          if [ -z "$changed" ]; then
+            echo "code_changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code_changed=false
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              docs/*|.agents/*|.github/pull_request_template.md|LICENSE*)
+                ;;
+              */*)
+                code_changed=true
+                break
+                ;;
+              *.md)
+                ;;
+              *)
+                code_changed=true
+                break
+                ;;
+            esac
+          done <<EOF
+          $changed
+          EOF
+          echo "code_changed=$code_changed" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 pengj-templates-cli
+        run: |
+          curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh
+          echo "${XDG_DATA_HOME:-$HOME/.local/share}/pengj-templates/bin" >> "$GITHUB_PATH"
+
+      - name: 校验提交标题（gate check-commits）
+        if: inputs.check_commits
+        env:
+          GATE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base="${GATE_BASE:-}"
+          if printf '%s' "$base" | grep -qE '^0+$' || { [ -n "$base" ] && ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; }; then
+            base=""
+          fi
+          set +e
+          if [ -n "$base" ]; then
+            output=$(pengj-templates-cli gate check-commits --base "$base" 2>&1)
+          else
+            output=$(pengj-templates-cli gate check-commits 2>&1)
+          fi
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## 提交门禁拦下了这段提交"
+              echo ""
+              echo '```'
+              printf '%s\n' "$output"
+              echo '```'
+              echo ""
+              echo '范围内每个提交的标题都要写成 `type(scope): 摘要`。规则集在 `.pengj-templates/gate.toml` 里。'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      - name: 运行代码语言守卫（gate check）
+        if: inputs.check_lang_guard && steps.changes.outputs.code_changed == 'true'
+        run: |
+          set +e
+          output=$(pengj-templates-cli gate check 2>&1)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## 代码语言守卫报了违规"
+              echo ""
+              echo '```'
+              printf '%s\n' "$output"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      - name: 校验模板文案语言（check-lang）
+        if: inputs.check_doc_lang
+        run: |
+          set +e
+          output=$(pengj-templates-cli check-lang --dir . 2>&1)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## 文案语言门禁报了违规"
+              echo ""
+              echo '```'
+              printf '%s\n' "$output"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      - name: 安装 Rustfmt 工具链
+        if: inputs.check_rust_fmt && steps.changes.outputs.code_changed == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ inputs.rust_toolchain }}
+          components: rustfmt
+
+      - name: 检查 Rust 代码格式（cargo fmt --all -- --check）
+        if: inputs.check_rust_fmt && steps.changes.outputs.code_changed == 'true'
+        run: cargo fmt --all -- --check

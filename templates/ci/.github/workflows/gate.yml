@@ -12,6 +12,7 @@ concurrency:
   group: {% raw %}${{ github.workflow }}-${{ github.ref }}{% endraw %}
   cancel-in-progress: true
 
+# {% if options["skill_lang"] | default("zh") == "en" %}Public repositories may also call `pengjiaxusz/pengj-templates/.github/workflows/gate-reusable.yml@main` directly.{% else %}公开仓也可直接复用 `pengjiaxusz/pengj-templates/.github/workflows/gate-reusable.yml@main` 极简调用壳。{% endif %}
 # {% if options["skill_lang"] | default("zh") == "en" %}The server-side counterpart of the local commit hooks. It needs nothing from the contributor's machine, so a pull request is checked even when the author never installed the CLI.{% else %}本地提交钩子的服务端对应物。它不需要贡献者机器上的任何配置，所以即使作者从未安装 CLI，PR 一样会被校验。{% endif %}
 permissions:
   contents: read
@@ -151,5 +152,5 @@ jobs:
       # {% if options["skill_lang"] | default("zh") == "en" %}The local pre-commit hook formats the staged Rust files; without the CLI that never happens, so the server checks it.{% else %}本地 pre-commit 钩子会格式化暂存的 Rust 文件；没装 CLI 时这一步不会发生，所以由服务端补上。{% endif %}
       - name: {% if options["skill_lang"] | default("zh") == "en" %}Check the formatting{% else %}检查代码格式{% endif %}
         if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
-        run: cargo fmt --check
+        run: cargo fmt --all -- --check
       {%- endif %}

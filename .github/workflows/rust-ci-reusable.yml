@@ -1,0 +1,339 @@
+name: rust-ci-reusable
+
+# 可复用工作流：Rust 声明式测试分区 CI（支持反向依赖剪枝、双层缓存与定向调试重跑）。
+#
+# 下游公开仓极简调用示例：
+#   jobs:
+#     ci:
+#       uses: pengjiaxusz/pengj-templates/.github/workflows/rust-ci-reusable.yml@main
+#       with:
+#         project_slug: my-project
+#         jobs: ${{ inputs.jobs }}
+#         test_filter: ${{ inputs.test_filter }}
+
+on:
+  workflow_call:
+    inputs:
+      project_slug:
+        description: "项目短标识（用于隔离 rust-cache shared-key，缺省取仓库名）"
+        required: false
+        type: string
+        default: ""
+      rust_toolchain:
+        description: "Rust 工具链通道或版本号（如 stable / 1.85.0）"
+        required: false
+        type: string
+        default: "stable"
+      default_branch:
+        description: "主分支名称（仅该分支向 Swatinem/rust-cache 写回基线缓存）"
+        required: false
+        type: string
+        default: "main"
+      submodules:
+        description: "是否递归检出 Git 子模块"
+        required: false
+        type: boolean
+        default: false
+      run_clippy:
+        description: "是否执行全量 Clippy 门禁（定向传入 jobs/test_filter 时自动跳过）"
+        required: false
+        type: boolean
+        default: true
+      run_windows_check:
+        description: "是否执行 Windows 平台编译检查（定向传入 jobs/test_filter 时自动跳过）"
+        required: false
+        type: boolean
+        default: true
+      clippy_args:
+        description: "传递给 cargo clippy 的参数"
+        required: false
+        type: string
+        default: "--workspace --all-targets --all-features -- -D warnings"
+      windows_check_args:
+        description: "传递给 Windows cargo check 的参数"
+        required: false
+        type: string
+        default: "--workspace --all-targets --all-features"
+      extra_apt_packages:
+        description: "所有 Linux 作业额外安装的 apt 系统依赖（空格分隔）"
+        required: false
+        type: string
+        default: ""
+      with_doc:
+        description: "常规模式下是否同步运行分区库包的文档测试（cargo test --doc）"
+        required: false
+        type: boolean
+        default: true
+      jobs:
+        description: "定向重跑的作业或分区名（逗号分隔，如 core,cli；非空时跳过 clippy 仅跑匹配目标）"
+        required: false
+        type: string
+        default: ""
+      test_filter:
+        description: "透传给 cargo nextest run -E 的测试过滤表达式（非空时跳过 clippy/doctest 仅跑匹配测试）"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  SCCACHE_GHA_ENABLED: "true"
+
+jobs:
+  # 阶段 1：读取 .pengj-templates/test-partitions.toml 并结合反向依赖图或定向入参生成执行矩阵
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      has_partitions: ${{ steps.plan.outputs.has_partitions }}
+      run_clippy: ${{ steps.plan.outputs.run_clippy }}
+      run_windows: ${{ steps.plan.outputs.run_windows }}
+      cache_slug: ${{ steps.plan.outputs.cache_slug }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: ${{ inputs.submodules }}
+      - name: 安装 pengj-templates-cli
+        run: |
+          curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh
+          echo "${XDG_DATA_HOME:-$HOME/.local/share}/pengj-templates/bin" >> "$GITHUB_PATH"
+      - name: 计算受影响的测试分区矩阵与定向调度策略
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          INPUT_SLUG: ${{ inputs.project_slug }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          INPUT_JOBS: ${{ inputs.jobs }}
+          INPUT_TEST_FILTER: ${{ inputs.test_filter }}
+          INPUT_RUN_CLIPPY: ${{ inputs.run_clippy }}
+          INPUT_RUN_WINDOWS: ${{ inputs.run_windows_check }}
+        run: |
+          set -euo pipefail
+          SLUG="${INPUT_SLUG:-$REPO_NAME}"
+          echo "cache_slug=$SLUG" >> "$GITHUB_OUTPUT"
+
+          # 定向调试模式判定：只要传入 jobs 或 test_filter 即进入定向模式，跳过 clippy 与 windows-check
+          TARGET_MODE="false"
+          if [ -n "${INPUT_JOBS// /}" ] || [ -n "${INPUT_TEST_FILTER// /}" ]; then
+            TARGET_MODE="true"
+          fi
+
+          if [ "$TARGET_MODE" = "true" ]; then
+            # 定向模式下先拉取全量分区定义，再按 jobs 过滤
+            RAW_MATRIX=$(pengj-templates-cli test-part plan --dir . --force-all --format gha-matrix)
+          elif [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then
+            RAW_MATRIX=$(pengj-templates-cli test-part plan --dir . --base "$PR_BASE_SHA" --head HEAD --format gha-matrix)
+          else
+            # push 主分支 / merge_group / 手动全量触发：全量回归并刷新主干缓存
+            RAW_MATRIX=$(pengj-templates-cli test-part plan --dir . --force-all --format gha-matrix)
+          fi
+
+          RAW_MATRIX="$RAW_MATRIX" python3 - << 'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+
+          raw = json.loads(os.environ["RAW_MATRIX"])
+          include = raw.get("include", [])
+          jobs_raw = os.environ.get("INPUT_JOBS", "").strip()
+          test_filter = os.environ.get("INPUT_TEST_FILTER", "").strip()
+          want_clippy = os.environ.get("INPUT_RUN_CLIPPY", "true") == "true"
+          want_windows = os.environ.get("INPUT_RUN_WINDOWS", "true") == "true"
+
+          if jobs_raw or test_filter:
+              # 定向模式：除非 jobs 显式点名，否则跳过 clippy 与 windows-check
+              selected = [j.strip() for j in jobs_raw.split(",") if j.strip()]
+              selected_set = set(selected)
+              if test_filter:
+                  run_clippy = False
+                  run_windows = False
+              else:
+                  run_clippy = want_clippy and ("linux-clippy" in selected_set or "clippy" in selected_set)
+                  run_windows = want_windows and ("windows-check" in selected_set or "windows" in selected_set)
+              if selected_set:
+                  include = [item for item in include if item.get("name") in selected_set]
+          else:
+              run_clippy = want_clippy
+              run_windows = want_windows
+
+          matrix_str = json.dumps({"include": include}, separators=(",", ":"))
+          names = [item.get("name", "") for item in include]
+          print(f"已选分区: {' '.join(names) if names else '<none>'}", file=sys.stderr)
+          print(f"matrix={matrix_str}")
+          print(f"has_partitions={'true' if include else 'false'}")
+          print(f"run_clippy={'true' if run_clippy else 'false'}")
+          print(f"run_windows={'true' if run_windows else 'false'}")
+          PY
+
+  # 阶段 2：全量 Clippy 门禁（定向调试模式下自动跳过）
+  linux-clippy:
+    name: linux-clippy
+    needs: plan
+    if: needs.plan.outputs.run_clippy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: ${{ inputs.submodules }}
+      - name: 安装 lld 与 Linux 构建依赖
+        env:
+          EXTRA_APT: ${{ inputs.extra_apt_packages }}
+        run: |
+          sudo apt-get update -o Acquire::Retries=3 -o Acquire::Languages=none
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 lld $EXTRA_APT
+      - name: 安装并锁定 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ inputs.rust_toolchain }}
+          components: rustfmt, clippy
+      - name: 启用 sccache 跨分支编译缓存
+        uses: mozilla-actions/sccache-action@v0.0.11
+      - name: 复用第三方依赖 Cargo 缓存（仅默认分支写回）
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ needs.plan.outputs.cache_slug }}-linux-clippy
+          save-if: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
+          cache-on-failure: true
+      - name: 全量 Clippy 门禁
+        env:
+          RUSTC_WRAPPER: sccache
+          CLIPPY_ARGS: ${{ inputs.clippy_args }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo clippy $CLIPPY_ARGS
+      - name: 输出 sccache 命中统计
+        if: always()
+        run: sccache --show-stats
+
+  # 阶段 3：按测试分区并发运行 nextest（支持 test_filter 定向过滤）
+  linux-test-partition:
+    name: linux-test (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.has_partitions == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    env:
+      # CI 测试构建关闭调试符号，显著压低链接 I/O 与缓存体积
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: ${{ inputs.submodules }}
+      - name: 安装 pengj-templates-cli
+        run: |
+          curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh
+          echo "${XDG_DATA_HOME:-$HOME/.local/share}/pengj-templates/bin" >> "$GITHUB_PATH"
+      - name: 安装 lld 与本分区声明的系统依赖
+        env:
+          EXTRA_APT: ${{ inputs.extra_apt_packages }} ${{ matrix.apt_packages }}
+        run: |
+          sudo apt-get update -o Acquire::Retries=3 -o Acquire::Languages=none
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 lld $EXTRA_APT
+      - name: 安装并锁定 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ inputs.rust_toolchain }}
+          components: rustfmt
+      - name: 安装 cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: 启用 sccache 跨分支编译缓存
+        uses: mozilla-actions/sccache-action@v0.0.11
+      - name: 复用第三方依赖 Cargo 缓存（仅默认分支写回）
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ needs.plan.outputs.cache_slug }}-linux-test
+          save-if: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
+          cache-on-failure: true
+      - name: 执行分区测试（支持 test_filter 定向过滤）
+        env:
+          RUSTC_WRAPPER: sccache
+          TEST_FILTER: ${{ inputs.test_filter }}
+          WITH_DOC: ${{ inputs.with_doc }}
+        run: |
+          set -euo pipefail
+          if [ -n "${TEST_FILTER// /}" ]; then
+            echo "定向测试过滤模式（跳过 doctest）：-E $TEST_FILTER"
+            pengj-templates-cli test-part run --dir . --partition "${{ matrix.name }}" --profile ci -- -E "$TEST_FILTER" --no-tests=pass
+          elif [ "$WITH_DOC" = "true" ]; then
+            pengj-templates-cli test-part run --dir . --partition "${{ matrix.name }}" --profile ci --with-doc
+          else
+            pengj-templates-cli test-part run --dir . --partition "${{ matrix.name }}" --profile ci
+          fi
+      - name: 输出 sccache 命中统计
+        if: always()
+        run: sccache --show-stats
+
+  # 阶段 4：固定名称的聚合门禁，屏蔽动态分区矩阵的 job 名波动
+  linux-test:
+    name: linux-test
+    needs: [plan, linux-test-partition]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 校验所有已调度测试分区结果
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PARTITIONS_RESULT: ${{ needs.linux-test-partition.result }}
+          HAS_PARTITIONS: ${{ needs.plan.outputs.has_partitions }}
+        run: |
+          echo "plan=$PLAN_RESULT partitions=$PARTITIONS_RESULT has_partitions=$HAS_PARTITIONS"
+          if [ "$PLAN_RESULT" != "success" ]; then
+            echo "::error::测试分区规划作业失败（$PLAN_RESULT）。"
+            exit 1
+          fi
+          if [ "$HAS_PARTITIONS" = "true" ] && [ "$PARTITIONS_RESULT" != "success" ]; then
+            echo "::error::存在失败的 Linux 测试分区（$PARTITIONS_RESULT）。"
+            exit 1
+          fi
+
+  # 阶段 5：Windows 平台编译检查（定向调试模式下自动跳过）
+  windows-check:
+    name: windows-check
+    needs: plan
+    if: needs.plan.outputs.run_windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: ${{ inputs.submodules }}
+      - name: 安装并锁定 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ inputs.rust_toolchain }}
+          components: rustfmt, clippy
+      - name: 启用 sccache 跨分支编译缓存
+        uses: mozilla-actions/sccache-action@v0.0.11
+      - name: 复用第三方依赖 Cargo 缓存（仅默认分支写回）
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ needs.plan.outputs.cache_slug }}-windows
+          save-if: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
+          cache-on-failure: true
+      - name: Windows 平台全量编译检查
+        env:
+          RUSTC_WRAPPER: sccache
+          WINDOWS_CHECK_ARGS: ${{ inputs.windows_check_args }}
+        shell: bash
+        run: |
+          # shellcheck disable=SC2086
+          cargo check $WINDOWS_CHECK_ARGS
+      - name: 输出 sccache 命中统计
+        if: always()
+        run: sccache --show-stats
