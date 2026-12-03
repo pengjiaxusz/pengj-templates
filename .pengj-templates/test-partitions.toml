@@ -1,0 +1,59 @@
+# PENGJ_TEMPLATE_START
+# .pengj-templates/test-partitions.toml —— 声明式测试分区（本机与 CI 唯一事实源）
+#
+# 【本块由模板托管】update 只替换 START/END 之间的说明，块以下的配置归项目所有，永不被覆盖。
+#
+# 工作方式：
+#   - 本机：`just test-part <分区名>` / `just test-affected` / `just list-partitions`
+#   - CI：`pengj-templates-cli test-part plan --format gha-matrix` 读取 `Cargo.toml` 反向依赖图，
+#     自动计算受影响分区并以并行矩阵调度。
+#   - 零配置默认：下方若未声明任何 `[[partition]]`，所有非排除工作区包自动归入单个 `default` 分区。
+#   - 新增兜底：未在下方显式登记的新 crate 会自动归入 `fallback_partition` 并输出告警，防止漏测。
+#
+# 每个 `[[partition]]` 可用字段：
+#   name              —— 分区唯一标识（同步显示在 CI job 名中）
+#   description       —— 可选说明
+#   packages          —— 本分区包含的 Cargo 包名列表
+#   features          —— 可选，通过 `--features` 透传的特性列表
+#   prebuild_packages —— 可选，测试前需 `cargo build -p` 预构建的包（如 cdylib）
+#   probe             —— 可选，前置探针 `{ package = "...", test = "..." }`
+#   apt_packages      —— 可选，Linux CI 仅在本分区按需安装的 apt 系统包（如 Mesa / Vulkan）
+#   env               —— 可选，本分区运行期注入的环境变量表
+# PENGJ_TEMPLATE_END
+
+# 从 nextest 中排除的包
+exclude_from_tests = []
+
+# 改动命中以下路径时强制全量跑完所有分区（templates/ 参与编译与渲染测试）
+full_run_paths = [
+    "Cargo.toml",
+    "Cargo.lock",
+    ".cargo/",
+    ".config/nextest.toml",
+    ".pengj-templates/test-partitions.toml",
+    ".github/workflows/",
+    "templates/",
+]
+
+# 新增未显式登记的工作区 crate 自动归入 core 分区防止漏测
+fallback_partition = "core"
+
+[[partition]]
+name = "core"
+description = "模板引擎核心、分层渲染、文案语言审计与工作流防退化测试"
+packages = ["pengj-core"]
+
+[[partition]]
+name = "gate"
+description = "零依赖提交门禁、约定式提交校验与代码语言守卫"
+packages = ["pengj-gate"]
+
+[[partition]]
+name = "mcp"
+description = "MCP 服务器配方目录与客户端自动安装配置"
+packages = ["pengj-mcp"]
+
+[[partition]]
+name = "cli"
+description = "pengj-templates-cli 命令行集成与端到端测试"
+packages = ["pengj-templates-cli"]

@@ -1,90 +1,47 @@
 name: ci
 
+# 薄调用壳：将声明式测试分区、双层缓存与定向调试重跑委托给仓库内置可复用工作流统一维护。
 on:
-  push:
-    branches: [main]
-    # 纯文档 / 非构建相关改动直接跳过整个 CI（README、docs、.agents 技能文档等）。
-    # 注意：templates/** 是编译期嵌入二进制的，不在此列表，改了必然触发。
+  pull_request:
+    # 纯文档 / 非构建相关改动直接跳过整个 CI；templates/** 参与测试不在此列表。
     paths-ignore: &docs_only
       - '*.md'
       - 'docs/**'
       - '.agents/**'
-  pull_request:
+      - '.github/pull_request_template.md'
+      - 'LICENSE*'
+  merge_group:
+  push:
+    branches: [main]
     paths-ignore: *docs_only
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: "定向重跑的作业或测试分区名（逗号分隔，留空按默认变更计划运行）"
+        required: false
+        type: string
+        default: ""
+      test_filter:
+        description: "透传给 cargo nextest run -E 的测试过滤表达式（非空时跳过 clippy 与 doctest）"
+        required: false
+        type: string
+        default: ""
+
+# 定向调试重跑使用独立并发组，避免打断正在进行的常规 PR 全量 CI。
+concurrency:
+  group: ${{ (inputs.jobs != '' || inputs.test_filter != '') && format('{0}-adhoc-{1}', github.workflow, github.run_id) || format('{0}-{1}', github.workflow, github.ref) }}
+  cancel-in-progress: ${{ inputs.jobs == '' && inputs.test_filter == '' }}
 
 permissions:
   contents: read
 
-# 同一分支/PR 连续推送时，自动取消上一次还没跑完的 CI，避免浪费额度
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  # 先判定本次提交改了什么，只跑对应模块的检查：
-  #   rust → 引擎/CLI/模板/构建配置
-  # 两者都没改（例如只动了 release-please 配置）→ 本 job 直接通过，下面两个 job 跳过。
-  changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      rust: ${{ steps.filter.outputs.rust }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
-        id: filter
-        with:
-          filters: |
-            rust:
-              - 'crates/core/**'
-              - 'crates/cli/**'
-              - 'crates/mcp/**'
-              - 'templates/**'
-              - 'crates/gate/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - '.config/nextest.toml'
-              - '.github/workflows/*.yml'
-
-  rust:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      CARGO_TERM_COLOR: always
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - name: 安装 cargo-nextest
-        uses: taiki-e/install-action@v2
-        with:
-          tool: nextest
-      # 仓库根的 .cargo/config.toml 把 linux-gnu 目标的链接器写死为 lld，
-      # 而 GitHub 的 ubuntu runner 镜像不带 lld，缺了会直接报
-      # `linker 'lld' not found`（连 build script 都编不过）。
-      - name: 安装 lld（Linux 链接器）
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends lld
-      # Rust 编译缓存（含失败缓存，修复 commit 也能吃到）
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-      - name: 格式检查
-        run: cargo fmt --all -- --check
-      - name: Clippy（warnings 视为错误）
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: 构建
-        run: cargo build --workspace
-      # 提交门禁（crates/gate）已是 workspace member，随 --workspace 一起测。
-      # 它的语料来自真实 commitlint 的裁决，测试保证门禁不会比它替换掉的工具更松。
-      - name: 测试（cargo-nextest）
-        run: cargo nextest run --workspace --profile ci
-      - name: 文档测试（doctest）
-        run: cargo test --workspace --doc
-
-# checkout@v7 / paths-filter@v4 / install-action@v2 已是 Node 24 运行时，无 Node 20 弃用警告。
+  rust-ci:
+    uses: ./.github/workflows/rust-ci-reusable.yml
+    with:
+      project_slug: pengj-templates
+      rust_toolchain: stable
+      submodules: false
+      clippy_args: "--workspace --all-targets -- -D warnings"
+      jobs: ${{ inputs.jobs || '' }}
+      test_filter: ${{ inputs.test_filter || '' }}
