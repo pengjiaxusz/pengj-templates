@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.96.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.95.0...v0.96.0) (2026-12-03)
+
+
+### Features
+
+* **templates:** 新增免编译环境判定、verify-routing 技能与 ci-worker 层 ([#208](https://github.com/pengjiaxusz/pengj-templates/issues/208)) ([58cdb7b](https://github.com/pengjiaxusz/pengj-templates/commit/58cdb7bf58da75f18924777d3f4d3efdd8fda9a0))
+
 ## [0.95.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.94.0...v0.95.0) (2026-12-03)
 
 
