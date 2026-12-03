@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.97.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.96.0...v0.97.0) (2026-12-03)
+
+
+### Features
+
+* **templates:** 升级工作流 Action 版本并新增可复用 CI、门禁、缓存清理与手动发版流水线 ([#220](https://github.com/pengjiaxusz/pengj-templates/issues/220)) ([9368d2b](https://github.com/pengjiaxusz/pengj-templates/commit/9368d2bf349c6eaa5407870eba2e410a159a0d99)), closes [#213](https://github.com/pengjiaxusz/pengj-templates/issues/213)
+
 ## [0.96.0](https://github.com/pengjiaxusz/pengj-templates/compare/v0.95.0...v0.96.0) (2026-12-03)
 
 
