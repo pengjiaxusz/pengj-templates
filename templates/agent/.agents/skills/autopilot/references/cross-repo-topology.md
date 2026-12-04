@@ -26,21 +26,22 @@ Whenever an upstream change lands on its default branch (template updates, share
   - **Template Cascade (`pengj-templates` changed)**: Run `pengj-templates-cli update --sync-skills` (or equivalent sync), automatically resolve `needs_review` / `conflicted` items and breaking template changes, stage precisely (never `git add .`), and commit in the target repo's configured `commit_zh` language.
   - **Library / Subrepo Cascade**: Bump the submodule pointer / git rev / version pin (following `subrepo-sync` conventions), refactor all broken call sites to the new upstream API cleanly (no compat wrappers), and remove obsolete local workarounds.
 
-## 3. Verification Gates & Adaptive Auto-Merge
+## 3. Verification Gates & Mandatory Default-Branch Merge
 
-Every single repository—upstream or downstream—must pass the same hard gates before merging:
+Every single repository—upstream or downstream—must pass the same hard gates and **must actually land on its default branch**:
 1. **Independent Code Review**: Zero blockers or architectural hacks.
 2. **Remote CI Green (`verify-routing`)**:
    - Public repo → native GitHub Actions CI green;
    - Private repo → same-org `ci-worker` Commit Statuses (`ci/*`) all green;
    - Hardware-specific checks (GPU/Vulkan/Win11/Benchmark) → Dagu verified when configured.
    - **Never force-merge on red checks.**
-3. **Adaptive Default Branch & Merge Strategy**:
+3. **Adaptive Default Branch, Mandatory Merge & Post-Merge Verification**:
    - Detect each repo's actual default branch via GitHub API (`main`, `dev`, etc.—never hardcode `main`).
    - Prefer linear merge strategies allowed by the repo (`rebase` or `squash`; fallback to `merge` only if required by repo settings).
+   - **Never stop at "PR open" or "CI green"**: actively execute the merge API / `gh pr merge`, then **re-query the PR** to verify `merged == true` (default branch HEAD advanced) and confirm any linked primary issue is `CLOSED` (close explicitly if needed).
 4. **Failure Isolation**:
    - If one downstream repo fails CI or adaptation, its subagent enters a bounded fix-and-relay loop without blocking unrelated downstream repos.
-   - If a repo hits hard branch protection requiring manual human approval or exhausts retries, leave its PR open cleanly and surface it in the final delivery report.
+   - Only if a repo hits a hard GitHub branch-protection error requiring external human approval or exhausts retries may its PR remain open, and it must be surfaced clearly in the final summary.
 
 ## 4. Unidirectional Privacy Isolation
 
@@ -75,21 +76,22 @@ If a pain point originates in a **private** downstream application repo and requ
   - **模板级联（`pengj-templates` 变更）**：执行 `pengj-templates-cli update --sync-skills`（或等价同步），自动裁决 `needs_review` / `conflicted` 与破坏性模板变更，精准暂存（严禁 `git add .`），按目标仓 `manifest.json` 的 `commit_zh` 语言提交。
   - **基础库 / 子仓级联**：按 `subrepo-sync` 规范升级子模块指针或依赖版本，干净重构所有受破坏调用点（不留兼容壳），顺手清理旧临时规避代码。
 
-## 3. 合入硬门禁与自适应直合策略
+## 3. 合入硬门禁与强制直合默认分支
 
-无论是上游还是下游，每个仓库合入默认分支前都必须同时通过：
+无论是上游还是下游，每个仓库都必须通过同等硬门禁并**实际合并进各自默认分支**：
 1. **独立 Code Review**：无阻断缺陷、无架构妥协补丁。
 2. **远程 CI 全绿（`verify-routing`）**：
    - 公开仓 → 原生 GitHub Actions CI 全绿；
    - 私有仓 → 同组织 `ci-worker` 回写的全部 `ci/*` Commit Status 全绿；
    - 涉及 GPU/Vulkan/Win11/真机 Benchmark 且配置了 Dagu → 补齐 Dagu 实测。
    - **严禁带红灯强行合并**。
-3. **默认分支与合并方式自适应**：
+3. **默认分支自适应、强制执行合并与合后核验**：
    - 通过 GitHub API 动态探测目标仓默认分支（如 `main`、`dev`，不写死 `main`）；
-   - 优先使用仓库允许的线性合并方式（`rebase` 或 `squash`，仅当仓库仅允许 merge commit 时回退）。
+   - 优先使用仓库允许的线性合并方式（`rebase` 或 `squash`，仅当仓库仅允许 merge commit 时回退）；
+   - **严禁止步于“已开 PR”或“CI 绿灯”**：必须实际调用合并接口 / `gh pr merge`，并**二次查询 PR 状态确认 `merged == true`**（默认分支 HEAD 已推进）且关联主 Issue 已 `CLOSED`（若未自动关闭则显式关闭）。
 4. **故障隔离**：
    - 单个下游仓适配失败时，仅该仓子 Agent 进入有界修错与接力闭环，**不阻塞其他无关下游仓**；
-   - 若某仓受硬分支保护必须人工审批或重试封顶仍未收敛，保留干净的 PR 并在最终汇报中明确列出。
+   - 仅当某仓触发需要外部人工审批的 GitHub 硬分支保护错误或重试封顶仍未收敛时，才允许保留未合 PR 并在最终总结中明确列出。
 
 ## 4. 单向隐私隔离
 
