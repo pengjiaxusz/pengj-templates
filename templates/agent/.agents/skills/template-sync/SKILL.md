@@ -35,6 +35,11 @@ pwsh .agents/skills/template-sync/scripts/sync-template.ps1 -Projects @("<projec
 Run from `pengj-templates` repo or ensure `pengj-templates-cli` is in PATH / `PENGJ_TEMPLATES` is set:
 
 ```powershell
+# -1. Discover all accessible GitHub repos and their template/setup/label status (remote fleet overview)
+pengj-templates-cli fleet
+pengj-templates-cli fleet --only-outdated --json
+pengj-templates-cli fleet --only-missing-setup
+
 # 0. Audit template alignment & drifts (supports single --dir or batch --dirs)
 cargo run -p pengj-templates-cli -- audit --dirs <dir1,dir2> --diff
 
@@ -185,6 +190,11 @@ pwsh .agents/skills/template-sync/scripts/sync-template.ps1 -Projects @("<项目
 在 `pengj-templates` 仓库根目录运行，或确保 `pengj-templates-cli` 在 PATH 中 / 已设置 `PENGJ_TEMPLATES` 环境变量：
 
 ```powershell
+# -1. 远端全景盘点：自动枚举当前 GitHub 凭证可访问的全部纳管仓库、模板版本漂移、Matt setup 与标签状态
+pengj-templates-cli fleet
+pengj-templates-cli fleet --only-outdated --json
+pengj-templates-cli fleet --only-missing-setup
+
 # 0. 巡检项目模板对齐状态（支持单目录 --dir 或多目录 --dirs，只读排查篡改与漂移）
 cargo run -p pengj-templates-cli -- audit --dirs <目录1,目录2> --diff
 

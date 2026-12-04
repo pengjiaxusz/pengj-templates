@@ -5,6 +5,7 @@ use std::time::Duration;
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 
+mod fleet;
 mod self_update;
 mod update;
 
@@ -108,6 +109,8 @@ enum Command {
         #[arg(long)]
         sync_skills: bool,
     },
+    /// 枚举当前 GitHub 凭证可访问的全部仓库，汇总模板版本、Matt setup 与受管标签状态
+    Fleet(fleet::FleetArgs),
     /// 巡检项目的模板对齐状态（只读诊断受管文件与托管块漂移）
     Audit {
         /// 目标项目目录（默认当前目录）
@@ -648,6 +651,9 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     if let Command::Repo { cmd } = &cli.command {
         return cmd_repo(cmd.clone());
     }
+    if let Command::Fleet(args) = &cli.command {
+        return fleet::cmd_fleet(args);
+    }
     // self 子命令作用于装在机器上的程序本身，同样不依赖模板目录
     if let Command::SelfCmd { cmd } = &cli.command {
         return cmd_self(cmd.clone());
@@ -834,6 +840,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             skills.as_deref(),
         ),
         Command::Repo { .. } => unreachable!("repo 子命令已在加载模板前分发"),
+        Command::Fleet(_) => unreachable!("fleet 子命令已在加载模板前分发"),
         Command::Mcp { .. } => unreachable!("mcp 子命令已在加载模板前分发"),
         Command::Gate { .. } => unreachable!("gate 子命令已在加载模板前分发"),
         Command::Subrepo { .. } => unreachable!("subrepo 子命令已在加载模板前分发"),
