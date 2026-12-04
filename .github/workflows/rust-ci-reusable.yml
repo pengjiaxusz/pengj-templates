@@ -23,7 +23,7 @@ on:
         description: "Rust 工具链通道或版本号（如 stable / 1.85.0）"
         required: false
         type: string
-        default: "stable"
+        default: "nightly"
       default_branch:
         description: "主分支名称（仅该分支向 Swatinem/rust-cache 写回基线缓存）"
         required: false

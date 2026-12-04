@@ -269,10 +269,11 @@ fn expand_member_pattern(dir: &Path, pattern: &str) -> Result<Vec<String>> {
         for entry in std::fs::read_dir(&parent)? {
             let entry = entry?;
             let path = entry.path();
-            if path.is_dir() && path.join("Cargo.toml").is_file() {
-                if let Some(name) = entry.file_name().to_str() {
-                    found.push(format!("{prefix}/{name}"));
-                }
+            if path.is_dir()
+                && path.join("Cargo.toml").is_file()
+                && let Some(name) = entry.file_name().to_str()
+            {
+                found.push(format!("{prefix}/{name}"));
             }
         }
         found.sort();
@@ -556,10 +557,10 @@ pub fn detect_default_base(dir: &Path) -> Option<String> {
             ])
             .current_dir(dir)
             .output();
-        if let Ok(out) = status {
-            if out.status.success() {
-                return Some(candidate.to_string());
-            }
+        if let Ok(out) = status
+            && out.status.success()
+        {
+            return Some(candidate.to_string());
         }
     }
     None

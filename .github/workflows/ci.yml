@@ -40,7 +40,7 @@ jobs:
     uses: ./.github/workflows/rust-ci-reusable.yml
     with:
       project_slug: pengj-templates
-      rust_toolchain: stable
+      rust_toolchain: nightly
       submodules: false
       clippy_args: "--workspace --all-targets -- -D warnings"
       jobs: ${{ inputs.jobs || '' }}

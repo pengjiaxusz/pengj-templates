@@ -512,15 +512,15 @@ fn init_link(root: &Path, spec: &LinkSpec, in_git: bool, items: &mut Vec<RepoIte
                 ));
                 return;
             }
-            if let Some(parent) = link.parent() {
-                if let Err(error) = std::fs::create_dir_all(parent) {
-                    items.push(item(
-                        &spec.link,
-                        RepoStatus::Conflict,
-                        format!("无法创建父目录 {}: {error}", parent.display()),
-                    ));
-                    return;
-                }
+            if let Some(parent) = link.parent()
+                && let Err(error) = std::fs::create_dir_all(parent)
+            {
+                items.push(item(
+                    &spec.link,
+                    RepoStatus::Conflict,
+                    format!("无法创建父目录 {}: {error}", parent.display()),
+                ));
+                return;
             }
             match create_dir_link(&link, &target) {
                 Ok(()) => items.push(item(
@@ -663,11 +663,13 @@ mod tests {
 
         let again = repo_init(&root, &links, false).unwrap();
         assert!(again.ok, "{again:?}");
-        assert!(again
-            .items
-            .iter()
-            .filter(|item| item.name.starts_with('.'))
-            .all(|item| item.status == RepoStatus::Ok));
+        assert!(
+            again
+                .items
+                .iter()
+                .filter(|item| item.name.starts_with('.'))
+                .all(|item| item.status == RepoStatus::Ok)
+        );
         assert!(repo_status(&root, &links).unwrap().ok);
         fs::remove_dir_all(&root).ok();
     }
@@ -689,10 +691,12 @@ mod tests {
         let report = repo_init(&root, &links, false).unwrap();
         assert!(!report.ok);
         assert!(root.join(".trae/keep.txt").exists());
-        assert!(report
-            .items
-            .iter()
-            .any(|item| item.name == ".trae" && item.status == RepoStatus::Conflict));
+        assert!(
+            report
+                .items
+                .iter()
+                .any(|item| item.name == ".trae" && item.status == RepoStatus::Conflict)
+        );
         fs::remove_dir_all(&root).ok();
     }
 
@@ -764,14 +768,18 @@ mod tests {
 
         let report = repo_init(&root, &[], true).unwrap();
         assert!(report.ok, "{report:?}");
-        assert!(fs::symlink_metadata(&submodule_dir)
-            .unwrap()
-            .file_type()
-            .is_symlink());
-        assert!(report
-            .items
-            .iter()
-            .any(|item| item.name == "submodules" && item.status == RepoStatus::Ok));
+        assert!(
+            fs::symlink_metadata(&submodule_dir)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(
+            report
+                .items
+                .iter()
+                .any(|item| item.name == "submodules" && item.status == RepoStatus::Ok)
+        );
 
         fs::remove_dir_all(&root).ok();
         fs::remove_dir_all(&source).ok();

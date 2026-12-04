@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use pengj_core::i18n_audit::{audit_generated, Lang};
-use pengj_core::{generate, Templates};
+use pengj_core::i18n_audit::{Lang, audit_generated};
+use pengj_core::{Templates, generate};
 use serde_json::json;
 
 /// 获取仓库根目录（`crates/core` 的上两级目录）。
@@ -30,10 +30,10 @@ fn collect_yaml_files(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if path.is_dir() {
             collect_yaml_files(&path, out);
-        } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-            if matches!(ext, "yml" | "yaml") {
-                out.push(path);
-            }
+        } else if let Some(ext) = path.extension().and_then(|e| e.to_str())
+            && matches!(ext, "yml" | "yaml")
+        {
+            out.push(path);
         }
     }
 }

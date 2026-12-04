@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use pengj_updater::{
     ArchiveExtractor, InstallLayout, MemoryArchiveExtractor, MemoryReleaseSource, PlatformTarget,
     ReleaseMetadata, ReleaseSource, SemVer, SystemArchiveExtractor, UpdateConfig, UpdateError,
@@ -327,7 +327,9 @@ fn from_source(layout: &Layout, options: &Options) -> anyhow::Result<()> {
     let workspace = match &options.workspace {
         Some(dir) => dir.clone(),
         None => find_workspace().ok_or_else(|| {
-            anyhow!("没找到工作区根（含 crates/cli 的 Cargo.toml），请在仓库内运行或用 --workspace 指定")
+            anyhow!(
+                "没找到工作区根（含 crates/cli 的 Cargo.toml），请在仓库内运行或用 --workspace 指定"
+            )
         })?,
     };
     let templates = workspace.join("templates");
@@ -453,10 +455,10 @@ fn find_workspace() -> Option<PathBuf> {
     if let Ok(cwd) = env::current_dir() {
         starts.push(cwd);
     }
-    if let Ok(exe) = env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            starts.push(dir.to_path_buf());
-        }
+    if let Ok(exe) = env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        starts.push(dir.to_path_buf());
     }
     for start in starts {
         for dir in start.ancestors() {
@@ -655,7 +657,7 @@ fn closing_hint() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pengj_updater::{sanitize_relative_path, ChecksumVerifier, CHECKSUM_MANIFEST_NAME};
+    use pengj_updater::{CHECKSUM_MANIFEST_NAME, ChecksumVerifier, sanitize_relative_path};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     struct TestDir(PathBuf);
@@ -781,11 +783,13 @@ mod tests {
             fs::read(layout.templates.join("layer.toml")).expect("读新模板"),
             b"new-template"
         );
-        assert!(!layout
-            .root
-            .join("bin")
-            .join(format!("{EXE_NAME}.old-1"))
-            .exists());
+        assert!(
+            !layout
+                .root
+                .join("bin")
+                .join(format!("{EXE_NAME}.old-1"))
+                .exists()
+        );
     }
 
     #[test]

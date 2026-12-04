@@ -218,16 +218,15 @@ fn hook_pre_push() -> Result<u8, String> {
 
     // 若本次推送范围内全部为纯文档文件（零代码/构建文件变更），直接放行，避免纯文档推送
     // 触发无关的 `cargo fmt --check`、代码语言守卫或重型自定义命令。
-    if !refs.is_empty() {
-        if let Some(files) = prepush::changed_files_for_refs(&cwd, &refs) {
-            if !prepush::has_code_changes(&files) {
-                println!(
-                    "[gate] pre-push: docs-only changes ({} file(s)), skipping fmt, lang-guard and custom commands",
-                    files.len()
-                );
-                return Ok(0);
-            }
-        }
+    if !refs.is_empty()
+        && let Some(files) = prepush::changed_files_for_refs(&cwd, &refs)
+        && !prepush::has_code_changes(&files)
+    {
+        println!(
+            "[gate] pre-push: docs-only changes ({} file(s)), skipping fmt, lang-guard and custom commands",
+            files.len()
+        );
+        return Ok(0);
     }
     let (config, _) = config::load(&cwd)?;
 
@@ -304,7 +303,7 @@ fn check_commits(rest: &[String]) -> Result<u8, String> {
             other => {
                 return Err(format!(
                     "unknown flag for check-commits: {other}; expected --base or --head"
-                ))
+                ));
             }
         }
         index += 2;

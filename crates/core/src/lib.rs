@@ -27,55 +27,55 @@ pub mod worktree;
 pub mod worktree_create;
 
 pub use ci_worker::{
-    validate_ci_worker_config, validate_ci_worker_file, CiWorkerConfig, CiWorkerExtraCache,
-    CiWorkerGate, CiWorkerJob, CI_WORKER_REL,
+    CI_WORKER_REL, CiWorkerConfig, CiWorkerExtraCache, CiWorkerGate, CiWorkerJob,
+    validate_ci_worker_config, validate_ci_worker_file,
 };
 pub use doctor::{
-    format_doctor_report, run_doctor, DoctorDetail, DoctorItem, DoctorLevel, DoctorOptions,
-    DoctorReport,
-};
-pub use engine::{
-    add_layers_to_project, adopt_project, audit_project, default_templates_dir, generate,
-    list_workspace_files, platform_data_dir, sync_workspace_file, update_project,
-    update_project_with_options, Templates,
+    DoctorDetail, DoctorItem, DoctorLevel, DoctorOptions, DoctorReport, format_doctor_report,
+    run_doctor,
 };
 pub use engine::{
     AddLayersReport, AdoptReport, AuditFileStatus, AuditItem, AuditReport, ConflictInfo,
     GenerateReport, UpdateOptions, UpdateReport,
 };
+pub use engine::{
+    Templates, add_layers_to_project, adopt_project, audit_project, default_templates_dir,
+    generate, list_workspace_files, platform_data_dir, sync_workspace_file, update_project,
+    update_project_with_options,
+};
 pub use error::{CoreError, Result};
 pub use i18n_audit::{
-    audit_generated, audit_project_lang, contains_han, format_findings, Finding, FindingKind, Lang,
-    LangAudit,
+    Finding, FindingKind, Lang, LangAudit, audit_generated, audit_project_lang, contains_han,
+    format_findings,
 };
 pub use layer::{LayerInfo, SkillInfo};
-pub use manifest::{ProjectManifest, MANIFEST_FILE};
-pub use migrations::{notes_between, MigrationNote, MIGRATIONS};
-pub use repo::{default_links, repo_init, repo_status, LinkSpec, RepoItem, RepoReport, RepoStatus};
+pub use manifest::{MANIFEST_FILE, ProjectManifest};
+pub use migrations::{MIGRATIONS, MigrationNote, notes_between};
+pub use repo::{LinkSpec, RepoItem, RepoReport, RepoStatus, default_links, repo_init, repo_status};
 pub use setup::{
-    format_setup_report, run_setup, run_setup_with_env, CommandOutput, CommandSpec, DiskSpace,
-    FakeSetupEnv, MemoryInfo, SetupEnv, SetupOptions, SetupOs, SetupReport, SetupStatus, SetupStep,
-    SystemSetupEnv, EPHEMERAL_AVAIL_THRESHOLD_BYTES, EPHEMERAL_TOTAL_THRESHOLD_BYTES,
-    NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES, NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES,
+    CommandOutput, CommandSpec, DiskSpace, EPHEMERAL_AVAIL_THRESHOLD_BYTES,
+    EPHEMERAL_TOTAL_THRESHOLD_BYTES, FakeSetupEnv, MemoryInfo, NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES,
+    NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES, SetupEnv, SetupOptions, SetupOs, SetupReport, SetupStatus,
+    SetupStep, SystemSetupEnv, format_setup_report, run_setup, run_setup_with_env,
 };
-pub use subrepo::{DependencyMode, SubrepoEntry, SubrepoRegistry, SUBREPO_REGISTRY_REL};
+pub use subrepo::{DependencyMode, SUBREPO_REGISTRY_REL, SubrepoEntry, SubrepoRegistry};
 pub use subrepo_check::{
-    check_project, check_project_with_lang, CheckItem, CheckLevel, CheckReport,
+    CheckItem, CheckLevel, CheckReport, check_project, check_project_with_lang,
 };
 pub use target_prune::{
+    PruneOutcome, PruneTrigger, TargetHealthSnapshot, TargetPruneOptions, TargetPruneReport,
     disk_pressure_threshold, format_bytes, format_prune_auto_line, format_prune_report,
     inspect_target_health, is_disk_under_pressure, parse_size_bytes, prune_target,
-    prune_target_with_context, resolve_target_dir, PruneOutcome, PruneTrigger,
-    TargetHealthSnapshot, TargetPruneOptions, TargetPruneReport,
+    prune_target_with_context, resolve_target_dir,
 };
 pub use test_partitions::{
-    build_gha_matrix, build_partition_commands, compute_plan_from_files, default_full_run_paths,
-    detect_default_base, discover_workspace, plan_partitions, resolve_partitions, run_partition,
-    GhaMatrix, GhaMatrixEntry, PartitionPlan, PlanMode, RunPartitionOptions, TestPartition,
-    TestPartitionsConfig, TestProbe, WorkspaceCrate, TEST_PARTITIONS_REL,
+    GhaMatrix, GhaMatrixEntry, PartitionPlan, PlanMode, RunPartitionOptions, TEST_PARTITIONS_REL,
+    TestPartition, TestPartitionsConfig, TestProbe, WorkspaceCrate, build_gha_matrix,
+    build_partition_commands, compute_plan_from_files, default_full_run_paths, detect_default_base,
+    discover_workspace, plan_partitions, resolve_partitions, run_partition,
 };
 pub use worktree::{
-    check_shared_target, conflicting_override, ensure_shared_target, main_worktree,
-    shared_target_dir, SharedTarget, SharedTargetState, TARGET_DIR_NAME,
+    SharedTarget, SharedTargetState, TARGET_DIR_NAME, check_shared_target, conflicting_override,
+    ensure_shared_target, main_worktree, shared_target_dir,
 };
-pub use worktree_create::{create_worktree, worktree_dir_name, WorktreeReport};
+pub use worktree_create::{WorktreeReport, create_worktree, worktree_dir_name};

@@ -39,7 +39,7 @@ jobs:
     uses: pengjiaxusz/pengj-templates/.github/workflows/rust-ci-reusable.yml@main
     with:
       project_slug: {{ project_slug }}
-      rust_toolchain: {{ options["channel"] | default("stable") }}
+      rust_toolchain: {{ options["channel"] | default("nightly") }}
       submodules: {% if "subrepo" in layers %}true{% else %}false{% endif %}
       jobs: {% raw %}${{ inputs.jobs || '' }}{% endraw %}
       test_filter: {% raw %}${{ inputs.test_filter || '' }}{% endraw %}

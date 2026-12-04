@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 
 use toml::Value;
 
-use crate::block::{extract_managed_block, BlockStyle};
+use crate::block::{BlockStyle, extract_managed_block};
 
 /// 走 TOML 结构化受管合并的文件（相对项目根路径，统一以 `/` 分隔）
 pub(crate) const MERGE_TOML_MANAGED_FILES: &[&str] = &[".cargo/config.toml"];

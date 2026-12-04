@@ -7,9 +7,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::catalog::{Catalog, EnableSpec, InstallKind, ServerRecipe, SideSpec};
-use crate::client::{all_clients, find_client, ServerSpec};
+use crate::client::{ServerSpec, all_clients, find_client};
 use crate::error::{McpError, Result};
-use crate::manifest::{now_unix, InstalledServer, McpManifest};
+use crate::manifest::{InstalledServer, McpManifest, now_unix};
 use crate::paths;
 
 /// `add` 的选项
@@ -178,22 +178,21 @@ pub fn remove(catalog: &Catalog, name: &str, purge: bool) -> Result<RemoveReport
     let mut purged = false;
     let mut cache_removed = false;
     if purge {
-        if let Some(recipe) = catalog.get(name) {
-            if recipe.install.kind == InstallKind::UvGit {
-                if let Some(entry) = recipe.install.entry.as_deref() {
-                    let status = Command::new("uv")
-                        .args(["tool", "uninstall", entry])
-                        .status()?;
-                    purged = status.success();
-                }
-            }
+        if let Some(recipe) = catalog.get(name)
+            && recipe.install.kind == InstallKind::UvGit
+            && let Some(entry) = recipe.install.entry.as_deref()
+        {
+            let status = Command::new("uv")
+                .args(["tool", "uninstall", entry])
+                .status()?;
+            purged = status.success();
         }
         // 托管源码缓存一并清掉，避免留下只读不用的仓库副本
-        if let Ok(dir) = source_cache_dir(name) {
-            if dir.is_dir() {
-                std::fs::remove_dir_all(&dir)?;
-                cache_removed = true;
-            }
+        if let Ok(dir) = source_cache_dir(name)
+            && dir.is_dir()
+        {
+            std::fs::remove_dir_all(&dir)?;
+            cache_removed = true;
         }
     }
 
@@ -326,10 +325,10 @@ pub fn resolve_command(name: &str) -> Option<PathBuf> {
         }
     }
 
-    if let Some(bin) = uv_tool_bin_dir() {
-        if let Some(found) = probe_dir(&bin, name, exts) {
-            return Some(found);
-        }
+    if let Some(bin) = uv_tool_bin_dir()
+        && let Some(found) = probe_dir(&bin, name, exts)
+    {
+        return Some(found);
     }
     None
 }

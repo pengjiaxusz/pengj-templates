@@ -286,7 +286,9 @@ fn check_entry(
                 if host.excludes(&entry.path) {
                     let detail = match lang {
                         Lang::Zh => {
-                            format!("该子仓库自带工作区定义，已被 {definition} 的工作区排除清单覆盖")
+                            format!(
+                                "该子仓库自带工作区定义，已被 {definition} 的工作区排除清单覆盖"
+                            )
                         }
                         Lang::En => format!(
                             "this sub-repository defines its own workspace and is excluded in {definition}"
@@ -399,7 +401,10 @@ fn check_submodule(root: &Path, entry: &SubrepoEntry, lang: Lang, items: &mut Ve
                 ),
             ),
             Lang::En => (
-                format!("submodule {} is not listed in git submodule status", entry.path),
+                format!(
+                    "submodule {} is not listed in git submodule status",
+                    entry.path
+                ),
                 format!(
                     "ensure it is registered in .gitmodules: git submodule update --init --recursive -- {}",
                     entry.path

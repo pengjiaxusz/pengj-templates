@@ -39,11 +39,11 @@ pub fn expand(raw: &str) -> PathBuf {
     let mut out = String::with_capacity(raw.len());
     let mut i = 0usize;
 
-    if chars.first() == Some(&'~') {
-        if let Ok(home) = home_dir() {
-            out.push_str(&home.to_string_lossy());
-            i = 1;
-        }
+    if chars.first() == Some(&'~')
+        && let Ok(home) = home_dir()
+    {
+        out.push_str(&home.to_string_lossy());
+        i = 1;
     }
 
     while i < chars.len() {
@@ -54,12 +54,12 @@ pub fn expand(raw: &str) -> PathBuf {
                 i = next;
                 continue;
             }
-        } else if c == '%' {
-            if let (Some(name), next) = read_var(&chars, i + 1, true) {
-                push_or_literal(&mut out, &name, &chars[i..next]);
-                i = next;
-                continue;
-            }
+        } else if c == '%'
+            && let (Some(name), next) = read_var(&chars, i + 1, true)
+        {
+            push_or_literal(&mut out, &name, &chars[i..next]);
+            i = next;
+            continue;
         }
         out.push(c);
         i += 1;

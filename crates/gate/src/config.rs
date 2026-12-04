@@ -263,13 +263,13 @@ pub fn parse(text: &str) -> Result<Config, String> {
                         .map_err(|_| format!("line {line_no}: `{raw_value}` is not a number"))?,
                 )
             };
-        if let Some(expected) = expected_kind(&full_key) {
-            if !value.has_kind(expected) {
-                return Err(format!(
-                    "line {line_no}: `{full_key}` expects {expected}, found {}",
-                    value.kind_name()
-                ));
-            }
+        if let Some(expected) = expected_kind(&full_key)
+            && !value.has_kind(expected)
+        {
+            return Err(format!(
+                "line {line_no}: `{full_key}` expects {expected}, found {}",
+                value.kind_name()
+            ));
         }
         config.values.insert(full_key, value);
     }

@@ -186,23 +186,22 @@ impl Catalog {
             servers.push(recipe);
         }
 
-        if let Some(dir) = extra_dir {
-            if dir.is_dir() {
-                let mut files: Vec<_> = std::fs::read_dir(dir)?
-                    .filter_map(|e| e.ok())
-                    .map(|e| e.path())
-                    .filter(|p| p.extension().is_some_and(|ext| ext == "toml"))
-                    .collect();
-                files.sort();
-                for file in files {
-                    let text = std::fs::read_to_string(&file)?;
-                    let recipe: ServerRecipe = toml::from_str(&text).map_err(|e| {
-                        McpError::InvalidCatalog(format!("{}: {e}", file.display()))
-                    })?;
-                    recipe.validate()?;
-                    servers.retain(|s| s.name != recipe.name);
-                    servers.push(recipe);
-                }
+        if let Some(dir) = extra_dir
+            && dir.is_dir()
+        {
+            let mut files: Vec<_> = std::fs::read_dir(dir)?
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|ext| ext == "toml"))
+                .collect();
+            files.sort();
+            for file in files {
+                let text = std::fs::read_to_string(&file)?;
+                let recipe: ServerRecipe = toml::from_str(&text)
+                    .map_err(|e| McpError::InvalidCatalog(format!("{}: {e}", file.display())))?;
+                recipe.validate()?;
+                servers.retain(|s| s.name != recipe.name);
+                servers.push(recipe);
             }
         }
 
