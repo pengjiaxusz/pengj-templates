@@ -413,7 +413,7 @@ fn probe_windows_disk_space(path: &Path) -> Option<DiskSpace> {
     use std::os::windows::ffi::OsStrExt;
 
     #[link(name = "kernel32")]
-    extern "system" {
+    unsafe extern "system" {
         fn GetDiskFreeSpaceExW(
             lp_directory_name: *const u16,
             lp_free_bytes_available_to_caller: *mut u64,
@@ -540,7 +540,7 @@ fn probe_windows_memory() -> Option<MemoryInfo> {
     }
 
     #[link(name = "kernel32")]
-    extern "system" {
+    unsafe extern "system" {
         fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
     }
 
