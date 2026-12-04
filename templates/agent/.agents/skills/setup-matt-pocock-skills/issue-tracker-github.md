@@ -9,9 +9,10 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI and the d
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Unified title convention**:
-  - Spec: `spec(<scope>): <concise title>` (optionally append `(ADR-XXXX)`).
-  - Ticket: `<type>(<scope>): [i/N] <end-to-end behavior>` (`<type>` in `feat|fix|refactor|test|docs|chore`). Never leak internal grilling question numbers (e.g., `Q1, Q2`) into titles.
-  - When promoting an existing idea issue to a spec, update its title and body in place instead of creating a duplicate issue.
+  - Spec: `spec(<scope>): <concise title>` (optionally append `(ADR-XXXX)`), labeled `spec`.
+  - Standalone / Tier-A issue (no sub-tickets): `<type>(<scope>): <concise title>` (`<type>` in `feat|fix|refactor|test|docs|chore`), labeled `ticket:<type>` (or `fix(<scope>): <concise title>` with label `bug`).
+  - Sub-ticket under a spec: `<type>(<scope>): [i/N] <end-to-end behavior>` (`<type>` in `feat|fix|refactor|test|docs|chore`), labeled `ticket:<type>`. Never leak internal grilling question numbers (e.g., `Q1, Q2`) into titles.
+  - **In-place normalization of existing idea issues**: whenever work starts from an existing rough idea issue (whether promoted to a spec or executed as a standalone Tier-A issue), update that issue **in place** (`gh issue edit <n> --title ... --body ...`) with a compliant title, structured body (Goal / Acceptance Criteria / Scope) preserving the raw original text under `## Original Idea`, managed labels, and native Status—never create a duplicate issue and never leave raw idea titles/bodies unnormalized.
 - **Managed labels & pruning**: run `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs sync-labels --prune-defaults` during repo setup to create `spec`, `ticket:feat|fix|refactor|test|docs|chore`, `wayfinder:map|research|prototype|grilling|task`, `bug`, and exception triage labels (`ready-for-human`, `needs-info`, `needs-triage`), while pruning noisy GitHub defaults (`enhancement`, `documentation`, `duplicate`, `invalid`, `question`, `good first issue`, `help wanted`, `accessibility`, `wontfix`, `ready-for-agent`) and strictly preserving `autorelease:*`.
 - **Apply labels idempotently**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs ensure-labels --issue <number> --labels <a,b>`.
 - **Make an issue a sub-issue of a parent (verified)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-sub-issue --parent <parent> --child <child>`. Resolves the numeric database ID `.id`, calls the native sub-issues API, and reads back `parent_issue_url`. **Never silently fall back** to text-only `Part of #<parent>`.
@@ -22,7 +23,8 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI and the d
   - `implement-spec` implementer starts a frontier ticket: `In progress` (that ticket + parent spec on first start)
   - `implement-spec` enters `code-review` / PR Ready for Review: `In review` (parent spec + completed tickets)
   - Merged / closed: `Done`
-- **Verify a spec and its sub-issues**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec>`.
+- **Verify a single issue (hard gate)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<Status>"]` (checks title format vs. primary managed label, forbids `Q1`/`Q2` leakage, rejects deprecated noise labels, requires non-empty body and native Status).
+- **Verify a spec and its sub-issues**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec>` (reuses single-issue validation across the spec and every sub-ticket).
 - **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable).
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
@@ -72,9 +74,10 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **读取 issue**：`gh issue view <number> --json number,title,body,labels,comments`。
 - **列出 issue**：`gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'`，按需搭配 `--label` 与 `--state` 过滤。
 - **统一标题规范**：
-  - Spec：`spec(<scope>): <简明标题>`（关联 ADR 时可选附 `（ADR-XXXX）`）。
-  - Ticket：`<type>(<scope>): [i/N] <端到端行为标题>`（`<type>` 取 `feat|fix|refactor|test|docs|chore`）。**严禁**将 `Q1, Q2` 等内部追问编号写进标题。
-  - 将已有想法 issue 升级为 spec 时，必须**原地更新**标题与正文，绝不另建重复 issue。
+  - Spec：`spec(<scope>): <简明标题>`（关联 ADR 时可选附 `（ADR-XXXX）`），贴 `spec` 标签。
+  - 独立单 Issue（如 `/autopilot` A 档，不拆子单）：`<type>(<scope>): <简明标题>`（无 `[i/N]` 编号，`<type>` 取 `feat|fix|refactor|test|docs|chore`），强制贴受管标签 `ticket:<type>`（纯缺陷可用 `fix(<scope>): <简明标题>` + `bug` 标签）。
+  - Spec 下的子 Ticket：`<type>(<scope>): [i/N] <端到端行为标题>`，贴 `ticket:<type>` 标签。**严禁**将 `Q1, Q2` 等内部追问编号写进标题。
+  - **已有想法 issue 原地规范化**：无论升级为 Spec 还是走 A 档单 Issue，只要任务源自用户已有的随手想法 issue，动工前必须**原地更新**该 issue（`gh issue edit <n> --title ... --body ...`）——重写规范标题、将正文重整为精简结构（目标 / 验收要点 / 范围）并在文末 `## 原始想法` 原样保留用户原话、贴齐受管标签并设置原生 Status，绝不另建重复 issue，也绝不允许保留未规范的原始标题/正文。
 - **受管标签与清理**：仓库初始化或维护时运行 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs sync-labels --prune-defaults`，幂等创建 `spec`、`ticket:feat|fix|refactor|test|docs|chore`、`wayfinder:map|research|prototype|grilling|task`、`bug` 与例外分诊标签（`ready-for-human`、`needs-info`、`needs-triage`），同时删除 GitHub 默认噪音标签（`enhancement`、`documentation`、`duplicate`、`invalid`、`question`、`good first issue`、`help wanted`、`accessibility`、`wontfix`、`ready-for-agent`），并严格保护 `autorelease:*`。
 - **幂等贴标**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs ensure-labels --issue <number> --labels <a,b>`。
 - **设为父 issue 的子 issue（强制校验）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-sub-issue --parent <parent> --child <child>`。脚本自动解析数字数据库 ID `.id`、调用原生 sub-issues API 并读回 `parent_issue_url` 校验；**禁止静默降级**为正文 `Part of #<parent>`。
@@ -85,7 +88,8 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
   - `implement-spec` 派发前沿工单开工：`In progress`（仅当前开工工单，首张开工时同步父 spec）
   - `implement-spec` 进入 `code-review` / PR Ready for Review：`In review`（父 spec 与全部已完成工单）
   - 合并关闭：`Done`
-- **整单核验**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec>`。
+- **单 Issue 规范门禁**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<状态>"]`（硬校验标题格式与主受管标签匹配、禁含 `Q1`/`Q2` 内部编号、无废弃噪音标签、正文非空且原生 Status 合规）。
+- **整单核验**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec>`（对父 Spec 与全部子工单复用同一套单 Issue 规范校验）。
 - **统计未关闭的阻塞者数量**：`gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`（仅统计 open 阻塞者；为 0 表示可开工）。
 - **评论 issue**：`gh issue comment <number> --body "..."`
 - **关闭 issue**：先用 `gh issue comment <number> --body "..."` 发说明，再执行 `gh issue close <number>`。对于已关闭的 issue，`gh issue close --comment` 会丢弃评论并仍返回 0。

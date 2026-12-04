@@ -27,8 +27,8 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
   - For wide mechanical refactors within a repo, use clean expand-contract slices or a single green integration branch—leaving zero legacy code at merge time.
 - **Opportunistic Side-Issue Triage (Non-Target Problems Discovered Mid-Run)**:
   1. **Simple / Low-Risk Issues**: Fix them directly in-flight (in the current branch or a clean companion commit) rather than deferring to backlog.
-  2. **Complex but Bounded Issues**: Open a dedicated child/follow-up issue and dispatch a fresh bounded subagent to fix, verify, and merge it into the default branch—do not leave it rotting in backlog.
-  3. **Extremely Complex Issues or Major Architectural Improvements**: If you uncover an extremely complex systemic problem or a significantly better major architectural direction that should not hijack the current delivery, record a clear issue/proposal and **explicitly surface it in the Phase 4 final summary** so the user sees the recommendation immediately.
+  2. **Complex but Bounded Issues**: Open a compliant child/follow-up issue (`<type>(<scope>): <concise title>`, label `ticket:<type>`, verified via `gh-issue-ops.mjs verify-issue`) and dispatch a fresh bounded subagent to fix, verify, merge into the default branch, and close as `Done`—do not leave it rotting in backlog.
+  3. **Extremely Complex Issues or Major Architectural Improvements**: If you uncover an extremely complex systemic problem or a significantly better major architectural direction that should not hijack the current delivery, record a compliant proposal issue (`spec(<scope>): <concise title>`, label `spec`, status `Backlog`, verified via `gh-issue-ops.mjs verify-issue`) and **explicitly surface it in the Phase 4 final summary** so the user sees the recommendation immediately.
 
 ## 4. Hard Circuit-Breaker Boundaries (Only Allowed Pauses)
 
@@ -67,8 +67,8 @@ When a circuit breaker triggers, stop immediately and report: (a) what was alrea
   - 单仓大范围机械重构可按扩展—收缩切片或单集成分支推进，但合入主分支时必须已彻底清理旧形态。
 - **非目标问题分级处置（顺路发现问题绝不放任）**：
   1. **简单问题**：顺路发现的非目标小缺陷、过时配置或明显错误，**直接一并顺手修掉**，不推给 Backlog。
-  2. **复杂问题**：超出单步顺手修复范围的非目标复杂问题，**主动开子 Issue 并派发全新有界子 Agent 修完、验绿并合并进默认分支**，不扔进 Backlog 吃灰。
-  3. **极其复杂或重大架构修改**：若发现极其复杂的系统性隐患、或存在更优的重大架构重构方向不宜强塞进本次交付，记录清晰的 Issue/提案，并在**阶段 4 最终总结中一并带出**，确保用户第一时间看到建议。
+  2. **复杂问题**：超出单步顺手修复范围的非目标复杂问题，**主动开规范子 Issue（`<type>(<scope>): <简明标题>` + `ticket:<type>`，通过 `gh-issue-ops.mjs verify-issue` 校验）并派发全新有界子 Agent 修完、验绿、合并进默认分支并关闭为 `Done`**，不扔进 Backlog 吃灰。
+  3. **极其复杂或重大架构修改**：若发现极其复杂的系统性隐患、或存在更优的重大架构重构方向不宜强塞进本次交付，记录规范提案 Issue（`spec(<scope>): <简明标题>` + `spec` + `Backlog`，通过 `gh-issue-ops.mjs verify-issue` 校验），并在**阶段 4 最终总结中一并带出**，确保用户第一时间看到建议。
 
 ## 4. 硬熔断红线（唯一允许暂停问人的边界）
 
