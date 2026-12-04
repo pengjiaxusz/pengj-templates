@@ -17,7 +17,7 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
    - Keep throwaway spike/benchmark code in a scratch directory or an unmerged `prototype/<slug>` branch; **never** merge prototype scaffolding into the default branch.
    - Record the quantitative results (numbers, environment, winning option, rejected options) directly inside the Spec, ADR, or resolution comment as permanent evidence.
 
-## 3. Long-Term Optimal Architecture & Zero-Compat Policy
+## 3. Long-Term Optimal Architecture, Zero-Compat Policy & Side-Issue Triage
 
 - **Ignore Code Volume as an Excuse**: Agents produce and refactor code rapidly. Choose the cleanest long-term architecture even if it touches many files or requires rewriting a subsystem.
 - **Architecture Health Gate (Fix Rot On Contact)**: During both design and independent `code-review`, explicitly test: *"Does this change leave behind special cases, duct tape, or awkward abstractions?"* If yes, expand the plan to refactor the root cause cleanly instead of patching around it.
@@ -25,7 +25,10 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
   - Outside production databases or persistent user-data schemas, **do not** introduce backward-compatibility shims, deprecated aliases, or legacy fallback branches.
   - Break APIs/configs/templates cleanly, remove dead code immediately, and cascade updates to all accessible downstream repositories (see `cross-repo-topology.md`).
   - For wide mechanical refactors within a repo, use clean expand-contract slices or a single green integration branch—leaving zero legacy code at merge time.
-- **Causal Scope Anchor (Prevent Infinite Creep)**: Refactor everything causally coupled to the current pain point and its direct upstream/downstream contracts. If you spot unrelated technical debt elsewhere, file a concise `Backlog` issue rather than hijacking the current delivery.
+- **Opportunistic Side-Issue Triage (Non-Target Problems Discovered Mid-Run)**:
+  1. **Simple / Low-Risk Issues**: Fix them directly in-flight (in the current branch or a clean companion commit) rather than deferring to backlog.
+  2. **Complex but Bounded Issues**: Open a dedicated child/follow-up issue and dispatch a fresh bounded subagent to fix, verify, and merge it into the default branch—do not leave it rotting in backlog.
+  3. **Extremely Complex Issues or Major Architectural Improvements**: If you uncover an extremely complex systemic problem or a significantly better major architectural direction that should not hijack the current delivery, record a clear issue/proposal and **explicitly surface it in the Phase 4 final summary** so the user sees the recommendation immediately.
 
 ## 4. Hard Circuit-Breaker Boundaries (Only Allowed Pauses)
 
@@ -54,7 +57,7 @@ When a circuit breaker triggers, stop immediately and report: (a) what was alrea
    - 一次性原型代码只放临时目录或永不合并的 `prototype/<slug>` 分支，**绝不**把原型脚手架带入主分支；
    - 将量化数据（指标、硬件/环境、胜出方案、淘汰理由）直接沉淀进 Spec、ADR 或工单结论评论，作为永久一手依据。
 
-## 3. 长期最优架构与零兼容层原则
+## 3. 长期最优架构、零兼容层与非目标问题分级处置
 
 - **不因代码量大而妥协**：当前是 Agent 编码时代，重构工作量不再是妥协理由；面对“省事的补丁”与“长期更干净的架构”，一律选后者。
 - **架构健康度门禁（触及即根治）**：在设计阶段与独立 `code-review` 阶段都必须拷问——“这么改完之后，模块里是不是多了特判、补丁或别扭的胶水？”只要答案是“是”，就**不妥协，直接把根因重构纳入本次任务**。
@@ -62,7 +65,10 @@ When a circuit breaker triggers, stop immediately and report: (a) what was alrea
   - 除生产数据库与持久化用户数据迁移外，**绝不**保留向后兼容层、废弃别名或旧接口过渡分支；
   - 直接做干净的破坏性变更、当场删除旧实现，并把受影响的关联下游仓库一同改造更新（见 `cross-repo-topology.md`）；
   - 单仓大范围机械重构可按扩展—收缩切片或单集成分支推进，但合入主分支时必须已彻底清理旧形态。
-- **因果范围锚定（防无限蔓延）**：只重构与当前烦恼存在直接因果关系或上下游契约耦合的模块；顺路发现但毫无因果关系的陈旧代码，自动建一张 `Backlog` Issue 记录即可，不劫持本次交付。
+- **非目标问题分级处置（顺路发现问题绝不放任）**：
+  1. **简单问题**：顺路发现的非目标小缺陷、过时配置或明显错误，**直接一并顺手修掉**，不推给 Backlog。
+  2. **复杂问题**：超出单步顺手修复范围的非目标复杂问题，**主动开子 Issue 并派发全新有界子 Agent 修完、验绿并合并进默认分支**，不扔进 Backlog 吃灰。
+  3. **极其复杂或重大架构修改**：若发现极其复杂的系统性隐患、或存在更优的重大架构重构方向不宜强塞进本次交付，记录清晰的 Issue/提案，并在**阶段 4 最终总结中一并带出**，确保用户第一时间看到建议。
 
 ## 4. 硬熔断红线（唯一允许暂停问人的边界）
 
