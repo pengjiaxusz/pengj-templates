@@ -21,11 +21,12 @@ One explicit invocation takes a raw pain point or goal all the way to verified m
 3. **Federated Repo Topology**: Treat all accessible repositories under the user's accounts/organizations as one unified system. Upstream does not carry compatibility debt for downstream; once upstream lands green on its default branch, automatically update and adapt all impacted downstream repositories and merge them to their default branches.
 4. **Ultra-Thin Orchestrator + Bounded-Context Relay**: The main agent is strictly a lightweight coordinator (state board + pointers only; never reads large source trees, dumps long logs, or writes business code directly). Delegate every phase, slice, review, and downstream repo to fresh-context subagents, and enforce mid-flight `handoff` relays whenever context or retries cross bounds.
 5. **Minimal Circuit-Breaker Boundary**: Do not ask the user routine design, scoping, or tradeoff questions. Pause and escalate **only** on hard circuit breakers (irreversible production/persistent-data loss, external billing/credentials/account permissions, or an unrecoverable retry loop).
-6. **Mandatory Merge-to-Default-Branch Gate (Never Stop at an Open PR)**: A run is **never** complete at "PR created", "PR Ready for Review", or "CI green". Every primary PR—and every non-blocked downstream PR—**must** be merged into its repository's default branch and post-verified (`merged == true` + primary issue closed). Only a hard GitHub branch-protection error requiring external human approval or a hard circuit breaker may leave a PR unmerged.
-7. **Opportunistic Side-Issue Triage**: When non-target issues are discovered mid-run:
+6. **Mandatory Issue Normalization Gate (All Tiers, Including Existing Idea Issues)**: Before creating a branch or writing code, every primary Issue (including any rough idea Issue passed by the user) MUST be created or normalized **in place** to match repo conventions—conventional title (`<type>(<scope>): <title>` for Tier A; `spec(<scope>): <title>` for Tier B/C), structured body (preserving raw original text under `## Original Idea`), primary managed label (`ticket:<type>` / `bug` / `spec`), and native Status (`In progress`)—verified via `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"`.
+7. **Mandatory Merge-to-Default-Branch Gate (Never Stop at an Open PR)**: A run is **never** complete at "PR created", "PR Ready for Review", or "CI green". Every primary PR—and every non-blocked downstream PR—**must** be merged into its repository's default branch and post-verified (`merged == true`, primary issue `CLOSED` + `Done`, and `gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done` / `verify-spec` passing). Only a hard GitHub branch-protection error requiring external human approval or a hard circuit breaker may leave a PR unmerged.
+8. **Opportunistic Side-Issue Triage**: When non-target issues are discovered mid-run:
    - **Simple / low-risk issues**: Fix them directly in-flight (do not punt to backlog).
-   - **Complex but bounded issues**: Open a child/follow-up issue and dispatch a bounded subagent to fix, verify, and merge it.
-   - **Extremely complex issues or major architectural improvements**: Do not cram them into the current change; file a clear issue/proposal and explicitly highlight them in the final summary.
+   - **Complex but bounded issues**: Open a compliant child/follow-up issue (`<type>(<scope>): <title>` + `ticket:<type>`, verified via `verify-issue`) and dispatch a bounded subagent to fix, verify, and merge it.
+   - **Extremely complex issues or major architectural improvements**: Do not cram them into the current change; file a compliant proposal issue (`spec(<scope>): <title>` + `spec` + `Backlog`, verified via `verify-issue`) and explicitly highlight it in the final summary.
 
 ## Autonomous Override Contract (Preserving Manual Sub-Skills)
 
@@ -47,7 +48,7 @@ All atomic skills (`wayfinder`, `grill-with-docs`, `research`, `prototype`, `to-
 
 | Tier | Trigger Condition | Execution Path |
 | :--- | :--- | :--- |
-| **Tier A (Focused Change)** | Single coherent slice, zero architectural ambiguity, verified root cause | Issue/Branch → Implementer (`tdd`) → Independent `code-review` (+ Fixer) → Remote Verify (`verify-routing`) → Mandatory Merge to Default Branch → Downstream Cascade |
+| **Tier A (Focused Change)** | Single coherent slice, zero architectural ambiguity, verified root cause | Normalize/Create Issue (`verify-issue --expect-status "In progress"`) & Branch → Implementer (`tdd`) → Independent `code-review` (+ Fixer) → Remote Verify (`verify-routing`) → Mandatory Merge to Default Branch & `verify-issue --expect-status Done` → Downstream Cascade |
 | **Tier B (Clear Multi-Slice)** | Clear goal requiring multiple slices, refactors, or ≥2 competing technical options | Research (+ Mandatory Prototype/Benchmark on tradeoffs) → `to-spec` → `to-tickets` (`gh-issue-ops.mjs verify-spec`) → Concurrent Implementers & Merger → Independent `code-review` (+ Fixer) → Remote Verify → Mandatory Merge to Default Branch → Downstream Cascade |
 | **Tier C (High Fog / Major Architecture)** | Broad pain point, unclear boundaries, or multi-dimensional architectural uncertainty | Auto-`wayfinder` map (`wayfinder:map`) → Autonomous resolution of `research` / `prototype` / architecture decision tickets until fog clears → Seamless handoff into **Tier B** → Mandatory Merge to Default Branch → Downstream Cascade |
 
@@ -68,7 +69,7 @@ All atomic skills (`wayfinder`, `grill-with-docs`, `research`, `prototype`, `to-
 ### Phase 3: Mandatory Merge to Default Branch & Federated Downstream Cascade
 - **Hard Merge Gate (Primary Repo)**:
   1. Convert the Draft PR to Ready for Review and **execute the merge** into the repository's dynamically detected default branch using its allowed linear strategy (`rebase` / `squash`, falling back to `merge` only if required by repo settings).
-  2. **Post-merge verification (mandatory)**: Re-query the PR and primary Issue via GitHub API / `gh` to confirm `merged == true` (default branch HEAD updated) and that the primary Issue is `CLOSED` (if closing keywords did not close it automatically, close it explicitly). **Do not proceed to Phase 4 while the primary PR is still open** unless a hard branch-protection rule physically blocks merging.
+  2. **Post-merge verification (mandatory)**: Re-query the PR and primary Issue via GitHub API / `gh` to confirm `merged == true` (default branch HEAD updated), confirm the primary Issue is `CLOSED` (close explicitly if needed), set native Status to `Done`, and run `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done` (or `verify-spec` for Tier B/C). **Do not proceed to Phase 4 while the primary PR is still open or `verify-issue` fails** unless a hard branch-protection rule physically blocks merging.
 - **Federated Downstream Cascade**: If the merged change affects `pengj-templates` or any upstream library/subrepo, execute the **Federated Cascade** (see `references/cross-repo-topology.md`): dynamically discover impacted repos under accessible accounts/orgs, dispatch one bounded subagent per downstream repo in topological order to sync/adapt/review/verify, and **merge + post-verify (`merged == true`)** each green PR into its default branch.
 
 ### Phase 4: Final Delivery Summary (`wait-what` Style)
@@ -88,11 +89,12 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 3. **联邦仓库整体观**：把当前凭证可访问的个人及组织关联仓库视为一个整体。上游不为下游背兼容债；上游绿灯合入默认分支后，自动发现并级联更新/适配所有受影响的下游仓库，同样验绿直合各自默认分支。
 4. **极薄指挥官 + 有界上下文接力**：主 Agent 仅维护精简状态面板与文件/Issue 指针，严禁在主上下文里读大段源码、跑长日志或亲自写业务代码。每个阶段、切片、审查与下游仓均委派全新上下文子 Agent，触及阈值立即强制 `handoff` 交棒给新子 Agent。
 5. **极窄熔断红线**：日常技术选型、架构重构、接口破坏性变更一律自主拍板，**绝不打断用户提问**；仅在触发硬熔断红线（生产数据库/持久化不可逆丢失、外部付费/账号凭据授权、或连续多轮排错死循环无法收敛）时暂停上报。
-6. **强制直合默认分支门禁（严禁止步于未合 PR）**：创建 PR、转为 Ready for Review、甚至 CI 跑绿都**不算完工**。主仓库 PR 及所有未受硬保护阻断的下游 PR **必须实际合并进各自默认分支**，并经二次核验确认 `merged == true` 且主 Issue 已关闭；仅当遇到需要外部人工审批的 GitHub 硬分支保护或触发硬熔断时，才允许保留未合并 PR 并上报。
-7. **非目标问题分级处置**：执行过程中顺路发现非本次目标的问题时，按复杂度分级处置，绝不视而不见：
+6. **强制 Issue 原地规范化门禁（全档位含已有想法 Issue）**：动工建分支前，无论 A/B/C 档，主 Issue（特别是用户传入的随手想法 Issue）必须**原地规范化**（或新建规范 Issue）——重写约定式标题（A 档 `<type>(<scope>): <简明标题>`；B/C 档 `spec(<scope>): <简明标题>`）、结构化正文并在文末 `## 原始想法` 原样保留原话、贴受管标签（`ticket:<type>` / `bug` / `spec`）并切至 `In progress`，同时通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"` 校验。
+7. **强制直合默认分支门禁（严禁止步于未合 PR）**：创建 PR、转为 Ready for Review、甚至 CI 跑绿都**不算完工**。主仓库 PR 及所有未受硬保护阻断的下游 PR **必须实际合并进各自默认分支**，并经二次核验确认 `merged == true`、主 Issue 已 `CLOSED` 且原生状态为 `Done`、且通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done`（或 `verify-spec`）；仅当遇到需要外部人工审批的 GitHub 硬分支保护或触发硬熔断时，才允许保留未合并 PR 并上报。
+8. **非目标问题分级处置**：执行过程中顺路发现非本次目标的问题时，按复杂度分级处置，绝不视而不见：
    - **简单问题**：直接顺手一并修掉（不推给 Backlog）；
-   - **复杂问题**：主动开子 Issue 并派发有界子 Agent 顺带修完合入；
-   - **极其复杂或重大架构修改**：不强行塞进本次改动，记录清晰的 Issue/提案，并在**最终总结中一并带出**，向用户说明现状与更优架构建议。
+   - **复杂问题**：主动开规范子 Issue（`<type>(<scope>): <标题>` + `ticket:<type>`，经 `verify-issue` 校验）并派发有界子 Agent 顺带修完合入；
+   - **极其复杂或重大架构修改**：不强行塞进本次改动，记录规范提案 Issue（`spec(<scope>): <标题>` + `spec` + `Backlog`，经 `verify-issue` 校验），并在**最终总结中一并带出**，向用户说明现状与更优架构建议。
 
 ## 全自动覆写契约（保留全部原子子技能手动能力）
 
@@ -114,7 +116,7 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 
 | 档位 | 命中条件 | 执行路径 |
 | :--- | :--- | :--- |
-| **A 档（清晰小改动）** | 单一切片可闭环、根因已实证、无方案分歧 | 建 Issue/分支 → 实现子 Agent（`tdd`）→ 独立 `code-review`（+ 修复）→ 远程验证（`verify-routing`）→ 强制直合默认分支 → 下游级联 |
+| **A 档（清晰小改动）** | 单一切片可闭环、根因已实证、无方案分歧 | 原地规范化/建主 Issue（`verify-issue --expect-status "In progress"`）与分支 → 实现子 Agent（`tdd`）→ 独立 `code-review`（+ 修复）→ 远程验证（`verify-routing`）→ 强制直合默认分支并验 `verify-issue --expect-status Done` → 下游级联 |
 | **B 档（明确中大型需求）** | 目标清晰但需多切片并发、架构重构或存在 ≥2 个候选方案 | 调研（遇分歧强制先跑原型/基准）→ `to-spec` → `to-tickets`（`gh-issue-ops.mjs verify-spec`）→ 并发实现与合并 → 独立 `code-review`（+ 修复）→ 远程验证 → 强制直合默认分支 → 下游级联 |
 | **C 档（迷雾/大型架构变更）** | 问题边界模糊、涉及多维架构博弈或跨仓演进 | 自动建 `wayfinder:map` → 子 Agent 全自动逐张解决 `research` / `prototype` / 架构决策工单直至迷雾清零 → 无缝转入 **B 档** → 强制直合默认分支 → 下游级联 |
 
@@ -135,7 +137,7 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 ### 阶段 3：强制直合默认分支与联邦下游级联
 - **主仓库硬性合入门禁**：
   1. 将 PR 转为 Ready for Review，按目标仓库允许的线性合并方式（优先 `rebase` / `squash`，仅仓库限制时回退 `merge`）**实际执行合并进默认分支**。
-  2. **合后强制核验**：再次查询 GitHub API / `gh` 确认主 PR 的 `merged == true`（默认分支 HEAD 已推进）且主 Issue 状态为 `CLOSED`（若关闭关键词未自动关闭则显式关闭）。**主 PR 仍处于 OPEN 状态时严禁进入阶段 4 汇报**（除非命中需要外部人工审批的硬分支保护）。
+  2. **合后强制核验**：再次查询 GitHub API / `gh` 确认主 PR 的 `merged == true`（默认分支 HEAD 已推进）、主 Issue 状态为 `CLOSED`（若关闭关键词未自动关闭则显式关闭）、原生 Status 已切为 `Done`，并运行 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done`（B/C 档运行 `verify-spec`）通过。**主 PR 仍处于 OPEN 或 `verify-issue` 未通过时严禁进入阶段 4 汇报**（除非命中需要外部人工审批的硬分支保护）。
 - **联邦下游级联**：若本次合入涉及 `pengj-templates` 或任意上游库/子仓库，立即触发**联邦下游级联**（见 `references/cross-repo-topology.md`）：动态扫描可访问账号/组织下的受影响仓库，按拓扑序逐仓拉起独立子 Agent 执行同步/破坏性适配/审查/CI 验收，并**逐仓执行合并 + 核验 `merged == true`** 进各自默认分支。
 
 ### 阶段 4：最终交付总结（`wait-what` 风格）
