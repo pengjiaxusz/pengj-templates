@@ -29,8 +29,12 @@ use crate::worktree::shared_target_dir;
 pub const DEFAULT_KEEP_DAYS: u64 = 14;
 /// 默认保留 `incremental/` 增量会话的天数
 pub const DEFAULT_INCREMENTAL_KEEP_DAYS: u64 = 3;
-/// `--auto` 常规冷却周期（天）
-pub const DEFAULT_COOLDOWN_DAYS: u64 = 7;
+/// `--auto` 常规冷却周期（天）：缩短为 1 天，避免高频多工作树开发时单仓水位线被长冷却期屏蔽
+pub const DEFAULT_COOLDOWN_DAYS: u64 = 1;
+/// 极端低盘压阈值（20 GiB）：低于该余量时二阶段紧急 LRU 进一步收窄热保护窗至 1 小时
+pub const CRITICAL_DISK_FREE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
+/// 极端低盘压下的最小热保护窗口（小时）
+pub const DEFAULT_CRITICAL_HOT_PROTECT_HOURS: u64 = 1;
 /// 默认单仓 `target/` 容量水位线（20 GiB）
 pub const DEFAULT_MAX_SIZE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 /// 硬保护热产物窗口（小时）：绝不删除该窗口内被触碰过的第三方依赖单元（`.fingerprint/` + `deps/`）
@@ -66,6 +70,8 @@ pub struct TargetPruneOptions {
     pub hot_protect_hours: Option<u64>,
     /// `incremental/` 热保护窗口（小时，缺省 2 小时，不超过 `hot_protect_hours`）
     pub incremental_hot_protect_hours: Option<u64>,
+    /// 项目自定义可回收子目录（相对 `target/`，如 `debug/test-data`），支持环境变量 `PENGJ_TARGET_EXTRA_DIRS`
+    pub extra_dirs: Vec<String>,
     /// 输出语言覆盖（缺省按 manifest `skill_lang` 或 `zh`）
     pub lang: Option<Lang>,
 }
@@ -295,12 +301,13 @@ pub fn prune_target_with_context(
         .incremental_keep_days
         .unwrap_or(DEFAULT_INCREMENTAL_KEEP_DAYS);
     let max_size_bytes = resolve_max_size_bytes(opts.max_size_bytes);
-    let cooldown_days = opts.cooldown_days.unwrap_or(DEFAULT_COOLDOWN_DAYS);
-    let hot_protect_hours = opts.hot_protect_hours.unwrap_or(DEFAULT_HOT_PROTECT_HOURS);
+    let cooldown_days = resolve_cooldown_days(opts.cooldown_days);
+    let hot_protect_hours = resolve_hot_protect_hours(opts.hot_protect_hours);
     let inc_hot_protect_hours = opts
         .incremental_hot_protect_hours
         .unwrap_or(DEFAULT_INCREMENTAL_HOT_PROTECT_HOURS)
         .min(hot_protect_hours);
+    let extra_dirs = resolve_extra_dirs(&opts.extra_dirs);
 
     let disk_under_pressure = disk.is_some_and(is_disk_under_pressure);
 
@@ -353,6 +360,18 @@ pub fn prune_target_with_context(
         .checked_sub(Duration::from_secs(keep_days.saturating_mul(86_400)))
         .unwrap_or(SystemTime::UNIX_EPOCH)
         .min(hot_cutoff);
+    // 极端低盘压（< 20 GiB）下最小热保护窗收窄至 1 小时，其余低盘压场景收窄至增量热保护窗（默认 2 小时）
+    let emergency_hot_hours = if disk.is_some_and(|d| d.available_bytes < CRITICAL_DISK_FREE_BYTES)
+    {
+        DEFAULT_CRITICAL_HOT_PROTECT_HOURS.min(inc_hot_protect_hours)
+    } else {
+        inc_hot_protect_hours
+    };
+    let emergency_hot_cutoff = now
+        .checked_sub(Duration::from_secs(
+            emergency_hot_hours.saturating_mul(3600),
+        ))
+        .unwrap_or(SystemTime::UNIX_EPOCH);
 
     let profiles = discover_profile_dirs(target_dir);
 
@@ -360,9 +379,11 @@ pub fn prune_target_with_context(
     let mut removed_incremental: usize = 0;
     let mut removed_units: usize = 0;
 
-    // 保留用于第 3 阶段（LRU 水位线/低盘压）淘汰的候选条目（均已排除 24h 热窗口）
+    // 保留用于第 3 阶段（LRU 水位线/低盘压）淘汰的候选条目（常规窗口与盘压紧急降级窗口分层存放）
     let mut lru_incremental: Vec<IncrementalCandidate> = Vec::new();
+    let mut emergency_incremental: Vec<IncrementalCandidate> = Vec::new();
     let mut lru_units: Vec<UnitCandidate> = Vec::new();
+    let mut emergency_units: Vec<UnitCandidate> = Vec::new();
 
     for profile in &profiles {
         // 第 1 层：优先清理过期 incremental/ 会话（并按 crate 精修被取代的旧 s-* 会话）
@@ -394,29 +415,39 @@ pub fn prune_target_with_context(
                         }
                     }
 
-                    // 剩余目录若超过增量热保护窗（默认 2h），纳入第 3 层 LRU 候选池
-                    if mtime < inc_hot_cutoff {
+                    // 剩余目录若超过增量热保护窗（默认 2h），纳入第 3 层 LRU 候选池；
+                    // 介于紧急热窗（1h）与 2h 之间的目录纳入盘压紧急降级池
+                    if mtime < inc_hot_cutoff || mtime < emergency_hot_cutoff {
                         let remaining_size = if opts.dry_run {
                             dir_size(&path).saturating_sub(pruned_session_bytes)
                         } else {
                             dir_size(&path)
                         };
                         if remaining_size > 0 {
-                            lru_incremental.push(IncrementalCandidate {
+                            let cand = IncrementalCandidate {
                                 path,
                                 mtime,
                                 size: remaining_size,
-                            });
+                            };
+                            if mtime < inc_hot_cutoff {
+                                lru_incremental.push(cand);
+                            } else {
+                                emergency_incremental.push(cand);
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 第 2 层：按 .fingerprint/ 单元成组按龄淘汰
-        let units = collect_fingerprint_units(profile);
+        // 第 2 层：同时覆盖 Cargo 旧版 `.fingerprint/` 布局与新版 `build/<crate>/<hash>/` 布局
+        let mut units = collect_fingerprint_units(profile);
+        units.extend(collect_new_layout_build_units(profile));
         for unit in units {
             if unit.mtime >= hot_cutoff {
+                if unit.mtime < emergency_hot_cutoff {
+                    emergency_units.push(unit);
+                }
                 continue;
             }
             if unit.mtime < unit_cutoff {
@@ -426,6 +457,44 @@ pub fn prune_target_with_context(
                 }
             } else {
                 lru_units.push(unit);
+            }
+        }
+    }
+
+    // 项目声明的额外可回收子目录（如 `debug/test-data`）：按增量保留期淘汰超期项，较旧项优先进入 LRU
+    for rel_dir in &extra_dirs {
+        let extra_root = target_dir.join(rel_dir);
+        if !extra_root.is_dir() {
+            continue;
+        }
+        if let Ok(entries) = fs::read_dir(&extra_root) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let mtime = if path.is_dir() {
+                    latest_mtime_shallow(&path)
+                } else {
+                    entry
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .unwrap_or(SystemTime::UNIX_EPOCH)
+                };
+                if mtime < inc_cutoff {
+                    let size = dir_size(&path);
+                    if opts.dry_run || remove_path_best_effort(&path) {
+                        reclaimed_bytes = reclaimed_bytes.saturating_add(size);
+                        removed_units += 1;
+                    }
+                } else if mtime < inc_hot_cutoff {
+                    let size = dir_size(&path);
+                    if size > 0 {
+                        lru_incremental.push(IncrementalCandidate { path, mtime, size });
+                    }
+                } else if mtime < emergency_hot_cutoff {
+                    let size = dir_size(&path);
+                    if size > 0 {
+                        emergency_incremental.push(IncrementalCandidate { path, mtime, size });
+                    }
+                }
             }
         }
     }
@@ -459,6 +528,36 @@ pub fn prune_target_with_context(
                 current_size = current_size.saturating_sub(unit.size);
                 remaining_need = remaining_need.saturating_sub(unit.size);
                 removed_units += 1;
+            }
+        }
+
+        // 第 3b 层（低盘压紧急降级）：仅在真实低盘压且常规 24h 热窗淘汰后仍未达标时，
+        // 将热保护窗收窄至紧急窗口（1~2 小时），按最久未用顺序继续释放空间
+        if disk_under_pressure && remaining_need > 0 {
+            emergency_incremental.sort_by_key(|c| c.mtime);
+            for cand in emergency_incremental {
+                if remaining_need == 0 {
+                    break;
+                }
+                if opts.dry_run || remove_path_best_effort(&cand.path) {
+                    reclaimed_bytes = reclaimed_bytes.saturating_add(cand.size);
+                    current_size = current_size.saturating_sub(cand.size);
+                    remaining_need = remaining_need.saturating_sub(cand.size);
+                    removed_incremental += 1;
+                }
+            }
+
+            emergency_units.sort_by_key(|u| u.mtime);
+            for unit in emergency_units {
+                if remaining_need == 0 {
+                    break;
+                }
+                if opts.dry_run || remove_unit_paths(&unit.paths) {
+                    reclaimed_bytes = reclaimed_bytes.saturating_add(unit.size);
+                    current_size = current_size.saturating_sub(unit.size);
+                    remaining_need = remaining_need.saturating_sub(unit.size);
+                    removed_units += 1;
+                }
             }
         }
     }
@@ -681,7 +780,61 @@ fn discover_profile_dirs(target_dir: &Path) -> Vec<PathBuf> {
 }
 
 fn is_profile_dir(dir: &Path) -> bool {
-    dir.join(".fingerprint").is_dir() || dir.join("incremental").is_dir()
+    dir.join(".fingerprint").is_dir()
+        || dir.join("incremental").is_dir()
+        || dir.join("build").is_dir()
+}
+
+/// 收集 Cargo 新版 `build-dir` 布局下的编译单元：`<profile>/build/<crate>/<hex_hash>/{fingerprint,out}`。
+/// 该布局下每个 `<hex_hash>` 目录天然封装了指纹与全部输出，可整目录原子淘汰且与旧版 `build/<crate>-<hash>/` 零重叠。
+fn collect_new_layout_build_units(profile_dir: &Path) -> Vec<UnitCandidate> {
+    let build_dir = profile_dir.join("build");
+    let Ok(crate_entries) = fs::read_dir(&build_dir) else {
+        return Vec::new();
+    };
+    let mut units = Vec::new();
+    for crate_entry in crate_entries.flatten() {
+        let crate_path = crate_entry.path();
+        if !crate_path.is_dir() {
+            continue;
+        }
+        let Ok(hash_entries) = fs::read_dir(&crate_path) else {
+            continue;
+        };
+        for hash_entry in hash_entries.flatten() {
+            let hash_path = hash_entry.path();
+            if !hash_path.is_dir() {
+                continue;
+            }
+            let Some(hash_name) = hash_path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !is_hex_unit_hash(hash_name) {
+                continue;
+            }
+            let fp_dir = hash_path.join("fingerprint");
+            let out_dir = hash_path.join("out");
+            if !fp_dir.is_dir() && !out_dir.is_dir() {
+                continue;
+            }
+            let mtime = if fp_dir.is_dir() {
+                latest_mtime_shallow(&fp_dir)
+            } else {
+                latest_mtime_shallow(&hash_path)
+            };
+            let size = dir_size(&hash_path);
+            units.push(UnitCandidate {
+                paths: vec![hash_path],
+                mtime,
+                size,
+            });
+        }
+    }
+    units
+}
+
+fn is_hex_unit_hash(name: &str) -> bool {
+    name.len() >= 8 && name.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// 收集某个 profile 目录下的 `.fingerprint/<unit>` 单元及其关联的 `deps/`、`build/` 路径
@@ -914,6 +1067,74 @@ fn resolve_max_size_bytes(cli_val: Option<u64>) -> u64 {
                 .and_then(|gb| gb.checked_mul(1024 * 1024 * 1024))
         })
         .unwrap_or(DEFAULT_MAX_SIZE_BYTES)
+}
+
+fn resolve_cooldown_days(cli_val: Option<u64>) -> u64 {
+    cli_val
+        .or_else(|| {
+            std::env::var("PENGJ_TARGET_COOLDOWN_DAYS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+        })
+        .unwrap_or(DEFAULT_COOLDOWN_DAYS)
+}
+
+fn resolve_hot_protect_hours(cli_val: Option<u64>) -> u64 {
+    cli_val
+        .or_else(|| {
+            std::env::var("PENGJ_TARGET_HOT_HOURS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+        })
+        .unwrap_or(DEFAULT_HOT_PROTECT_HOURS)
+}
+
+fn resolve_extra_dirs(cli_vals: &[String]) -> Vec<PathBuf> {
+    let mut raw: Vec<String> = cli_vals.to_vec();
+    if let Ok(env_val) = std::env::var("PENGJ_TARGET_EXTRA_DIRS") {
+        for part in env_val.split([',', ';']) {
+            let trimmed = part.trim();
+            if !trimmed.is_empty() {
+                raw.push(trimmed.to_string());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for item in raw {
+        if let Some(clean) = sanitize_relative_subpath(&item) {
+            if !out.contains(&clean) {
+                out.push(clean);
+            }
+        }
+    }
+    out
+}
+
+/// 仅接受严格落在 `target/` 内部的相对子路径，拒绝绝对路径与 `..` 路径穿越
+fn sanitize_relative_subpath(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = Path::new(trimmed);
+    if path.is_absolute() {
+        return None;
+    }
+    let mut clean = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            std::path::Component::Normal(seg) => clean.push(seg),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir
+            | std::path::Component::RootDir
+            | std::path::Component::Prefix(_) => return None,
+        }
+    }
+    if clean.as_os_str().is_empty() {
+        None
+    } else {
+        Some(clean)
+    }
 }
 
 fn is_env_falsy(key: &str) -> bool {
@@ -1325,6 +1546,135 @@ mod tests {
         assert!(!debug.join("incremental/stale_4h-1111").exists());
         assert!(debug.join("incremental/hot_1h-2222").exists());
         assert!(debug.join("deps/libdep_4h-0123456789abcdef.rlib").exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prunes_new_cargo_build_dir_layout_by_age_and_emergency_disk_pressure() {
+        let now = SystemTime::now();
+        let root = std::env::temp_dir().join(format!(
+            "pengj-target-prune-new-layout-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let build = root.join("debug/build");
+
+        let t_20d = now - Duration::from_secs(20 * 86_400);
+        let t_6h = now - Duration::from_secs(6 * 3600);
+        let t_30m = now - Duration::from_secs(1800);
+
+        // 1. 20 天前的旧单元 -> 第 2 层按龄淘汰
+        write_aged_file(
+            &build.join("unbound-app/0000111122223333/fingerprint/invoked.timestamp"),
+            b"old",
+            t_20d,
+        );
+        write_aged_file(
+            &build.join("unbound-app/0000111122223333/out/libunbound_app.rlib"),
+            &vec![b'a'; 4096],
+            t_20d,
+        );
+        // 2. 6 小时前的单元（< 24h 热窗，但 > 1h 极端盘压紧急热窗）
+        write_aged_file(
+            &build.join("unbound-app/aaaa1111bbbb2222/fingerprint/invoked.timestamp"),
+            b"mid",
+            t_6h,
+        );
+        write_aged_file(
+            &build.join("unbound-app/aaaa1111bbbb2222/out/libunbound_app.rlib"),
+            &vec![b'b'; 8192],
+            t_6h,
+        );
+        // 3. 30 分钟前的最新活跃单元 -> 极端低盘压下仍受 1h 最小热窗保护
+        write_aged_file(
+            &build.join("unbound-app/fedcba9876543210/fingerprint/invoked.timestamp"),
+            b"hot",
+            t_30m,
+        );
+        write_aged_file(
+            &build.join("unbound-app/fedcba9876543210/out/libunbound_app.rlib"),
+            &vec![b'c'; 2048],
+            t_30m,
+        );
+
+        let critical_disk = Some(DiskSpace {
+            available_bytes: 10 * GIB,
+            total_bytes: 500 * GIB,
+        });
+        let rep = prune_target_with_context(
+            &root,
+            &TargetPruneOptions {
+                max_size_bytes: Some(4096),
+                ..Default::default()
+            },
+            Lang::Zh,
+            now,
+            critical_disk,
+            false,
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(rep.outcome, PruneOutcome::Pruned);
+        assert!(!build.join("unbound-app/0000111122223333").exists());
+        assert!(!build.join("unbound-app/aaaa1111bbbb2222").exists());
+        assert!(build.join("unbound-app/fedcba9876543210").exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prunes_declared_extra_dirs_and_rejects_path_traversal() {
+        assert!(sanitize_relative_subpath("../outside").is_none());
+        assert!(sanitize_relative_subpath("/abs/path").is_none());
+        assert_eq!(
+            sanitize_relative_subpath("debug/test-data"),
+            Some(PathBuf::from("debug/test-data"))
+        );
+
+        let now = SystemTime::now();
+        let root = std::env::temp_dir().join(format!(
+            "pengj-target-prune-extra-dirs-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let test_data = root.join("debug/test-data");
+        let t_5d = now - Duration::from_secs(5 * 86_400);
+        let t_30m = now - Duration::from_secs(1800);
+
+        write_aged_file(
+            &test_data.join("pid-1001/blob.bin"),
+            &vec![b'x'; 4096],
+            t_5d,
+        );
+        write_aged_file(
+            &test_data.join("pid-2002/blob.bin"),
+            &vec![b'y'; 2048],
+            t_30m,
+        );
+
+        let healthy_disk = Some(DiskSpace {
+            available_bytes: 200 * GIB,
+            total_bytes: 500 * GIB,
+        });
+        let rep = prune_target_with_context(
+            &root,
+            &TargetPruneOptions {
+                extra_dirs: vec!["debug/test-data".to_string(), "../escape".to_string()],
+                ..Default::default()
+            },
+            Lang::Zh,
+            now,
+            healthy_disk,
+            false,
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(rep.outcome, PruneOutcome::Pruned);
+        assert!(!test_data.join("pid-1001").exists());
+        assert!(test_data.join("pid-2002").exists());
 
         let _ = fs::remove_dir_all(&root);
     }
