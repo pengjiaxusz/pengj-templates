@@ -1,6 +1,6 @@
 # PENGJ_TEMPLATE_START
 {%- if options["skill_lang"] | default("zh") == "en" %}
-# .pengj-templates/ci-worker.toml — declarative CI Worker Manifest for private repositories
+# .pengj-templates/ci-worker.toml — declarative CI & Release Worker Manifest for private repositories
 #
 # [template-managed block] `update` replaces only what sits between START and END;
 # the configuration below belongs to this project and is never overwritten.
@@ -12,6 +12,8 @@
 #   - When triggered (`repository_dispatch` `run-ci` or `gh workflow run ci-run.yml`), the
 #     worker reads this file at the target SHA, expands a dynamic GitHub Actions matrix,
 #     runs every selected job, and reports native Commit Statuses (`ci/<job.id>`).
+#   - When `[release]` is configured, trigger `release-run.yml` (Cloud Release Runner) to
+#     build, verify, package, and publish GitHub Releases back to the private repository.
 #
 # Top-level fields:
 #   version    — schema version (currently 1)
@@ -35,8 +37,17 @@
 #   commands            — list of commands executed in order (required unless `use_test_partitions = true`)
 #   [job.env]           — optional map of environment variables for this job
 #   [[job.extra_cache]] — optional extra cache entries `{ path = "...", key_prefix = "..." }`
+#
+# Optional `[release]` & `[[release.target]]` (for Cloud Release Runner `release-run.yml`):
+#   tag_prefix          — optional Git tag prefix (default: "v")
+#   name_template       — optional GitHub Release title template (default: "{tag}")
+#   stamp_cargo_version — optional boolean updating root Cargo.toml `[package].version` before build (default: true)
+#   target.id           — unique release target identifier (ASCII `[a-z0-9_-]`)
+#   target.runs_on      — GitHub-hosted runner label (e.g. `windows-latest`, `ubuntu-24.04`)
+#   target.commands     — build, verify, and packaging commands executed in order
+#   target.assets       — glob patterns of release artifacts to upload (unified `SHA256SUMS.txt` is auto-generated)
 {%- else %}
-# .pengj-templates/ci-worker.toml —— 私有仓库公开代理 CI 作业清单（Worker Manifest）
+# .pengj-templates/ci-worker.toml —— 私有仓库公开代理 CI 与云端发版作业清单（Worker Manifest）
 #
 # 【本块由模板托管】update 只替换 START/END 之间的说明，块以下的配置归项目所有，永不被覆盖。
 #
@@ -46,6 +57,8 @@
 #   - 该 Fork 仓库仅需配置两个 Actions Secrets：`TARGET_REPO` 与 `TARGET_TOKEN`，禁止改代码。
 #   - 触发后（`repository_dispatch` `run-ci` 或 `gh workflow run ci-run.yml`），代理仓按目标
 #     SHA 读取本文件，展开动态 GitHub Actions 矩阵并逐项回写原生 Commit Status（`ci/<job.id>`）。
+#   - 配置 `[release]` 后，可触发 `release-run.yml`（Cloud Release Runner）在云端完成构建、
+#     校验、打包，并自动创建目标私有仓库的 GitHub Release 与 `SHA256SUMS.txt`。
 #
 # 顶层字段：
 #   version    —— 配置格式版本（当前为 1）
@@ -69,6 +82,15 @@
 #   commands            —— 按顺序执行的主命令列表（未启用 `use_test_partitions` 时必填）
 #   [job.env]           —— 可选，本作业运行期注入的环境变量表
 #   [[job.extra_cache]] —— 可选，额外缓存目录 `{ path = "...", key_prefix = "..." }`
+#
+# 可选 `[release]` 与 `[[release.target]]`（供 Cloud Release Runner `release-run.yml` 使用）：
+#   tag_prefix          —— 可选，Git Tag 前缀（默认 `"v"`）
+#   name_template       —— 可选，GitHub Release 标题模板（默认 `"{tag}"`，支持 `{version}` / `{tag}`）
+#   stamp_cargo_version —— 可选，构建前是否同步覆写根 `Cargo.toml` 的 `[package].version`（默认 true）
+#   target.id           —— 发布目标唯一标识（ASCII `[a-z0-9_-]`）
+#   target.runs_on      —— GitHub Actions runner 标签（如 `windows-latest`、`ubuntu-24.04`）
+#   target.commands     —— 按顺序执行的构建、校验与打包命令列表
+#   target.assets       —— 待上传至 GitHub Release 的产物 glob 列表（自动汇总生成 `SHA256SUMS.txt`）
 {%- endif %}
 # PENGJ_TEMPLATE_END
 
