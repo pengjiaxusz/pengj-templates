@@ -118,16 +118,16 @@ pub fn normalize_repo_url(raw: &str) -> String {
     }
 
     // SCP 风格 SSH：`git@github.com:owner/repo.git`
-    if !trimmed.contains("://") {
-        if let Some((user_host, path)) = trimmed.split_once(':') {
-            if let Some((_, host)) = user_host.rsplit_once('@') {
-                if !host.is_empty() && !host.contains('/') && !path.is_empty() {
-                    let clean_path = path.trim_start_matches('/');
-                    if !clean_path.is_empty() {
-                        return format!("https://{host}/{clean_path}");
-                    }
-                }
-            }
+    if !trimmed.contains("://")
+        && let Some((user_host, path)) = trimmed.split_once(':')
+        && let Some((_, host)) = user_host.rsplit_once('@')
+        && !host.is_empty()
+        && !host.contains('/')
+        && !path.is_empty()
+    {
+        let clean_path = path.trim_start_matches('/');
+        if !clean_path.is_empty() {
+            return format!("https://{host}/{clean_path}");
         }
     }
 

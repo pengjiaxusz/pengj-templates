@@ -735,17 +735,15 @@ pub(crate) fn execute_rust(root: &Path, env: &dyn SetupEnv, lang: Lang) -> Setup
     let mut synced_toolchain = false;
     if has_toolchain_file {
         let mut sync_spec = CommandSpec::new("rustup", &["show", "active-toolchain"]).cwd(root);
-        if installed_rustup {
-            if let Some(current_path) = env.env_var("PATH") {
-                let sep = match env.target_os() {
-                    SetupOs::Windows => ';',
-                    SetupOs::Linux | SetupOs::MacOs => ':',
-                };
-                sync_spec.env.push((
-                    "PATH".to_string(),
-                    format!("{cargo_bin}{sep}{current_path}"),
-                ));
-            }
+        if installed_rustup && let Some(current_path) = env.env_var("PATH") {
+            let sep = match env.target_os() {
+                SetupOs::Windows => ';',
+                SetupOs::Linux | SetupOs::MacOs => ':',
+            };
+            sync_spec.env.push((
+                "PATH".to_string(),
+                format!("{cargo_bin}{sep}{current_path}"),
+            ));
         }
         match env.run_command(&sync_spec) {
             Ok(out) if out.success => {
@@ -1320,7 +1318,7 @@ mod tests {
     use crate::doctor::absolute;
     use crate::i18n_audit::contains_han;
     use crate::manifest::ProjectManifest;
-    use crate::setup::{format_setup_report, run_setup_with_env, FakeSetupEnv, SetupOptions};
+    use crate::setup::{FakeSetupEnv, SetupOptions, format_setup_report, run_setup_with_env};
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -1598,10 +1596,12 @@ mod tests {
             ]
         );
         assert_eq!(cmds[2].program, "powershell");
-        assert!(cmds[2]
-            .args
-            .iter()
-            .any(|a| a.contains(BQUE_INSTALL_PS1_URL)));
+        assert!(
+            cmds[2]
+                .args
+                .iter()
+                .any(|a| a.contains(BQUE_INSTALL_PS1_URL))
+        );
 
         let gh_content = env
             .read_virtual_file(&gh_path)
@@ -1634,16 +1634,20 @@ mod tests {
         let pwsh_step = report.steps.iter().find(|s| s.id == "pwsh").expect("pwsh");
         assert_eq!(just_step.status, SetupStatus::Failed);
         assert_eq!(pwsh_step.status, SetupStatus::Failed);
-        assert!(just_step
-            .remedy
-            .as_deref()
-            .unwrap_or("")
-            .contains("winget install Casey.Just"));
-        assert!(pwsh_step
-            .remedy
-            .as_deref()
-            .unwrap_or("")
-            .contains("winget install Microsoft.PowerShell"));
+        assert!(
+            just_step
+                .remedy
+                .as_deref()
+                .unwrap_or("")
+                .contains("winget install Casey.Just")
+        );
+        assert!(
+            pwsh_step
+                .remedy
+                .as_deref()
+                .unwrap_or("")
+                .contains("winget install Microsoft.PowerShell")
+        );
         assert!(
             env.executed_commands().is_empty(),
             "缺少 winget 时不应尝试调用不存在的命令"
@@ -1889,7 +1893,9 @@ mod tests {
 
         // 未设置 GITHUB_PATH 时静默跳过
         let no_gh = FakeSetupEnv::new(SetupOs::Linux);
-        assert!(!append_github_path(&no_gh, "/home/demo/.local/bin").expect("未设置时应返回 false"));
+        assert!(
+            !append_github_path(&no_gh, "/home/demo/.local/bin").expect("未设置时应返回 false")
+        );
     }
 
     #[test]
@@ -2019,14 +2025,18 @@ mod tests {
         let cmds_win = env_win.executed_commands();
         assert_eq!(cmds_win.len(), 1);
         assert_eq!(cmds_win[0].program, "pwsh");
-        assert!(cmds_win[0]
-            .args
-            .iter()
-            .any(|a| a.contains(NEXTEST_WINDOWS_URL)));
-        assert!(cmds_win[0]
-            .args
-            .iter()
-            .any(|a| a.contains(r"C:\Users\demo\.cargo\bin")));
+        assert!(
+            cmds_win[0]
+                .args
+                .iter()
+                .any(|a| a.contains(NEXTEST_WINDOWS_URL))
+        );
+        assert!(
+            cmds_win[0]
+                .args
+                .iter()
+                .any(|a| a.contains(r"C:\Users\demo\.cargo\bin"))
+        );
         assert!(!cmds_win[0].args.iter().any(|a| a.contains("cargo install")));
         assert_eq!(
             env_win.read_virtual_file(&gh_win).as_deref(),
@@ -2050,21 +2060,25 @@ mod tests {
         assert!(!contains_han(&fail_en.summary));
         assert!(!contains_han(fail_en.detail.as_deref().unwrap_or("")));
         assert!(!contains_han(fail_en.remedy.as_deref().unwrap_or("")));
-        assert!(fail_en
-            .remedy
-            .as_deref()
-            .unwrap_or("")
-            .contains(NEXTEST_LINUX_X86_64_URL));
+        assert!(
+            fail_en
+                .remedy
+                .as_deref()
+                .unwrap_or("")
+                .contains(NEXTEST_LINUX_X86_64_URL)
+        );
 
         let env_zh = FakeSetupEnv::new(SetupOs::Windows);
         env_zh.push_command_output(CommandOutput::fail(1, "Invoke-WebRequest failed"));
         let fail_zh = execute_nextest(SetupOs::Windows, &env_zh, Lang::Zh);
         assert_eq!(fail_zh.status, SetupStatus::Failed);
         assert!(contains_han(&fail_zh.summary));
-        assert!(fail_zh
-            .remedy
-            .as_deref()
-            .unwrap_or("")
-            .contains(NEXTEST_WINDOWS_URL));
+        assert!(
+            fail_zh
+                .remedy
+                .as_deref()
+                .unwrap_or("")
+                .contains(NEXTEST_WINDOWS_URL)
+        );
     }
 }

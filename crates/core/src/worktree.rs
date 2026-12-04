@@ -220,11 +220,7 @@ fn git_stdout(dir: &Path, args: &[&str]) -> Option<String> {
         return None;
     }
     let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if text.is_empty() {
-        None
-    } else {
-        Some(text)
-    }
+    if text.is_empty() { None } else { Some(text) }
 }
 
 /// git 的输出一律用正斜杠；不归一的话 Windows 上拼出来的路径会一半正斜杠一半

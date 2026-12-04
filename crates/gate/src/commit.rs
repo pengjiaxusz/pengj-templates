@@ -307,12 +307,12 @@ fn strip_quoted(text: &str) -> String {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        if matches!(c, '\'' | '"' | '`') {
-            if let Some(offset) = chars[i + 1..].iter().position(|&x| x == c) {
-                out.push(' ');
-                i += offset + 2;
-                continue;
-            }
+        if matches!(c, '\'' | '"' | '`')
+            && let Some(offset) = chars[i + 1..].iter().position(|&x| x == c)
+        {
+            out.push(' ');
+            i += offset + 2;
+            continue;
         }
         out.push(c);
         i += 1;
@@ -449,10 +449,11 @@ fn type_is_lower_case(kind: &str) -> bool {
 /// The `subject-full-stop` rule, checked against the raw header.
 fn subject_has_full_stop(header: &str) -> bool {
     let units: Vec<u16> = header.encode_utf16().collect();
-    if let Some(colon) = units.iter().position(|unit| *unit == b':' as u16) {
-        if colon > 0 && colon == units.len() - 1 {
-            return false;
-        }
+    if let Some(colon) = units.iter().position(|unit| *unit == b':' as u16)
+        && colon > 0
+        && colon == units.len() - 1
+    {
+        return false;
     }
     let dot = b'.' as u16;
     if units.len() >= 3 && units[units.len() - 3..] == [dot, dot, dot] {
@@ -526,13 +527,13 @@ pub fn validate(raw: &str, rules: &Rules) -> Vec<String> {
 
     // `scope-enum`: an absent scope is always fine; a present one is judged
     // by the configured policy (none / any / whitelist).
-    if let Some(scope) = parsed.scope.as_deref() {
-        if !rules.scopes.allows(scope) {
-            issues.push(format!(
-                "{}, found `{scope}` (scope-enum)",
-                rules.scopes.rejection_hint()
-            ));
-        }
+    if let Some(scope) = parsed.scope.as_deref()
+        && !rules.scopes.allows(scope)
+    {
+        issues.push(format!(
+            "{}, found `{scope}` (scope-enum)",
+            rules.scopes.rejection_hint()
+        ));
     }
 
     let subject = parsed.subject.as_deref().unwrap_or("");
@@ -863,9 +864,11 @@ mod tests {
         let long = "x".repeat(120);
         let raw = format!("feat(cli): 新增参数解析支持\n\nBREAKING CHANGE: {long}");
         let issues = validate(&raw, &rules_zh());
-        assert!(issues
-            .iter()
-            .any(|issue| issue.contains("footer-max-line-length")));
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.contains("footer-max-line-length"))
+        );
     }
 
     #[test]
@@ -912,9 +915,11 @@ mod tests {
             scopes: ScopePolicy::None,
             ..rules_zh()
         };
-        assert!(validate("feat(core): 新增参数解析支持", &rules)
-            .iter()
-            .any(|issue| issue.contains("scope-enum")));
+        assert!(
+            validate("feat(core): 新增参数解析支持", &rules)
+                .iter()
+                .any(|issue| issue.contains("scope-enum"))
+        );
         // 不带 scope 的 header 始终合法。
         assert!(validate("feat: 新增参数解析支持", &rules).is_empty());
     }

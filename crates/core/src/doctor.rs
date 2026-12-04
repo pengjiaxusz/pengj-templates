@@ -13,15 +13,15 @@ use serde::Serialize;
 
 use crate::ci_worker::validate_ci_worker_file;
 use crate::error::{CoreError, Result};
-use crate::i18n_audit::{contains_han, Lang};
+use crate::i18n_audit::{Lang, contains_han};
 use crate::manifest::ProjectManifest;
-use crate::repo::{default_links, repo_init, repo_status, RepoItem, RepoStatus};
+use crate::repo::{RepoItem, RepoStatus, default_links, repo_init, repo_status};
 use crate::setup::{
-    probe_system_memory, NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES, NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES,
+    NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES, NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES, probe_system_memory,
 };
-use crate::subrepo_check::{check_project_with_lang, CheckLevel};
+use crate::subrepo_check::{CheckLevel, check_project_with_lang};
 use crate::worktree::{
-    check_shared_target, conflicting_override, ensure_shared_target, SharedTargetState,
+    SharedTargetState, check_shared_target, conflicting_override, ensure_shared_target,
 };
 
 /// 自检运行选项
@@ -104,11 +104,7 @@ pub struct DoctorReport {
 impl DoctorReport {
     /// 退出码：`errors > 0` 返回 `1`，否则返回 `0`（仅警告仍返回 `0`）
     pub fn exit_code(&self) -> i32 {
-        if self.errors > 0 {
-            1
-        } else {
-            0
-        }
+        if self.errors > 0 { 1 } else { 0 }
     }
 }
 
@@ -193,10 +189,10 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
     }
 
     // 10.5 ci 层：检查项目自建业务工作流是否配置了路径过滤与并发取消（仅告警，不阻断）
-    if has_layer(&manifest, "ci") {
-        if let Some(item) = check_ci_workflows(&root, lang) {
-            items.push(item);
-        }
+    if has_layer(&manifest, "ci")
+        && let Some(item) = check_ci_workflows(&root, lang)
+    {
+        items.push(item);
     }
 
     // 10.6 ci-worker 层：纯离线校验 `.pengj-templates/ci-worker.toml`
@@ -240,12 +236,12 @@ pub fn format_doctor_report(report: &DoctorReport, lang: Lang) -> String {
 
     for item in &report.items {
         if item.category == "custom" {
-            if let Some(script_output) = &item.output {
-                if !script_output.is_empty() {
-                    out.push_str(script_output);
-                    if !script_output.ends_with('\n') {
-                        out.push('\n');
-                    }
+            if let Some(script_output) = &item.output
+                && !script_output.is_empty()
+            {
+                out.push_str(script_output);
+                if !script_output.ends_with('\n') {
+                    out.push('\n');
                 }
             }
             let tag = match item.level {
@@ -947,26 +943,26 @@ fn check_gate(root: &Path, fix: bool, lang: Lang) -> DoctorItem {
             if !path.is_file() {
                 continue;
             }
-            if let Ok(meta) = std::fs::metadata(&path) {
-                if meta.permissions().mode() & 0o111 == 0 {
-                    details.push(DoctorDetail {
-                        level: DoctorLevel::Warn,
-                        name: format!(".githooks/{hook}"),
-                        message: match lang {
-                            Lang::Zh => "文件缺少可执行权限（Unix 上 git 会静默跳过）".to_string(),
-                            Lang::En => {
-                                "file is not executable (git silently skips hooks without +x on Unix)"
-                                    .to_string()
-                            }
-                        },
-                        remedy: Some(match lang {
-                            Lang::Zh => "带 --fix 运行 doctor 自动补齐权限".to_string(),
-                            Lang::En => {
-                                "run doctor with --fix to set executable permissions".to_string()
-                            }
-                        }),
-                    });
-                }
+            if let Ok(meta) = std::fs::metadata(&path)
+                && meta.permissions().mode() & 0o111 == 0
+            {
+                details.push(DoctorDetail {
+                    level: DoctorLevel::Warn,
+                    name: format!(".githooks/{hook}"),
+                    message: match lang {
+                        Lang::Zh => "文件缺少可执行权限（Unix 上 git 会静默跳过）".to_string(),
+                        Lang::En => {
+                            "file is not executable (git silently skips hooks without +x on Unix)"
+                                .to_string()
+                        }
+                    },
+                    remedy: Some(match lang {
+                        Lang::Zh => "带 --fix 运行 doctor 自动补齐权限".to_string(),
+                        Lang::En => {
+                            "run doctor with --fix to set executable permissions".to_string()
+                        }
+                    }),
+                });
             }
         }
     }
@@ -1113,8 +1109,9 @@ fn rival_detail(rival: &pengj_gate::hooks::HookRivalWarning, lang: Lang) -> Doct
         },
         remedy: Some(match lang {
             Lang::Zh => "移除 .githooks/*.old 残留文件后重跑 just doctor --fix".to_string(),
-            Lang::En => "remove the .githooks/*.old leftovers and re-run `just doctor --fix`"
-                .to_string(),
+            Lang::En => {
+                "remove the .githooks/*.old leftovers and re-run `just doctor --fix`".to_string()
+            }
         }),
     }
 }
@@ -1545,8 +1542,12 @@ fn check_memory_env(lang: Lang) -> Option<DoctorItem> {
             category: "env".to_string(),
             level: DoctorLevel::Ok,
             summary: match lang {
-                Lang::Zh => format!("系统内存充裕（可用 {avail_gib:.1} GiB / 总计 {total_gib:.1} GiB）"),
-                Lang::En => format!("sufficient system memory ({avail_gib:.1} GiB avail / {total_gib:.1} GiB total)"),
+                Lang::Zh => {
+                    format!("系统内存充裕（可用 {avail_gib:.1} GiB / 总计 {total_gib:.1} GiB）")
+                }
+                Lang::En => format!(
+                    "sufficient system memory ({avail_gib:.1} GiB avail / {total_gib:.1} GiB total)"
+                ),
             },
             details: Vec::new(),
             output: None,
@@ -1799,8 +1800,12 @@ fn check_ci_workflows(root: &Path, lang: Lang) -> Option<DoctorItem> {
 
     if details.is_empty() {
         let summary = match lang {
-            Lang::Zh => format!("CI 工作流：已检查 {checked} 个业务工作流，均配置了路径过滤与并发取消"),
-            Lang::En => format!("CI workflows: {checked} workflow(s) checked, all have path filters and concurrency"),
+            Lang::Zh => {
+                format!("CI 工作流：已检查 {checked} 个业务工作流，均配置了路径过滤与并发取消")
+            }
+            Lang::En => format!(
+                "CI workflows: {checked} workflow(s) checked, all have path filters and concurrency"
+            ),
         };
         Some(DoctorItem {
             id: "ci-workflows".to_string(),
@@ -1936,7 +1941,9 @@ fn check_bare_cargo_test(root: &Path, lang: Lang) -> Option<DoctorItem> {
                     format!("裸 cargo test 扫描：已检查 {checked} 个文件，未发现裸 `cargo test`")
                 }
                 Lang::En => {
-                    format!("bare cargo test scan: {checked} file(s) checked, no bare `cargo test` found")
+                    format!(
+                        "bare cargo test scan: {checked} file(s) checked, no bare `cargo test` found"
+                    )
                 }
             },
             details: Vec::new(),
@@ -2780,14 +2787,18 @@ test:
         assert_eq!(warn_zh.level, DoctorLevel::Warn);
         assert_eq!(warn_zh.details.len(), 2);
         assert!(contains_han(&warn_zh.summary));
-        assert!(warn_zh
-            .details
-            .iter()
-            .any(|d| d.name == "justfile" && d.message.contains('3')));
-        assert!(warn_zh
-            .details
-            .iter()
-            .any(|d| d.name == ".github/workflows/ci.yaml" && d.message.contains('4')));
+        assert!(
+            warn_zh
+                .details
+                .iter()
+                .any(|d| d.name == "justfile" && d.message.contains('3'))
+        );
+        assert!(
+            warn_zh
+                .details
+                .iter()
+                .any(|d| d.name == ".github/workflows/ci.yaml" && d.message.contains('4'))
+        );
 
         let warn_en = check_bare_cargo_test(&dir, Lang::En).expect("命中裸 cargo test 应返回 Warn");
         assert_eq!(warn_en.level, DoctorLevel::Warn);

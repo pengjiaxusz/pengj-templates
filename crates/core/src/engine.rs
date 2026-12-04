@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 use crate::context::RenderContext;
 use crate::error::{CoreError, Result};
-use crate::layer::{LayerInfo, LayerMeta, SkillInfo, LAYER_META_FILE};
+use crate::layer::{LAYER_META_FILE, LayerInfo, LayerMeta, SkillInfo};
 use crate::manifest::ProjectManifest;
 use crate::render::{is_text, render_text};
 
@@ -325,25 +325,25 @@ pub fn default_templates_dir() -> Result<PathBuf> {
     if cwd_dir.is_dir() {
         return Ok(cwd_dir);
     }
-    if let Ok(exe) = env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            let dir = exe_dir.join("templates");
-            if dir.is_dir() {
-                return Ok(dir);
-            }
-            // 安装布局：<安装目录>/bin/<可执行文件> + <安装目录>/templates/
-            if let Some(root) = exe_dir.parent() {
-                let dir = root.join("templates");
-                if dir.is_dir() {
-                    return Ok(dir);
-                }
-            }
-        }
-    }
-    if let Some(dir) = platform_data_templates_dir() {
+    if let Ok(exe) = env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        let dir = exe_dir.join("templates");
         if dir.is_dir() {
             return Ok(dir);
         }
+        // 安装布局：<安装目录>/bin/<可执行文件> + <安装目录>/templates/
+        if let Some(root) = exe_dir.parent() {
+            let dir = root.join("templates");
+            if dir.is_dir() {
+                return Ok(dir);
+            }
+        }
+    }
+    if let Some(dir) = platform_data_templates_dir()
+        && dir.is_dir()
+    {
+        return Ok(dir);
     }
     Err(CoreError::TemplateRoot(
         "（未找到模板目录，可设置 PENGJ_TEMPLATES）".to_string(),
@@ -603,8 +603,8 @@ fn dummy_skill_ctx() -> RenderContext {
         ("commit_zh", serde_json::json!(true)),
         ("commit_and_push", serde_json::json!(false)),
         ("chinese_programming", serde_json::json!(false)),
-        ("edition", serde_json::json!("2021")),
-        ("channel", serde_json::json!("stable")),
+        ("edition", serde_json::json!("2024")),
+        ("channel", serde_json::json!("nightly")),
         ("use_sccache", serde_json::json!(false)),
         ("use_lld", serde_json::json!(true)),
     ] {
@@ -678,12 +678,11 @@ impl Templates {
                 let Some(rel) = resolve_language_variant(&rel, &doc_lang, &commit_lang) else {
                     continue;
                 };
-                if let Some(name) = skill_name_of(&rel) {
-                    if let Some(allowed) = &skills {
-                        if !allowed.contains(&name) {
-                            continue;
-                        }
-                    }
+                if let Some(name) = skill_name_of(&rel)
+                    && let Some(allowed) = &skills
+                    && !allowed.contains(&name)
+                {
+                    continue;
                 }
                 let rel_str = rel.to_str().unwrap_or("");
                 if ACCUMULATE_FILES.contains(&rel_str) {
@@ -1933,10 +1932,10 @@ pub fn update_project_with_options(
     // 的工作区文件，把模板的 fileNesting 配置合并进其 `settings` 节点。
     // 变更的文件计入 `updated`（复用原有字段，不新增报告结构）。
     for ws_path in list_workspace_files(project_dir) {
-        if sync_workspace_file(&ws_path, &ctx, &fm, project_dir)? {
-            if let Some(name) = ws_path.file_name() {
-                updated.push(name.to_string_lossy().into_owned());
-            }
+        if sync_workspace_file(&ws_path, &ctx, &fm, project_dir)?
+            && let Some(name) = ws_path.file_name()
+        {
+            updated.push(name.to_string_lossy().into_owned());
         }
     }
 
@@ -2325,15 +2324,16 @@ pub fn audit_project(
         }
 
         // 5. 无受管块的普通文件（如 scripts/sync-branch.ps1, .pengj-templates/gate.toml 等）
-        if let Some(m_sha) = manifest_sha {
-            if disk_sha == *m_sha && tpl_sha != *m_sha {
-                items.push(AuditItem {
-                    path: rel_str,
-                    status: AuditFileStatus::UpstreamNewer,
-                    diff: None,
-                });
-                continue;
-            }
+        if let Some(m_sha) = manifest_sha
+            && disk_sha == *m_sha
+            && tpl_sha != *m_sha
+        {
+            items.push(AuditItem {
+                path: rel_str,
+                status: AuditFileStatus::UpstreamNewer,
+                diff: None,
+            });
+            continue;
         }
 
         has_violations = true;
@@ -2406,13 +2406,13 @@ pub fn audit_project(
             ));
         }
     }
-    if let Ok(text) = std::fs::read_to_string(project_dir.join("justfile")) {
-        if crate::block::extract_managed_block(&text).is_none() {
-            warnings.push(
+    if let Ok(text) = std::fs::read_to_string(project_dir.join("justfile"))
+        && crate::block::extract_managed_block(&text).is_none()
+    {
+        warnings.push(
                 "justfile 缺少 PENGJ_TEMPLATE 托管块：模板更新无法同步框架区，请先迁移为「托管块 + 项目专属区」格式"
                     .to_string(),
             );
-        }
     }
 
     Ok(AuditReport {
@@ -2632,11 +2632,7 @@ pub fn sync_workspace_file(
     let final_text = match crate::block::extract_managed_block(&text) {
         Some(_) => {
             let replaced = crate::block::replace_managed_block(&text, &out);
-            if replaced == text {
-                out
-            } else {
-                replaced
-            }
+            if replaced == text { out } else { replaced }
         }
         None => out,
     };
@@ -4165,9 +4161,11 @@ description = \"x\"
         .expect("adopt should succeed");
 
         assert_eq!(report.project_name, "my-existing-app");
-        assert!(existing_project
-            .join(".pengj-templates/manifest.json")
-            .exists());
+        assert!(
+            existing_project
+                .join(".pengj-templates/manifest.json")
+                .exists()
+        );
         let manifest = ProjectManifest::load(&existing_project).unwrap();
         assert_eq!(manifest.layers, vec!["common".to_string()]);
         assert!(manifest.files.contains_key(".gitignore"));
@@ -4453,10 +4451,12 @@ description = \"x\"
             .expect("adopt should succeed");
 
         // -- gate 层产出门禁配置与钩子脚本 --
-        assert!(report
-            .created
-            .iter()
-            .any(|f| f.replace('\\', "/") == ".pengj-templates/gate.toml"));
+        assert!(
+            report
+                .created
+                .iter()
+                .any(|f| f.replace('\\', "/") == ".pengj-templates/gate.toml")
+        );
         assert!(
             report
                 .created
@@ -5311,12 +5311,16 @@ description = \"x\"
         assert!(en_agents.contains("**Rust style & lints**"));
         assert!(en_agents.contains("Microsoft Pragmatic Rust Guidelines"));
         assert!(en_cr.contains("For Rust changes, also review against"));
-        assert!(!en_agents
-            .chars()
-            .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c)));
-        assert!(!en_cr
-            .chars()
-            .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c)));
+        assert!(
+            !en_agents
+                .chars()
+                .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c))
+        );
+        assert!(
+            !en_cr
+                .chars()
+                .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c))
+        );
 
         // 3. agent layer only (no rust / rust-workspace)
         let mut opts_plain = BTreeMap::new();
@@ -5512,10 +5516,11 @@ description = \"x\"
         let bare_agents =
             std::fs::read_to_string(tmp.join("guard_bare").join("AGENTS.md")).unwrap();
         assert!(!bare_agents.contains("代码语言守卫"));
-        assert!(!tmp
-            .join("guard_bare")
-            .join(".pengj-templates/gate.toml")
-            .exists());
+        assert!(
+            !tmp.join("guard_bare")
+                .join(".pengj-templates/gate.toml")
+                .exists()
+        );
         assert!(!tmp.join("guard_bare").join(".githooks").exists());
 
         let _ = std::fs::remove_dir_all(&tmp);
@@ -6168,7 +6173,7 @@ body
         .unwrap();
         let gen_manifest = ProjectManifest::load(&gen_dir).unwrap();
         assert!(
-            names_of(&gen_manifest).contains(&"bque".to_string()),
+            names_of(&gen_manifest).iter().any(|i: &String| i == "bque"),
             "生成入口应补齐层声明的配套技能，实际: {:?}",
             names_of(&gen_manifest)
         );
@@ -6190,7 +6195,9 @@ body
         .unwrap();
         let adopt_manifest = ProjectManifest::load(&adopt_dir).unwrap();
         assert!(
-            names_of(&adopt_manifest).contains(&"bque".to_string()),
+            names_of(&adopt_manifest)
+                .iter()
+                .any(|i: &String| i == "bque"),
             "纳管入口应补齐层声明的配套技能，实际: {:?}",
             names_of(&adopt_manifest)
         );
@@ -6204,7 +6211,7 @@ body
         update_project(&templates, &adopt_dir).unwrap();
         let updated = ProjectManifest::load(&adopt_dir).unwrap();
         assert!(
-            names_of(&updated).contains(&"bque".to_string()),
+            names_of(&updated).iter().any(|i: &String| i == "bque"),
             "更新入口应补齐层声明的配套技能，实际: {:?}",
             names_of(&updated)
         );
@@ -6228,13 +6235,15 @@ body
         )
         .unwrap();
         assert!(
-            report.added_skills.contains(&"bque".to_string()),
+            report.added_skills.iter().any(|i| i == "bque"),
             "增量加层入口应补齐层声明的配套技能，实际: {:?}",
             report.added_skills
         );
         let added_manifest = ProjectManifest::load(&add_dir).unwrap();
         assert!(
-            names_of(&added_manifest).contains(&"bque".to_string()),
+            names_of(&added_manifest)
+                .iter()
+                .any(|i: &String| i == "bque"),
             "增量加层后 manifest 应含配套技能，实际: {:?}",
             names_of(&added_manifest)
         );
@@ -7451,25 +7460,29 @@ body
         let proj = tmp.join("meta_proj");
 
         // 初始化 git 并设置 SSH origin
-        assert!(std::process::Command::new("git")
-            .arg("-C")
-            .arg(&proj)
-            .arg("init")
-            .status()
-            .unwrap()
-            .success());
-        assert!(std::process::Command::new("git")
-            .arg("-C")
-            .arg(&proj)
-            .args([
-                "remote",
-                "add",
-                "origin",
-                "git@github.com:acme/meta-proj.git",
-            ])
-            .status()
-            .unwrap()
-            .success());
+        assert!(
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&proj)
+                .arg("init")
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&proj)
+                .args([
+                    "remote",
+                    "add",
+                    "origin",
+                    "git@github.com:acme/meta-proj.git",
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
 
         update_project(&templates, &proj).unwrap();
         let contrib_no_sub = std::fs::read_to_string(proj.join("CONTRIBUTING.md")).unwrap();

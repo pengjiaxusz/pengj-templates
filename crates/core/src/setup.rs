@@ -12,11 +12,11 @@ use std::sync::Mutex;
 use serde::Serialize;
 
 use crate::doctor::{
-    absolute, display_path, has_layer, is_just_version_supported, resolve_lang, run_doctor,
-    uses_lld, DoctorLevel, DoctorOptions, DoctorReport, MIN_JUST_VERSION_STR,
+    DoctorLevel, DoctorOptions, DoctorReport, MIN_JUST_VERSION_STR, absolute, display_path,
+    has_layer, is_just_version_supported, resolve_lang, run_doctor, uses_lld,
 };
 use crate::error::Result;
-use crate::i18n_audit::{contains_han, Lang};
+use crate::i18n_audit::{Lang, contains_han};
 use crate::manifest::ProjectManifest;
 use crate::setup_ephemeral::{
     detect_ephemeral, detect_no_build, execute_ephemeral_step, plan_ephemeral_step,
@@ -339,10 +339,10 @@ impl SetupEnv for SystemSetupEnv {
         for entry in std::fs::read_dir(dir)? {
             let entry = entry?;
             let path = entry.path();
-            if path.is_file() {
-                if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
-                    names.push(name.to_string());
-                }
+            if path.is_file()
+                && let Some(name) = path.file_name().and_then(|s| s.to_str())
+            {
+                names.push(name.to_string());
             }
         }
         names.sort();
@@ -413,7 +413,7 @@ fn probe_windows_disk_space(path: &Path) -> Option<DiskSpace> {
     use std::os::windows::ffi::OsStrExt;
 
     #[link(name = "kernel32")]
-    extern "system" {
+    unsafe extern "system" {
         fn GetDiskFreeSpaceExW(
             lp_directory_name: *const u16,
             lp_free_bytes_available_to_caller: *mut u64,
@@ -540,7 +540,7 @@ fn probe_windows_memory() -> Option<MemoryInfo> {
     }
 
     #[link(name = "kernel32")]
-    extern "system" {
+    unsafe extern "system" {
         fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
     }
 
@@ -646,10 +646,10 @@ impl FakeSetupEnv {
     /// 注入一个虚拟文件（同时登记其父目录）
     pub fn with_file(self, path: impl Into<PathBuf>, content: impl Into<String>) -> Self {
         let p = path.into();
-        if let Some(parent) = p.parent() {
-            if let Ok(mut dirs) = self.dirs.lock() {
-                dirs.insert(parent.to_path_buf());
-            }
+        if let Some(parent) = p.parent()
+            && let Ok(mut dirs) = self.dirs.lock()
+        {
+            dirs.insert(parent.to_path_buf());
         }
         if let Ok(mut files) = self.files.lock() {
             files.insert(p, content.into());
@@ -727,42 +727,42 @@ impl SetupEnv for FakeSetupEnv {
     }
 
     fn path_exists(&self, path: &Path) -> bool {
-        if let Ok(files) = self.files.lock() {
-            if files.contains_key(path) {
-                return true;
-            }
+        if let Ok(files) = self.files.lock()
+            && files.contains_key(path)
+        {
+            return true;
         }
-        if let Ok(dirs) = self.dirs.lock() {
-            if dirs.contains(path) {
-                return true;
-            }
+        if let Ok(dirs) = self.dirs.lock()
+            && dirs.contains(path)
+        {
+            return true;
         }
         path.exists()
     }
 
     fn is_dir(&self, path: &Path) -> bool {
-        if let Ok(dirs) = self.dirs.lock() {
-            if dirs.contains(path) {
-                return true;
-            }
+        if let Ok(dirs) = self.dirs.lock()
+            && dirs.contains(path)
+        {
+            return true;
         }
         path.is_dir()
     }
 
     fn read_file(&self, path: &Path) -> std::io::Result<String> {
-        if let Ok(files) = self.files.lock() {
-            if let Some(content) = files.get(path) {
-                return Ok(content.clone());
-            }
+        if let Ok(files) = self.files.lock()
+            && let Some(content) = files.get(path)
+        {
+            return Ok(content.clone());
         }
         std::fs::read_to_string(path)
     }
 
     fn write_file(&self, path: &Path, content: &str) -> std::io::Result<()> {
-        if let Some(parent) = path.parent() {
-            if let Ok(mut dirs) = self.dirs.lock() {
-                dirs.insert(parent.to_path_buf());
-            }
+        if let Some(parent) = path.parent()
+            && let Ok(mut dirs) = self.dirs.lock()
+        {
+            dirs.insert(parent.to_path_buf());
         }
         if let Ok(mut files) = self.files.lock() {
             files.insert(path.to_path_buf(), content.to_string());
@@ -775,11 +775,11 @@ impl SetupEnv for FakeSetupEnv {
         let mut found_virtual = false;
         if let Ok(files) = self.files.lock() {
             for p in files.keys() {
-                if p.parent() == Some(dir) {
-                    if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
-                        names.insert(name.to_string());
-                        found_virtual = true;
-                    }
+                if p.parent() == Some(dir)
+                    && let Some(name) = p.file_name().and_then(|s| s.to_str())
+                {
+                    names.insert(name.to_string());
+                    found_virtual = true;
                 }
             }
         }
@@ -787,10 +787,10 @@ impl SetupEnv for FakeSetupEnv {
             for entry in std::fs::read_dir(dir)? {
                 let entry = entry?;
                 let path = entry.path();
-                if path.is_file() {
-                    if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
-                        names.insert(name.to_string());
-                    }
+                if path.is_file()
+                    && let Some(name) = path.file_name().and_then(|s| s.to_str())
+                {
+                    names.insert(name.to_string());
                 }
             }
         }
@@ -801,19 +801,19 @@ impl SetupEnv for FakeSetupEnv {
         if let Ok(mut executed) = self.executed.lock() {
             executed.push(spec.clone());
         }
-        if let Ok(mut queue) = self.command_outputs.lock() {
-            if let Some(out) = queue.pop_front() {
-                return Ok(out);
-            }
+        if let Ok(mut queue) = self.command_outputs.lock()
+            && let Some(out) = queue.pop_front()
+        {
+            return Ok(out);
         }
         Ok(CommandOutput::ok(""))
     }
 
     fn run_doctor_fix(&self, root: &Path, lang: Lang) -> Result<DoctorReport> {
-        if let Ok(slot) = self.doctor_report.lock() {
-            if let Some(report) = slot.as_ref() {
-                return Ok(report.clone());
-            }
+        if let Ok(slot) = self.doctor_report.lock()
+            && let Some(report) = slot.as_ref()
+        {
+            return Ok(report.clone());
         }
         run_doctor(
             root,
@@ -912,11 +912,7 @@ pub struct SetupReport {
 impl SetupReport {
     /// 统一退出码：存在失败步骤返回 `1`，否则返回 `0`（仅告警或预演仍返回 `0`）
     pub fn exit_code(&self) -> i32 {
-        if self.failed > 0 {
-            1
-        } else {
-            0
-        }
+        if self.failed > 0 { 1 } else { 0 }
     }
 }
 
@@ -1305,7 +1301,9 @@ fn plan_rust(root: &Path, os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupS
                     format!("默认路径：{target}；大致体积：按缺口组件约 50–400 MB")
                 }
                 Lang::En => {
-                    format!("default path: {target}; approx size: ~50-400 MB depending on missing components")
+                    format!(
+                        "default path: {target}; approx size: ~50-400 MB depending on missing components"
+                    )
                 }
             }),
             remedy: None,
@@ -1371,15 +1369,21 @@ fn plan_nextest(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
                 format!("默认路径：{target}；预编译归档：{archive_url}；大致体积：约 5–10 MB")
             }
             Lang::En => {
-                format!("default path: {target}; prebuilt archive: {archive_url}; approx size: ~5-10 MB")
+                format!(
+                    "default path: {target}; prebuilt archive: {archive_url}; approx size: ~5-10 MB"
+                )
             }
         }),
         remedy: Some(match lang {
             Lang::Zh => {
-                format!("手动安装：下载 {archive_url} 并解压到 {target} 所在目录（不走 cargo install 源码编译）")
+                format!(
+                    "手动安装：下载 {archive_url} 并解压到 {target} 所在目录（不走 cargo install 源码编译）"
+                )
             }
             Lang::En => {
-                format!("manual install: download {archive_url} and extract into the directory of {target} (do not build from source via cargo install)")
+                format!(
+                    "manual install: download {archive_url} and extract into the directory of {target} (do not build from source via cargo install)"
+                )
             }
         }),
     }
@@ -1611,10 +1615,10 @@ fn execute_doctor_fix(root: &Path, env: &dyn SetupEnv, lang: Lang) -> SetupStep 
                 }
             }
         }
-        if let Some(output) = &item.output {
-            if let Some(snippet) = summarize_text_snippet(output) {
-                issue_lines.push(format!("  - output: {snippet}"));
-            }
+        if let Some(output) = &item.output
+            && let Some(snippet) = summarize_text_snippet(output)
+        {
+            issue_lines.push(format!("  - output: {snippet}"));
         }
     }
 
@@ -2622,16 +2626,20 @@ exit 0
             .expect("应有 doctor-fix");
         assert_eq!(step_warn.status, SetupStatus::Warn);
         assert_eq!(r_warn.exit_code(), 0);
-        assert!(step_warn
-            .detail
-            .as_deref()
-            .unwrap_or("")
-            .contains("detected leftover hooks"));
-        assert!(step_warn
-            .remedy
-            .as_deref()
-            .unwrap_or("")
-            .contains("remove leftover hook files"));
+        assert!(
+            step_warn
+                .detail
+                .as_deref()
+                .unwrap_or("")
+                .contains("detected leftover hooks")
+        );
+        assert!(
+            step_warn
+                .remedy
+                .as_deref()
+                .unwrap_or("")
+                .contains("remove leftover hook files")
+        );
         assert!(!contains_han(&format_setup_report(&r_warn, Lang::En)));
 
         // 3. 存在错误 -> Failed，退出码为 1，展开明细与建议
@@ -2670,16 +2678,20 @@ exit 0
         assert_eq!(step_err.status, SetupStatus::Failed);
         assert!(!r_err.ok);
         assert_eq!(r_err.exit_code(), 1);
-        assert!(step_err
-            .detail
-            .as_deref()
-            .unwrap_or("")
-            .contains("conflict: path already exists"));
-        assert!(step_err
-            .remedy
-            .as_deref()
-            .unwrap_or("")
-            .contains("resolve the conflicting path manually"));
+        assert!(
+            step_err
+                .detail
+                .as_deref()
+                .unwrap_or("")
+                .contains("conflict: path already exists")
+        );
+        assert!(
+            step_err
+                .remedy
+                .as_deref()
+                .unwrap_or("")
+                .contains("resolve the conflicting path manually")
+        );
         assert!(!contains_han(&format_setup_report(&r_err, Lang::En)));
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -2750,15 +2762,18 @@ exit 0
         let expected_root = display_path(&abs);
         for cmd in &cmds {
             assert_eq!(cmd.cwd.as_deref(), Some(abs.as_path()));
-            assert!(cmd
-                .env
-                .contains(&("SETUP_ROOT".to_string(), expected_root.clone())));
-            assert!(cmd
-                .env
-                .contains(&("SETUP_DRY_RUN".to_string(), "0".to_string())));
-            assert!(cmd
-                .env
-                .contains(&("SETUP_EPHEMERAL".to_string(), "1".to_string())));
+            assert!(
+                cmd.env
+                    .contains(&("SETUP_ROOT".to_string(), expected_root.clone()))
+            );
+            assert!(
+                cmd.env
+                    .contains(&("SETUP_DRY_RUN".to_string(), "0".to_string()))
+            );
+            assert!(
+                cmd.env
+                    .contains(&("SETUP_EPHEMERAL".to_string(), "1".to_string()))
+            );
         }
 
         // Windows 平台：执行 *.ps1 / *.cmd / *.bat 且按字典序排序，忽略 *.sh
@@ -2810,9 +2825,10 @@ exit 0
         assert_eq!(cmds_win[2].args[0], "/C");
         assert!(cmds_win[2].args[1].ends_with("30-third.bat"));
         for cmd in &cmds_win {
-            assert!(cmd
-                .env
-                .contains(&("SETUP_EPHEMERAL".to_string(), "0".to_string())));
+            assert!(
+                cmd.env
+                    .contains(&("SETUP_EPHEMERAL".to_string(), "0".to_string()))
+            );
         }
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -2959,48 +2975,60 @@ Filesystem     1024-blocks      Used Available Capacity Mounted on
         let linux_x64 = FakeSetupEnv::new(SetupOs::Linux).with_command("uname", "x86_64");
         let plan_x64 = plan_nextest(SetupOs::Linux, &linux_x64, Lang::En);
         assert_eq!(plan_x64.status, SetupStatus::Planned);
-        assert!(plan_x64
-            .detail
-            .as_deref()
-            .unwrap_or("")
-            .contains("~/.cargo/bin/cargo-nextest"));
-        assert!(plan_x64
-            .detail
-            .as_deref()
-            .unwrap_or("")
-            .contains("https://get.nexte.st/0.9/linux"));
+        assert!(
+            plan_x64
+                .detail
+                .as_deref()
+                .unwrap_or("")
+                .contains("~/.cargo/bin/cargo-nextest")
+        );
+        assert!(
+            plan_x64
+                .detail
+                .as_deref()
+                .unwrap_or("")
+                .contains("https://get.nexte.st/0.9/linux")
+        );
         assert!(!contains_han(&plan_x64.summary));
         assert!(!contains_han(plan_x64.detail.as_deref().unwrap_or("")));
         assert!(!contains_han(plan_x64.remedy.as_deref().unwrap_or("")));
 
         let linux_arm = FakeSetupEnv::new(SetupOs::Linux).with_command("uname", "aarch64");
         let plan_arm = plan_nextest(SetupOs::Linux, &linux_arm, Lang::Zh);
-        assert!(plan_arm
-            .detail
-            .as_deref()
-            .unwrap_or("")
-            .contains("https://get.nexte.st/0.9/linux-arm"));
+        assert!(
+            plan_arm
+                .detail
+                .as_deref()
+                .unwrap_or("")
+                .contains("https://get.nexte.st/0.9/linux-arm")
+        );
 
         let mac_env = FakeSetupEnv::new(SetupOs::MacOs);
         let plan_mac = plan_nextest(SetupOs::MacOs, &mac_env, Lang::En);
-        assert!(plan_mac
-            .detail
-            .as_deref()
-            .unwrap_or("")
-            .contains("https://get.nexte.st/0.9/mac"));
+        assert!(
+            plan_mac
+                .detail
+                .as_deref()
+                .unwrap_or("")
+                .contains("https://get.nexte.st/0.9/mac")
+        );
         assert!(!contains_han(&plan_mac.summary));
 
         let win_env = FakeSetupEnv::new(SetupOs::Windows);
         let plan_win = plan_nextest(SetupOs::Windows, &win_env, Lang::Zh);
-        assert!(plan_win
-            .detail
-            .as_deref()
-            .unwrap_or("")
-            .contains(r"%USERPROFILE%\.cargo\bin\cargo-nextest.exe"));
-        assert!(plan_win
-            .detail
-            .as_deref()
-            .unwrap_or("")
-            .contains("https://get.nexte.st/0.9/windows"));
+        assert!(
+            plan_win
+                .detail
+                .as_deref()
+                .unwrap_or("")
+                .contains(r"%USERPROFILE%\.cargo\bin\cargo-nextest.exe")
+        );
+        assert!(
+            plan_win
+                .detail
+                .as_deref()
+                .unwrap_or("")
+                .contains("https://get.nexte.st/0.9/windows")
+        );
     }
 }

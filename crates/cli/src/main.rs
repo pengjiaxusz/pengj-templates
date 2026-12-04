@@ -1,3 +1,4 @@
+#![allow(clippy::large_unopt_stack_frames)]
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -58,7 +59,7 @@ enum Command {
         #[arg(long, default_value = "2024")]
         edition: String,
         /// Rust toolchain channel（仅 rust 层生效；允许 stable/beta/nightly 或版本号如 1.82.0）
-        #[arg(long, default_value = "stable")]
+        #[arg(long, default_value = "nightly")]
         channel: String,
         /// 使用 sccache 编译缓存（默认关；传 --sccache 开启）
         #[arg(long, default_value_t = false)]
@@ -156,7 +157,7 @@ enum Command {
         #[arg(long, default_value = "2024")]
         edition: String,
         /// Rust toolchain channel（允许 stable/beta/nightly 或版本号）
-        #[arg(long, default_value = "stable")]
+        #[arg(long, default_value = "nightly")]
         channel: String,
         /// 使用 sccache 编译缓存（默认关；传 --sccache 开启）
         #[arg(long, default_value_t = false)]
@@ -1236,7 +1237,9 @@ fn cmd_check_lang(
     for line in pengj_core::format_findings(&report) {
         eprintln!("{line}");
     }
-    eprintln!("提示：到模板源补上 {{% if options[\"skill_lang\"] == \"en\" %}}…{{% else %}}…{{% endif %}} 双语分支，再对项目执行 update。");
+    eprintln!(
+        "提示：到模板源补上 {{% if options[\"skill_lang\"] == \"en\" %}}…{{% else %}}…{{% endif %}} 双语分支，再对项目执行 update。"
+    );
     Ok(true)
 }
 

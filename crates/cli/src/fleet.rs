@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::Args;
-use pengj_core::manifest::{ProjectManifest, MANIFEST_FILE};
+use pengj_core::manifest::{MANIFEST_FILE, ProjectManifest};
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_API_BASE: &str = "https://api.github.com";
@@ -334,20 +334,20 @@ fn resolve_github_token(explicit: Option<&str>) -> Result<String> {
             }
         }
     }
-    if let Some(path) = default_gh_token_file() {
-        if let Ok(content) = std::fs::read_to_string(path) {
-            let trimmed = content.trim();
-            if !trimmed.is_empty() {
-                return Ok(trimmed.to_string());
-            }
+    if let Some(path) = default_gh_token_file()
+        && let Ok(content) = std::fs::read_to_string(path)
+    {
+        let trimmed = content.trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_string());
         }
     }
-    if let Ok(output) = Command::new("gh").args(["auth", "token"]).output() {
-        if output.status.success() {
-            let token = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if !token.is_empty() {
-                return Ok(token);
-            }
+    if let Ok(output) = Command::new("gh").args(["auth", "token"]).output()
+        && output.status.success()
+    {
+        let token = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !token.is_empty() {
+            return Ok(token);
         }
     }
     anyhow::bail!(
@@ -451,11 +451,11 @@ fn check_matt_setup(
     // 1. 检查 CLAUDE.md 或 AGENTS.md 是否包含 `## Agent skills`
     let mut has_section = false;
     for doc in ["CLAUDE.md", "AGENTS.md"] {
-        if let Ok(Some(text)) = fetch_file_text(agent, api_base, token, full_name, branch, doc) {
-            if text.contains("## Agent skills") {
-                has_section = true;
-                break;
-            }
+        if let Ok(Some(text)) = fetch_file_text(agent, api_base, token, full_name, branch, doc)
+            && text.contains("## Agent skills")
+        {
+            has_section = true;
+            break;
         }
     }
     if !has_section {

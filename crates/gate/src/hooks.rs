@@ -158,17 +158,17 @@ pub fn install_in(dir: &Path) -> Result<HookInstallOutcome, String> {
     let mut chmod_recorded = Vec::new();
     for hook in &hooks {
         let relative = format!(".githooks/{hook}");
-        if let Some(mode) = crate::git::hook_mode_in(&root, &relative) {
-            if !mode.starts_with("1007") {
-                crate::git::run_in(&root, &["update-index", "--chmod=+x", &relative])?;
-                let updated = crate::git::hook_mode_in(&root, &relative).unwrap_or_default();
-                if !updated.starts_with("1007") {
-                    return Err(format!(
-                        "{relative} is recorded as {updated}; a Linux clone would skip it.\n  fix with: git update-index --chmod=+x {relative}"
-                    ));
-                }
-                chmod_recorded.push(relative);
+        if let Some(mode) = crate::git::hook_mode_in(&root, &relative)
+            && !mode.starts_with("1007")
+        {
+            crate::git::run_in(&root, &["update-index", "--chmod=+x", &relative])?;
+            let updated = crate::git::hook_mode_in(&root, &relative).unwrap_or_default();
+            if !updated.starts_with("1007") {
+                return Err(format!(
+                    "{relative} is recorded as {updated}; a Linux clone would skip it.\n  fix with: git update-index --chmod=+x {relative}"
+                ));
             }
+            chmod_recorded.push(relative);
         }
     }
 

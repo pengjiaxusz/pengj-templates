@@ -22,7 +22,7 @@ use serde::Serialize;
 use crate::error::Result;
 use crate::i18n_audit::Lang;
 use crate::manifest::ProjectManifest;
-use crate::setup::{probe_system_disk_space, DiskSpace};
+use crate::setup::{DiskSpace, probe_system_disk_space};
 use crate::worktree::shared_target_dir;
 
 /// 默认保留活跃依赖产物的天数
@@ -388,52 +388,52 @@ pub fn prune_target_with_context(
     for profile in &profiles {
         // 第 1 层：优先清理过期 incremental/ 会话（并按 crate 精修被取代的旧 s-* 会话）
         let inc_dir = profile.join("incremental");
-        if inc_dir.is_dir() {
-            if let Ok(entries) = fs::read_dir(&inc_dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if !path.is_dir() {
-                        continue;
+        if inc_dir.is_dir()
+            && let Ok(entries) = fs::read_dir(&inc_dir)
+        {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let mtime = latest_mtime_incremental(&path);
+                if mtime < inc_cutoff {
+                    let size = dir_size(&path);
+                    if opts.dry_run || remove_path_best_effort(&path) {
+                        reclaimed_bytes = reclaimed_bytes.saturating_add(size);
+                        removed_incremental += 1;
                     }
-                    let mtime = latest_mtime_incremental(&path);
-                    if mtime < inc_cutoff {
-                        let size = dir_size(&path);
-                        if opts.dry_run || remove_path_best_effort(&path) {
-                            reclaimed_bytes = reclaimed_bytes.saturating_add(size);
-                            removed_incremental += 1;
-                        }
-                        continue;
-                    }
+                    continue;
+                }
 
-                    // 同一 crate 目录内若存在多个 `s-*` 增量会话，保留最新 1 个，立即回收其余旧会话
-                    let mut pruned_session_bytes: u64 = 0;
-                    for (sess_paths, sess_size) in collect_superseded_incremental_sessions(&path) {
-                        if opts.dry_run || remove_unit_paths(&sess_paths) {
-                            reclaimed_bytes = reclaimed_bytes.saturating_add(sess_size);
-                            pruned_session_bytes = pruned_session_bytes.saturating_add(sess_size);
-                            removed_incremental += 1;
-                        }
+                // 同一 crate 目录内若存在多个 `s-*` 增量会话，保留最新 1 个，立即回收其余旧会话
+                let mut pruned_session_bytes: u64 = 0;
+                for (sess_paths, sess_size) in collect_superseded_incremental_sessions(&path) {
+                    if opts.dry_run || remove_unit_paths(&sess_paths) {
+                        reclaimed_bytes = reclaimed_bytes.saturating_add(sess_size);
+                        pruned_session_bytes = pruned_session_bytes.saturating_add(sess_size);
+                        removed_incremental += 1;
                     }
+                }
 
-                    // 剩余目录若超过增量热保护窗（默认 2h），纳入第 3 层 LRU 候选池；
-                    // 介于紧急热窗（1h）与 2h 之间的目录纳入盘压紧急降级池
-                    if mtime < inc_hot_cutoff || mtime < emergency_hot_cutoff {
-                        let remaining_size = if opts.dry_run {
-                            dir_size(&path).saturating_sub(pruned_session_bytes)
-                        } else {
-                            dir_size(&path)
+                // 剩余目录若超过增量热保护窗（默认 2h），纳入第 3 层 LRU 候选池；
+                // 介于紧急热窗（1h）与 2h 之间的目录纳入盘压紧急降级池
+                if mtime < inc_hot_cutoff || mtime < emergency_hot_cutoff {
+                    let remaining_size = if opts.dry_run {
+                        dir_size(&path).saturating_sub(pruned_session_bytes)
+                    } else {
+                        dir_size(&path)
+                    };
+                    if remaining_size > 0 {
+                        let cand = IncrementalCandidate {
+                            path,
+                            mtime,
+                            size: remaining_size,
                         };
-                        if remaining_size > 0 {
-                            let cand = IncrementalCandidate {
-                                path,
-                                mtime,
-                                size: remaining_size,
-                            };
-                            if mtime < inc_hot_cutoff {
-                                lru_incremental.push(cand);
-                            } else {
-                                emergency_incremental.push(cand);
-                            }
+                        if mtime < inc_hot_cutoff {
+                            lru_incremental.push(cand);
+                        } else {
+                            emergency_incremental.push(cand);
                         }
                     }
                 }
@@ -635,14 +635,15 @@ pub fn format_prune_report(report: &TargetPruneReport, lang: Lang) -> String {
                 "[target-prune] 预览 {}：预计回收 {reclaimed}（{before} -> {after}；{} 个旧增量会话、{} 组陈旧产物单元）。",
                 report.target_dir, report.removed_incremental, report.removed_units
             ),
-            PruneOutcome::NoTarget => format!(
-                "[target-prune] 目标目录尚不存在：{}",
-                report.target_dir
-            ),
+            PruneOutcome::NoTarget => {
+                format!("[target-prune] 目标目录尚不存在：{}", report.target_dir)
+            }
             PruneOutcome::Disabled => {
                 "[target-prune] 已跳过（PENGJ_TARGET_PRUNE=0 关闭了自动修剪）。".to_string()
             }
-            PruneOutcome::CiSkipped => "[target-prune] 已跳过（CI 环境不执行自动修剪）。".to_string(),
+            PruneOutcome::CiSkipped => {
+                "[target-prune] 已跳过（CI 环境不执行自动修剪）。".to_string()
+            }
             PruneOutcome::CooldownSkipped => {
                 "[target-prune] 已跳过（未满冷却周期且磁盘余量充足）。".to_string()
             }
@@ -1101,10 +1102,10 @@ fn resolve_extra_dirs(cli_vals: &[String]) -> Vec<PathBuf> {
     }
     let mut out = Vec::new();
     for item in raw {
-        if let Some(clean) = sanitize_relative_subpath(&item) {
-            if !out.contains(&clean) {
-                out.push(clean);
-            }
+        if let Some(clean) = sanitize_relative_subpath(&item)
+            && !out.contains(&clean)
+        {
+            out.push(clean);
         }
     }
     out
@@ -1292,9 +1293,11 @@ mod tests {
         assert_eq!(dry.removed_incremental, 1);
         assert_eq!(dry.removed_units, 1);
         assert!(dry.reclaimed_bytes >= 2048 + 4096);
-        assert!(target
-            .join("debug/deps/libold_dep-0123456789abcdef.rlib")
-            .exists());
+        assert!(
+            target
+                .join("debug/deps/libold_dep-0123456789abcdef.rlib")
+                .exists()
+        );
         let en_msg = format_prune_report(&dry, Lang::En);
         assert!(!crate::i18n_audit::contains_han(&en_msg));
 
@@ -1312,16 +1315,22 @@ mod tests {
         assert_eq!(real.outcome, PruneOutcome::Pruned);
         assert!(!target.join("debug/incremental/old_crate-1111").exists());
         assert!(target.join("debug/incremental/hot_crate-2222").exists());
-        assert!(!target
-            .join("debug/deps/libold_dep-0123456789abcdef.rlib")
-            .exists());
+        assert!(
+            !target
+                .join("debug/deps/libold_dep-0123456789abcdef.rlib")
+                .exists()
+        );
         assert!(!target.join("debug/build/old_dep-0123456789abcdef").exists());
-        assert!(target
-            .join("debug/deps/libmid_dep-aaaa1111bbbb2222.rlib")
-            .exists());
-        assert!(target
-            .join("debug/deps/libhot_dep-fedcba9876543210.rlib")
-            .exists());
+        assert!(
+            target
+                .join("debug/deps/libmid_dep-aaaa1111bbbb2222.rlib")
+                .exists()
+        );
+        assert!(
+            target
+                .join("debug/deps/libhot_dep-fedcba9876543210.rlib")
+                .exists()
+        );
         assert!(target.join(PRUNE_STAMP_FILE).exists());
 
         let _ = fs::remove_dir_all(&target);
@@ -1352,12 +1361,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rep.outcome, PruneOutcome::Pruned);
-        assert!(!target
-            .join("debug/deps/libmid_dep-aaaa1111bbbb2222.rlib")
-            .exists());
-        assert!(target
-            .join("debug/deps/libhot_dep-fedcba9876543210.rlib")
-            .exists());
+        assert!(
+            !target
+                .join("debug/deps/libmid_dep-aaaa1111bbbb2222.rlib")
+                .exists()
+        );
+        assert!(
+            target
+                .join("debug/deps/libhot_dep-fedcba9876543210.rlib")
+                .exists()
+        );
         assert!(target.join("debug/incremental/hot_crate-2222").exists());
 
         let _ = fs::remove_dir_all(&target);

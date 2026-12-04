@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use crate::client::{all_clients, RegisteredServer};
+use crate::client::{RegisteredServer, all_clients};
 use crate::error::Result;
 use crate::paths;
 use crate::registry::resolve_command;
@@ -136,10 +136,10 @@ pub fn doctor(opts: &DoctorOptions) -> Result<DoctorReport> {
         };
 
         for server in servers {
-            if let Some(filter) = &opts.server {
-                if &server.name != filter {
-                    continue;
-                }
+            if let Some(filter) = &opts.server
+                && &server.name != filter
+            {
+                continue;
             }
             let mut check = classify(client.id(), &server);
             if opts.fix
@@ -423,7 +423,7 @@ fn wait_for(
             }
             Err(RecvTimeoutError::Timeout) => return Err(format!("等待 id={id} 的应答超时")),
             Err(RecvTimeoutError::Disconnected) => {
-                return Err("子进程提前退出（未产生应答）".into())
+                return Err("子进程提前退出（未产生应答）".into());
             }
         }
     }

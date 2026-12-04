@@ -293,12 +293,14 @@ mod tests {
 
         // 本次漏网的形状：纯英文文档，英文检查通过、中文检查必须拦下。
         let english_only = "# Custom environment checks\nRun with sh.";
-        assert!(check_file(
-            ".pengj-templates/scripts/doctor.d/README.md",
-            english_only,
-            Lang::En
-        )
-        .is_none());
+        assert!(
+            check_file(
+                ".pengj-templates/scripts/doctor.d/README.md",
+                english_only,
+                Lang::En
+            )
+            .is_none()
+        );
         assert_eq!(
             check_file(
                 ".pengj-templates/scripts/doctor.d/README.md",

@@ -15,9 +15,9 @@ use crate::doctor::{display_path, has_layer};
 use crate::i18n_audit::Lang;
 use crate::manifest::ProjectManifest;
 use crate::setup::{
-    SetupEnv, SetupOs, SetupStatus, SetupStep, EPHEMERAL_AVAIL_THRESHOLD_BYTES,
-    EPHEMERAL_TOTAL_THRESHOLD_BYTES, NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES,
-    NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES,
+    EPHEMERAL_AVAIL_THRESHOLD_BYTES, EPHEMERAL_TOTAL_THRESHOLD_BYTES,
+    NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES, NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES, SetupEnv, SetupOs,
+    SetupStatus, SetupStep,
 };
 
 /// 临时受限环境优化向 `$GITHUB_ENV` 注入的环境变量键名
@@ -225,33 +225,32 @@ pub(crate) fn plan_ephemeral_step(
 
     if let Some(gh_env_path) = resolve_github_env_path(env) {
         let path_str = display_path(&gh_env_path);
-        if env.path_exists(&gh_env_path) {
-            if let Ok(existing) = env.read_file(&gh_env_path) {
-                if github_env_has_key(&existing, CARGO_INCREMENTAL_KEY) {
-                    return SetupStep {
-                        id: "ephemeral".to_string(),
-                        category: "env".to_string(),
-                        status: SetupStatus::Skipped,
-                        summary: match lang {
-                            Lang::Zh => {
-                                format!("$GITHUB_ENV 已包含 {CARGO_INCREMENTAL_KEY}，跳过重复写入")
-                            }
-                            Lang::En => format!(
-                                "$GITHUB_ENV already contains {CARGO_INCREMENTAL_KEY}; skipped"
-                            ),
-                        },
-                        detail: Some(match lang {
-                            Lang::Zh => {
-                                format!("目标文件：{path_str}；触发原因：{ephemeral_reason}")
-                            }
-                            Lang::En => {
-                                format!("target path: {path_str}; reason: {ephemeral_reason}")
-                            }
-                        }),
-                        remedy: None,
-                    };
-                }
-            }
+        if env.path_exists(&gh_env_path)
+            && let Ok(existing) = env.read_file(&gh_env_path)
+            && github_env_has_key(&existing, CARGO_INCREMENTAL_KEY)
+        {
+            return SetupStep {
+                id: "ephemeral".to_string(),
+                category: "env".to_string(),
+                status: SetupStatus::Skipped,
+                summary: match lang {
+                    Lang::Zh => {
+                        format!("$GITHUB_ENV 已包含 {CARGO_INCREMENTAL_KEY}，跳过重复写入")
+                    }
+                    Lang::En => {
+                        format!("$GITHUB_ENV already contains {CARGO_INCREMENTAL_KEY}; skipped")
+                    }
+                },
+                detail: Some(match lang {
+                    Lang::Zh => {
+                        format!("目标文件：{path_str}；触发原因：{ephemeral_reason}")
+                    }
+                    Lang::En => {
+                        format!("target path: {path_str}; reason: {ephemeral_reason}")
+                    }
+                }),
+                remedy: None,
+            };
         }
 
         return SetupStep {
@@ -305,14 +304,15 @@ pub(crate) fn plan_ephemeral_step(
         },
     };
 
-    if let Some(path) = &resolved_path {
-        if env.path_exists(path) {
-            if let Ok(existing) = env.read_file(path) {
-                if matches!(
-                    merge_cargo_disable_incremental(&existing),
-                    Ok(CargoIncrementalMerge::AlreadyDisabled)
-                ) {
-                    return SetupStep {
+    if let Some(path) = &resolved_path
+        && env.path_exists(path)
+        && let Ok(existing) = env.read_file(path)
+        && matches!(
+            merge_cargo_disable_incremental(&existing),
+            Ok(CargoIncrementalMerge::AlreadyDisabled)
+        )
+    {
+        return SetupStep {
                         id: "ephemeral".to_string(),
                         category: "env".to_string(),
                         status: SetupStatus::Skipped,
@@ -336,9 +336,6 @@ pub(crate) fn plan_ephemeral_step(
                         }),
                         remedy: None,
                     };
-                }
-            }
-        }
     }
 
     SetupStep {
@@ -822,7 +819,7 @@ mod tests {
     use super::*;
     use crate::i18n_audit::contains_han;
     use crate::setup::{
-        format_setup_report, run_setup_with_env, DiskSpace, FakeSetupEnv, SetupOptions,
+        DiskSpace, FakeSetupEnv, SetupOptions, format_setup_report, run_setup_with_env,
     };
 
     const GIB: u64 = 1024 * 1024 * 1024;
@@ -1067,9 +1064,10 @@ mod tests {
         );
 
         // 未触碰默认 ~/.cargo/config.toml 或项目目录内任何文件
-        assert!(env
-            .read_virtual_file(&PathBuf::from("/home/demo/.cargo/config.toml"))
-            .is_none());
+        assert!(
+            env.read_virtual_file(&PathBuf::from("/home/demo/.cargo/config.toml"))
+                .is_none()
+        );
         assert!(!dir.join(".cargo/config.toml").exists());
         assert!(!dir.join("Cargo.toml").exists());
         for p in env.virtual_file_paths() {
@@ -1241,7 +1239,7 @@ rustc-wrapper = \"sccache\"
 
     #[test]
     fn 免编译环境内存判定与ci豁免() {
-        use crate::setup::{parse_linux_meminfo, MemoryInfo};
+        use crate::setup::{MemoryInfo, parse_linux_meminfo};
 
         let low_total = FakeSetupEnv::new(SetupOs::Linux).with_memory_info(Some(MemoryInfo {
             available_bytes: 2 * GIB,

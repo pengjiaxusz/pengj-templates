@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::{ClientAdapter, RegisteredServer, ServerSpec};
 use crate::error::{McpError, Result};
@@ -274,13 +274,13 @@ impl ClientAdapter for JsonFileClient {
     }
 
     fn render(&self, spec: &ServerSpec) -> Result<Value> {
-        if let (Some(cmd), true) = (&spec.command, self.reject_space_in_command) {
-            if cmd.contains(' ') {
-                return Err(McpError::CommandHasSpace {
-                    client: self.label.to_string(),
-                    command: cmd.clone(),
-                });
-            }
+        if let (Some(cmd), true) = (&spec.command, self.reject_space_in_command)
+            && cmd.contains(' ')
+        {
+            return Err(McpError::CommandHasSpace {
+                client: self.label.to_string(),
+                command: cmd.clone(),
+            });
         }
         let entry = match self.layout {
             Layout::McpServers => {

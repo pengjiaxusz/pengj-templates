@@ -18,12 +18,12 @@ pub mod registry;
 
 pub use catalog::{Catalog, InstallKind, ServerRecipe};
 pub use client::{
-    all_clients, client_ids, find_client, ClientAdapter, RegisteredServer, ServerSpec,
+    ClientAdapter, RegisteredServer, ServerSpec, all_clients, client_ids, find_client,
 };
-pub use doctor::{doctor, CheckStatus, DoctorOptions, DoctorReport, HandshakeCheck, ServerCheck};
+pub use doctor::{CheckStatus, DoctorOptions, DoctorReport, HandshakeCheck, ServerCheck, doctor};
 pub use error::{McpError, Result};
 pub use manifest::{InstalledServer, McpManifest};
 pub use registry::{
-    add, join_ids, remove, resolve_command, source_cache_dir, status_list, AddOptions, AddReport,
-    ClientWrite, RemoveReport, ServerStatus, StepResult,
+    AddOptions, AddReport, ClientWrite, RemoveReport, ServerStatus, StepResult, add, join_ids,
+    remove, resolve_command, source_cache_dir, status_list,
 };

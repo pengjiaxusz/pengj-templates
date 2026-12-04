@@ -172,13 +172,12 @@ fn strip_placeholders(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < chars.len() {
-        if chars[i] == '{' {
-            if let Some(offset) = chars[i + 1..].iter().position(|&c| c == '}' || c == '{') {
-                if chars[i + 1 + offset] == '}' {
-                    i += offset + 2;
-                    continue;
-                }
-            }
+        if chars[i] == '{'
+            && let Some(offset) = chars[i + 1..].iter().position(|&c| c == '}' || c == '{')
+            && chars[i + 1 + offset] == '}'
+        {
+            i += offset + 2;
+            continue;
         }
         out.push(chars[i]);
         i += 1;
@@ -453,10 +452,10 @@ pub fn audit(options: &AuditOptions) -> i32 {
             continue;
         };
         let report = classify(file, &source, options.mode);
-        if let Some(reason) = &report.file_allow {
-            if reason.is_empty() {
-                marker_issues.push(format!("{file}: {} has no reason", scanner::MARKER_FILE));
-            }
+        if let Some(reason) = &report.file_allow
+            && reason.is_empty()
+        {
+            marker_issues.push(format!("{file}: {} has no reason", scanner::MARKER_FILE));
         }
         for (line, reason) in &report.line_ok {
             if reason.is_empty() {

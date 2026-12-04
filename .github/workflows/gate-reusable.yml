@@ -36,7 +36,7 @@ on:
         description: "执行 rustfmt 检查时使用的 Rust 工具链"
         required: false
         type: string
-        default: "stable"
+        default: "nightly"
       submodules:
         description: "是否递归检出 Git 子模块"
         required: false
