@@ -20,16 +20,16 @@ accepted
 1. **清理范围聚焦 `target/`**：全局下载缓存交由 Cargo 原生 GC；`pengj-templates-cli target prune` 只作用于当前仓库的 `target/`（启用 `worktree` 层时自动指向主工作树的共享编译目录）。
 2. **三层保守保护策略（绝不误伤近期已编译依赖）**：
    - **优先清理过期与被取代的 `incremental/` 会话**：默认保留最近 `3 天`；同一 crate 目录下存在多个 `s-*` 会话时，仅保留最新 1 个并立即回收更早的历史会话（`incremental/` 仅服务本地 crate 增量，不影响第三方已编译依赖）。
-   - **按 `.fingerprint/` 单元成组按龄淘汰**：以 profile 目录下的 `.fingerprint/<unit>` 活跃时间为准，成组移除超过保留期（默认 `14 天`）的 `.fingerprint/<unit>`、`deps/` 与 `build/` 对应产物，避免留下半残指纹；近期用过的已编译库 100% 保留。
-   - **容量水位线与低盘压分级 LRU 淘汰**：当单仓 `target/` 超过上限（默认 `20 GiB`）或触发低盘压时，按最久未使用顺序淘汰旧单元直到达标；对第三方依赖产物（`.fingerprint/` + `deps/`）始终硬保护最近 `24 小时`，对本地 `incremental/` 启用更短的 `2 小时` 热保护窗，避免高频开发下几十 GiB 增量缓存被 24h 窗口锁死。
+   - **兼容新旧 Cargo 布局成组按龄淘汰**：同时识别旧版 `<profile>/.fingerprint/<unit>`（成组移除 `.fingerprint/`、`deps/` 与 `build/<unit>`）与 Cargo 新版 `build-dir` 布局 `<profile>/build/<crate>/<hex_hash>/{fingerprint,out}`（整目录原子淘汰），移除超过保留期（默认 `14 天`）的陈旧单元；近期用过的已编译库 100% 保留。
+   - **容量水位线、低盘压分级 LRU 与极端盘压降级**：当单仓 `target/` 超过上限（默认 `20 GiB`）或触发低盘压时，按最久未使用顺序淘汰旧单元直到达标；常规保护窗口为编译单元 `24 小时`、`incremental/` `2 小时`。仅当所在卷处于真实低盘压且常规 LRU 后仍未达标时，二阶段紧急 LRU 将热保护窗收窄至 `2 小时`（卷余量 `< 20 GiB` 时 `1 小时`），避免多工作树在 24 小时内堆出百 GiB 新版 `build/` 单元把磁盘锁死。
 3. **跨平台自适应磁盘压力公式**：
    - 卷低余量条件定义为 `available < min(50 GiB, total × 15%)`（Windows 使用 `GetDiskFreeSpaceExW`，Unix 使用 POSIX `df -Pk`），兼顾大容量主力盘与小容量 WSL2/虚拟机盘。
 4. **“顺便修剪”时机与并发安全不变式**：
    - `rust.just` / `rust-workspace.just` 在 `build` / `check` / `test` 成功退出后调用 `pengj-templates-cli target prune --auto --dir .`（Windows 与 Linux 配方行为一致）。
-   - `--auto` 快路径仅检查上次修剪时间戳（默认 `7 天` 冷却）与所在卷余量，未命中立即静默退出（毫秒级，零体感开销）；检测到 `CI=true` 或 `PENGJ_TARGET_PRUNE=0` 时直接跳过。
+   - `--auto` 快路径仅检查上次修剪时间戳（默认 `1 天` 冷却，避免高频多工作树开发下长冷却期屏蔽单仓水位线）与所在卷余量，未命中立即静默退出（毫秒级，零体感开销）；检测到 `CI=true` 或 `PENGJ_TARGET_PRUNE=0` 时直接跳过。
    - 真正执行删除前，先对 `target/.cargo-lock` 执行**非阻塞独占锁探测**（`File::try_lock()`）；若锁被其他 `cargo`、`rust-analyzer` 或并行工作树占用，立即静默跳过，绝不阻塞也不强删。
    - `just clean-stale` 提供按需入口（支持 `--dry-run` / `--keep-days` / `--max-size`）；`just doctor` 在体积超限或低盘压时给出非阻断 `warn`，`just doctor --fix` 顺手执行一次非阻塞修剪。
-5. **本机策略通过环境变量/参数覆盖**：支持 `PENGJ_TARGET_PRUNE=0`、`PENGJ_TARGET_KEEP_DAYS`、`PENGJ_TARGET_MAX_GB` 按机调整，不向项目仓库新增配置文件。
+5. **本机与项目策略通过环境变量/参数覆盖**：支持 `PENGJ_TARGET_PRUNE=0`、`PENGJ_TARGET_KEEP_DAYS`、`PENGJ_TARGET_MAX_GB`、`PENGJ_TARGET_COOLDOWN_DAYS`、`PENGJ_TARGET_HOT_HOURS` 按机调整；项目自建在 `target/` 内的可重建子目录（如 `debug/test-data`）可通过 `--extra-dir` 或 `PENGJ_TARGET_EXTRA_DIRS` 声明式纳入按龄/LRU 回收（严格校验相对路径防穿越），不向模板引擎硬编码具体项目路径。
 
 ## Considered Options
 

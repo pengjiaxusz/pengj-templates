@@ -518,7 +518,7 @@ enum TargetCommand {
         /// 项目目录（默认当前目录）
         #[arg(short, long, default_value = ".")]
         dir: PathBuf,
-        /// 自动模式：走冷却期（默认 7 天）与低盘压快路径；遇 CI / 锁忙静默跳过
+        /// 自动模式：走冷却期（默认 1 天）与低盘压快路径；遇 CI / 锁忙静默跳过
         #[arg(long)]
         auto: bool,
         /// 预览模式：仅统计预计可回收空间，不删除任何文件
@@ -533,6 +533,15 @@ enum TargetCommand {
         /// 单仓 target/ 容量上限（如 20G、512M；默认 20G，可由 PENGJ_TARGET_MAX_GB 覆盖）
         #[arg(long = "max-size")]
         max_size: Option<String>,
+        /// `--auto` 冷却周期天数（默认 1，可由 PENGJ_TARGET_COOLDOWN_DAYS 覆盖）
+        #[arg(long = "cooldown-days")]
+        cooldown_days: Option<u64>,
+        /// 常规热产物保护窗口小时数（默认 24，可由 PENGJ_TARGET_HOT_HOURS 覆盖）
+        #[arg(long = "hot-protect-hours")]
+        hot_protect_hours: Option<u64>,
+        /// 额外纳入按龄/LRU 回收的 target/ 相对子目录（如 debug/test-data，可重复，亦可由 PENGJ_TARGET_EXTRA_DIRS 指定）
+        #[arg(long = "extra-dir", value_name = "RELPATH")]
+        extra_dirs: Vec<String>,
         /// 覆盖输出语言：zh / en（默认取 manifest.options.skill_lang，缺省 zh）
         #[arg(long)]
         lang: Option<String>,
@@ -1750,6 +1759,9 @@ fn cmd_target(cmd: TargetCommand) -> anyhow::Result<()> {
             keep_days,
             incremental_keep_days,
             max_size,
+            cooldown_days,
+            hot_protect_hours,
+            extra_dirs,
             lang,
             json,
         } => {
@@ -1773,6 +1785,9 @@ fn cmd_target(cmd: TargetCommand) -> anyhow::Result<()> {
                 keep_days,
                 incremental_keep_days,
                 max_size_bytes,
+                cooldown_days,
+                hot_protect_hours,
+                extra_dirs,
                 lang: parsed_lang,
                 ..Default::default()
             };
