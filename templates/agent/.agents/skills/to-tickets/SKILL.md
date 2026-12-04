@@ -49,7 +49,7 @@ Give each ticket its **blocking edges**: the other tickets that must complete be
 
 ### 4. Quiz the user
 
-Skip this step only when invoked inside `/ship` autopilot after consensus is confirmed. Otherwise present the proposed breakdown as a numbered list. For each ticket, show:
+Skip this step only when explicitly overridden by an autonomous top-level orchestrator such as `/autopilot`. Otherwise present the proposed breakdown as a numbered list. For each ticket, show:
 
 - **Title**: `<type>(<scope>): [i/N] <short descriptive name>`
 - **Label**: `ticket:<type>`
@@ -153,7 +153,7 @@ issue tracker 与标签词汇表应当已经提供给你；如果没有，请提
 
 ### 4. 向用户核对拆分方案
 
-仅在 `/ship` 流水线达成共识后的全自动阶段跳过本步。其余情况以编号列表展示拟议的拆分方案。每张工单列出：
+仅在由 `/autopilot` 等上层全自动编排器显式覆写时跳过本步。其余情况以编号列表展示拟议的拆分方案。每张工单列出：
 
 - **标题**：`<type>(<scope>): [i/N] <简短描述>`
 - **标签**：`ticket:<type>`
