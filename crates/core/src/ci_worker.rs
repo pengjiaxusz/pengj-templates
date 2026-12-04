@@ -39,6 +39,9 @@ pub struct CiWorkerConfig {
     /// 远程作业清单
     #[serde(default, rename = "job")]
     pub jobs: Vec<CiWorkerJob>,
+    /// 可选云端手动发版配置（供 `release-run.yml` 使用）
+    #[serde(default)]
+    pub release: Option<CiWorkerRelease>,
 }
 
 fn default_version() -> u32 {
@@ -123,6 +126,80 @@ pub struct CiWorkerJob {
     /// 顺序执行的主命令列表
     #[serde(default)]
     pub commands: Vec<String>,
+    /// 注入的环境变量
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// 额外缓存配置
+    #[serde(default)]
+    pub extra_cache: Vec<CiWorkerExtraCache>,
+}
+
+fn default_tag_prefix() -> String {
+    "v".to_string()
+}
+
+fn default_name_template() -> String {
+    "{tag}".to_string()
+}
+
+fn default_release_timeout_minutes() -> u32 {
+    45
+}
+
+/// `[release]` 云端手动发版顶层配置
+#[derive(Debug, Clone, Deserialize)]
+pub struct CiWorkerRelease {
+    /// Git Tag 前缀（默认 `"v"`）
+    #[serde(default = "default_tag_prefix")]
+    pub tag_prefix: String,
+    /// GitHub Release 标题模板（默认 `"{tag}"`）
+    #[serde(default = "default_name_template")]
+    pub name_template: String,
+    /// 构建前是否同步更新根 `Cargo.toml` 的 `[package].version`（默认 true）
+    #[serde(default = "default_true")]
+    pub stamp_cargo_version: bool,
+    /// 发版全局环境变量
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// 发版目标矩阵列表
+    #[serde(default, rename = "target")]
+    pub targets: Vec<CiWorkerReleaseTarget>,
+}
+
+/// 单个 `[[release.target]]` 发布目标定义
+#[derive(Debug, Clone, Deserialize)]
+pub struct CiWorkerReleaseTarget {
+    /// 发布目标唯一标识（ASCII `[a-z0-9_-]`）
+    pub id: String,
+    /// 可选显示名称（默认同 `id`）
+    #[serde(default)]
+    pub name: Option<String>,
+    /// GitHub-hosted runner 标签（如 `windows-latest`、`ubuntu-24.04`）
+    pub runs_on: String,
+    /// 超时分钟数（默认 45）
+    #[serde(default = "default_release_timeout_minutes")]
+    pub timeout_minutes: u32,
+    /// Linux 前置安装的 apt 包
+    #[serde(default)]
+    pub apt_packages: Vec<String>,
+    /// 是否启用 `Swatinem/rust-cache`
+    #[serde(default = "default_true")]
+    pub rust_cache: bool,
+    /// 可选共享缓存 key
+    #[serde(default)]
+    pub cache_shared_key: Option<String>,
+    /// 是否启用 `sccache`
+    #[serde(default = "default_true")]
+    pub sccache: bool,
+    /// 主命令前的环境准备命令
+    #[serde(default)]
+    pub setup_commands: Vec<String>,
+    /// 顺序执行的构建、校验与打包命令列表
+    #[serde(default)]
+    pub commands: Vec<String>,
+    /// 待收集并上传至 GitHub Release 的产物 glob 列表
+    #[serde(default)]
+    pub assets: Vec<String>,
     /// 注入的环境变量
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -398,6 +475,107 @@ pub fn validate_ci_worker_config(root: &Path, config: &CiWorkerConfig, lang: Lan
         }
     }
 
+    if let Some(release) = &config.release {
+        if release.targets.is_empty() {
+            details.push(DoctorDetail {
+                level: DoctorLevel::Error,
+                name: "release.target".to_string(),
+                message: match lang {
+                    Lang::Zh => "已声明 [release] 但未定义任何 [[release.target]] 目标".to_string(),
+                    Lang::En => {
+                        "[release] is configured but no [[release.target]] entries are defined"
+                            .to_string()
+                    }
+                },
+                remedy: None,
+            });
+        }
+        let mut seen_target_ids = BTreeSet::new();
+        for (idx, target) in release.targets.iter().enumerate() {
+            let label = if target.id.trim().is_empty() {
+                format!("release.target[{idx}]")
+            } else {
+                format!("release.target.{}", target.id)
+            };
+
+            if !is_valid_job_id(&target.id) {
+                details.push(DoctorDetail {
+                    level: DoctorLevel::Error,
+                    name: label.clone(),
+                    message: match lang {
+                        Lang::Zh => format!(
+                            "发版目标 id '{}' 非法（仅允许小写 ASCII 字母、数字、'-' 与 '_'，且须以字母或数字开头）",
+                            target.id
+                        ),
+                        Lang::En => format!(
+                            "invalid release target id '{}' (must match ASCII [a-z0-9][a-z0-9_-]*)",
+                            target.id
+                        ),
+                    },
+                    remedy: None,
+                });
+            } else if !seen_target_ids.insert(target.id.clone()) {
+                details.push(DoctorDetail {
+                    level: DoctorLevel::Error,
+                    name: label.clone(),
+                    message: match lang {
+                        Lang::Zh => format!("发版目标 id '{}' 重复", target.id),
+                        Lang::En => format!("duplicate release target id '{}'", target.id),
+                    },
+                    remedy: None,
+                });
+            }
+
+            if target.runs_on.trim().is_empty() {
+                details.push(DoctorDetail {
+                    level: DoctorLevel::Error,
+                    name: label.clone(),
+                    message: match lang {
+                        Lang::Zh => "runs_on 不能为空".to_string(),
+                        Lang::En => "runs_on cannot be empty".to_string(),
+                    },
+                    remedy: None,
+                });
+            }
+
+            if target.timeout_minutes == 0 {
+                details.push(DoctorDetail {
+                    level: DoctorLevel::Error,
+                    name: label.clone(),
+                    message: match lang {
+                        Lang::Zh => "timeout_minutes 必须大于 0".to_string(),
+                        Lang::En => "timeout_minutes must be greater than 0".to_string(),
+                    },
+                    remedy: None,
+                });
+            }
+
+            if target.commands.is_empty() {
+                details.push(DoctorDetail {
+                    level: DoctorLevel::Error,
+                    name: label.clone(),
+                    message: match lang {
+                        Lang::Zh => "release.target 的 commands 不能为空".to_string(),
+                        Lang::En => "release.target commands cannot be empty".to_string(),
+                    },
+                    remedy: None,
+                });
+            }
+
+            if target.assets.is_empty() {
+                details.push(DoctorDetail {
+                    level: DoctorLevel::Error,
+                    name: label.clone(),
+                    message: match lang {
+                        Lang::Zh => "release.target 的 assets 不能为空".to_string(),
+                        Lang::En => "release.target assets cannot be empty".to_string(),
+                    },
+                    remedy: None,
+                });
+            }
+        }
+    }
+
     let has_error = details.iter().any(|d| d.level == DoctorLevel::Error);
     let has_warn = details.iter().any(|d| d.level == DoctorLevel::Warn);
     let level = if has_error {
@@ -516,6 +694,62 @@ commands = ["echo ok"]
         assert!(en.details.len() >= 5);
         assert!(!contains_han(&en.summary));
         for d in &en.details {
+            assert!(!contains_han(&d.message), "unexpected han in {}", d.message);
+        }
+    }
+
+    #[test]
+    fn 合法与非法云端发版配置校验均生效且英文模式零汉字() {
+        let valid = r#"
+version = 1
+submodules = "shallow"
+
+[[job]]
+id = "linux-check"
+runs_on = "ubuntu-24.04"
+commands = ["cargo check"]
+
+[release]
+tag_prefix = "v"
+name_template = "App v{version}"
+stamp_cargo_version = true
+
+[[release.target]]
+id = "windows-x64"
+runs_on = "windows-latest"
+commands = ["cargo build --release"]
+assets = ["target/packaging/*.zip"]
+"#;
+        let root = std::env::temp_dir();
+        assert_eq!(
+            parse_and_validate(&root, valid, Lang::Zh).level,
+            DoctorLevel::Ok
+        );
+        let en_ok = parse_and_validate(&root, valid, Lang::En);
+        assert_eq!(en_ok.level, DoctorLevel::Ok);
+        assert!(!contains_han(&en_ok.summary));
+
+        let invalid = r#"
+version = 1
+
+[[job]]
+id = "linux-check"
+runs_on = "ubuntu-24.04"
+commands = ["cargo check"]
+
+[release]
+
+[[release.target]]
+id = "BadTarget"
+runs_on = ""
+commands = []
+assets = []
+"#;
+        let en_err = parse_and_validate(&root, invalid, Lang::En);
+        assert_eq!(en_err.level, DoctorLevel::Error);
+        assert!(en_err.details.len() >= 4);
+        assert!(!contains_han(&en_err.summary));
+        for d in &en_err.details {
             assert!(!contains_han(&d.message), "unexpected han in {}", d.message);
         }
     }
