@@ -205,6 +205,22 @@ jobs:
           echo "is_prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
           echo "发版决策: should_release=$SHOULD tag_name=${TAG:-<none>} is_prerelease=$IS_PRE"
 
+      - name: 确保目标 Release 已存在
+        if: steps.resolve.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.resolve.outputs.tag_name }}
+          IS_PRE: ${{ steps.resolve.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            EXTRA_ARGS=()
+            if [ "$IS_PRE" = "true" ]; then
+              EXTRA_ARGS+=(--prerelease)
+            fi
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --generate-notes "${EXTRA_ARGS[@]}"
+          fi
+
   # 阶段 2：多平台/多架构矩阵构建、归档打包与上传 Release 资产
   build-release:
     name: build-release (${{ matrix.id }})
@@ -215,6 +231,8 @@ jobs:
       matrix: ${{ fromJson(inputs.matrix_json) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    permissions:
+      contents: write
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       RUST_TARGET: ${{ matrix.rust_target }}
@@ -315,13 +333,22 @@ jobs:
           tar -czf "$GITHUB_WORKSPACE/${PREFIX}_${VER}_${{ matrix.os }}-${{ matrix.arch }}_portable.tar.gz" -C "$STAGE" "$STAGE_NAME"
           rm -rf "$STAGE"
       - name: 上传构建产物到 GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.prepare-release.outputs.tag_name }}
-          prerelease: ${{ needs.prepare-release.outputs.is_prerelease == 'true' }}
-          files: |
-            ${{ needs.prepare-release.outputs.archive_prefix }}_*_${{ matrix.os }}-${{ matrix.arch }}*
-            ${{ needs.prepare-release.outputs.archive_prefix }}-${{ matrix.os }}-${{ matrix.arch }}.*
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          PREFIX: ${{ needs.prepare-release.outputs.archive_prefix }}
+          MAT_OS: ${{ matrix.os }}
+          MAT_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          FILES=(${PREFIX}_*_${MAT_OS}-${MAT_ARCH}* ${PREFIX}-${MAT_OS}-${MAT_ARCH}.*)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "::error::未找到待上传的构建产物（${PREFIX} ${MAT_OS}-${MAT_ARCH}）。"
+            exit 1
+          fi
+          gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
       - name: 自动标记预发布徽章
         if: needs.prepare-release.outputs.is_prerelease == 'true'
         shell: bash
@@ -357,31 +384,23 @@ jobs:
             exit 1
           fi
           cat "$GITHUB_WORKSPACE/SHA256SUMS.txt"
-      - name: 收集待上传校验清单与一键安装脚本
-        id: assets
+      - name: 上传校验清单与一键安装脚本至 GitHub Release
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
           UPLOAD_INSTALLERS: ${{ inputs.upload_installers }}
         run: |
-          FILES="SHA256SUMS.txt"
+          set -euo pipefail
+          FILES=("SHA256SUMS.txt")
           if [ "$UPLOAD_INSTALLERS" = "true" ]; then
             if [ -f "tools/install.ps1" ]; then
-              FILES="$FILES"$'\n'"tools/install.ps1"
+              FILES+=("tools/install.ps1")
             fi
             if [ -f "tools/install.sh" ]; then
-              FILES="$FILES"$'\n'"tools/install.sh"
+              FILES+=("tools/install.sh")
             fi
           fi
-          {
-            echo "files<<EOF"
-            printf '%s\n' "$FILES"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-      - name: 上传校验清单与一键安装脚本至 GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.prepare-release.outputs.tag_name }}
-          prerelease: ${{ needs.prepare-release.outputs.is_prerelease == 'true' }}
-          files: ${{ steps.assets.outputs.files }}
+          gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
 
   # 阶段 4：发版后自动同步工作区新版本到 Cargo.lock 并推回主分支
   sync-lockfile:
