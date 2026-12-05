@@ -390,7 +390,7 @@ const SKILLS_ROOT: &str = ".agents/skills";
 /// 这些技能承担的是「项目离开模板仓库后仍能自举」的能力，一旦缺失，
 /// 项目只能回头找外部工具才能完成校验，与技能本身的设计目标相悖。
 /// 显式传空技能列表（`skills: []`）视为完全不要技能，此时不注入基线。
-const BASELINE_SKILLS: &[&str] = &["dagu", "mcp-bootstrap", "patch-handoff"];
+const BASELINE_SKILLS: &[&str] = &["dagu", "mcp-bootstrap", "patch-handoff", "verify-routing"];
 
 /// 从选项解析选中的技能集合；`None` 表示未指定（包含全部技能，向后兼容）
 fn selected_skills(options: &BTreeMap<String, serde_json::Value>) -> Option<BTreeSet<String>> {
@@ -3031,7 +3031,7 @@ mod tests {
         let set = selected_skills(&opts).unwrap();
         assert!(set.contains("commit") && set.contains("caveman") && !set.contains("grill-me"));
         assert!(
-            set.contains("mcp-bootstrap"),
+            set.contains("mcp-bootstrap") && set.contains("verify-routing"),
             "基线技能应随任意非空技能选择一并生效"
         );
     }
@@ -3049,16 +3049,14 @@ mod tests {
 
     #[test]
     fn ensure_baseline_skills_updates_persisted_option() {
-        let available: BTreeSet<String> = ["caveman", "dagu", "mcp-bootstrap", "patch-handoff"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let expected = ["caveman", "dagu", "mcp-bootstrap", "patch-handoff", "verify-routing"];
+        let available: BTreeSet<String> = expected.iter().map(|s| s.to_string()).collect();
         let mut opts = BTreeMap::new();
         opts.insert("skills".to_string(), serde_json::json!(["caveman"]));
         ensure_baseline_skills(&mut opts, &available);
         let arr = opts["skills"].as_array().unwrap();
         let names: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
-        assert_eq!(names, vec!["caveman", "dagu", "mcp-bootstrap", "patch-handoff"]);
+        assert_eq!(names, expected);
 
         // 模板里没有该技能时不应凭空写入
         let empty_available = BTreeSet::new();

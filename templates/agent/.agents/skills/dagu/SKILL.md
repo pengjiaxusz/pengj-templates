@@ -35,6 +35,13 @@ curl -fsS -m 10 "$DAGU_URL/api/v1/health" >/dev/null
 curl -fsS -m 10 -H "Authorization: Bearer $DAGU_TOKEN" "$DAGU_URL/api/v1/dags?perPage=1" >/dev/null
 ```
 
+- **Verified Dagu v2.27+ REST endpoint templates** (always pass `Authorization: Bearer $DAGU_TOKEN`):
+  1. **Create / Update DAG spec**: `POST /api/v1/dags` (`{"name":"<name>","spec":"<yaml>"}`) or `PUT /api/v1/dags/{name}/spec` (`{"spec":"<yaml>"}`)
+  2. **Start a DAG run**: `POST /api/v1/dags/{name}/start` (returns `dagRunId`)
+  3. **Poll run status**: `GET /api/v1/dag-runs/{name}/{runId}`
+  4. **Fetch step log (exact route)**: `GET /api/v1/dag-runs/{name}/{runId}/steps/{step}/log?stream=stdout|stderr`
+  5. **Delete temporary DAG**: `DELETE /api/v1/dags/{name}`
+
 ## 3. Battle-Tested Dagu v2.27+ PowerShell Step Template
 
 Follow these hard rules for every Windows step in Dagu v2.27+:
@@ -107,6 +114,11 @@ Run both Windows native and Linux (WSL2 on the same PC1 host) verification insid
 
 - **Step 1 (`verify-win`)**: Native Windows `pwsh` step using shared `CARGO_TARGET_DIR` + `sccache` + `bque run --`.
 - **Step 2 (`verify-wsl`)**: Invoke `wsl.exe -e bash -lc '...'` from a `shell: pwsh` step (using a persistent WSL-side worktree and shared Linux `CARGO_TARGET_DIR` under `~/dagu-verify/target/<repo>` + `sccache` + `bque run --`), ending with its own sentinel `echo "DAGU_STEP_DONE_OK:verify-wsl"`.
+
+## 6. Remote Formatting Loop & Non-Interactive Windows Session Pitfalls
+
+- **Remote `rustfmt` loop for `rustfmt`-less sandboxes**: When `cargo fmt --all -- --check` fails and the cloud sandbox lacks `rustfmt`, run `cargo fmt --all` directly on PC1 Dagu and emit a unified patch (`git diff`)—or push/sync the branch—then apply it cleanly. **Never** hand-edit formatting line by line from a check diff.
+- **Headless / non-interactive Windows service session GPU tests**: Dagu runs inside a non-interactive Windows service session without an interactive desktop. When running GPU or headless L3 tests, explicitly set `$env:UNBOUND_TEST_GPU = "cpu"` (`UNBOUND_TEST_GPU=cpu`) to prevent Vulkan initialization from silently aborting with exit code `0xffffffff`.
 {% else %}
 # Dagu — 高性能 PC 远程算力节点调度规范
 
@@ -130,6 +142,13 @@ DAGU_TOKEN=$(cat ~/.config/dagu_token)
 curl -fsS -m 10 "$DAGU_URL/api/v1/health" >/dev/null
 curl -fsS -m 10 -H "Authorization: Bearer $DAGU_TOKEN" "$DAGU_URL/api/v1/dags?perPage=1" >/dev/null
 ```
+
+- **经实测验证的 Dagu v2.27+ REST 端点模板**（统一携带 `Authorization: Bearer $DAGU_TOKEN`）：
+  1. **创建 / 更新 DAG Spec**：`POST /api/v1/dags`（`{"name":"<name>","spec":"<yaml>"}`）或 `PUT /api/v1/dags/{name}/spec`（`{"spec":"<yaml>"}`）
+  2. **启动 DAG 运行**：`POST /api/v1/dags/{name}/start`（返回 `dagRunId`）
+  3. **查询 Run 状态**：`GET /api/v1/dag-runs/{name}/{runId}`
+  4. **读取步骤日志（真实路由）**：`GET /api/v1/dag-runs/{name}/{runId}/steps/{step}/log?stream=stdout|stderr`
+  5. **删除临时 DAG**：`DELETE /api/v1/dags/{name}`
 
 ## 3. 经实测验证的 Dagu v2.27+ PowerShell 步级模板
 
@@ -202,5 +221,10 @@ steps:
 
 - **步骤 1（`verify-win`）**：Windows 原生 `pwsh` 步骤，走共享 `CARGO_TARGET_DIR` + `sccache` + `bque run --`。
 - **步骤 2（`verify-wsl`）**：在 `shell: pwsh` 步骤中调用 `wsl.exe -e bash -lc '...'`（使用 WSL 侧持久化 worktree 与共享 Linux `CARGO_TARGET_DIR`，如 `~/dagu-verify/target/<repo>` + `sccache` + `bque run --`），末尾同样输出独立哨兵 `echo "DAGU_STEP_DONE_OK:verify-wsl"` 并校验。
+
+## 6. 无 `rustfmt` 沙盒远程格式化与非交互 Windows 会话避坑
+
+- **无 `rustfmt` 沙盒的远程格式化闭环**：若 `cargo fmt --all -- --check` 失败且云端沙盒未安装 `rustfmt`，直接在 PC1 Dagu 跑 `cargo fmt --all` 输出 unified patch（`git diff`）回合（或同步分支），**严禁人工对照 diff 逐行手改格式**。
+- **非交互 Windows 服务会话跑 GPU / 无头 L3 测试**：Dagu 运行在无交互桌面的 Windows 服务会话中，执行 GPU 或无头 L3 测试时必须显式设置 `$env:UNBOUND_TEST_GPU = "cpu"`（`UNBOUND_TEST_GPU=cpu`），避免 Vulkan 初始化因缺少交互桌面以 `0xffffffff` 静默中止。
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
