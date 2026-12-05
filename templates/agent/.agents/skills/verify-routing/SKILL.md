@@ -2,19 +2,19 @@
 name: verify-routing
 description: >-
 {% if options["skill_lang"] == "en" %}
-  Verification routing across local machines, low-memory No-Build virtual environments, public GitHub Actions CI, private same-org ci-worker forks, and optional remote Dagu runners. Enforces strict No-Build guardrails (RAM <= 4 GiB or avail < 3 GiB: forbid local cargo check/clippy/test, route all builds/tests to CI).
-  Triggers: verify, check, test, ci, ci-worker, low memory, no-build, sandbox, remote ci, dagu, github actions.
+  Verification routing across local machines, low-memory No-Build virtual environments, high-performance remote PC Dagu runners (default when configured: Windows + WSL2 Linux, skipping slow cloud CI), public GitHub Actions CI, and private same-org ci-worker forks. Enforces strict No-Build guardrails (RAM <= 4 GiB or avail < 3 GiB: forbid local cargo check/clippy/test).
+  Triggers: verify, check, test, ci, ci-worker, low memory, no-build, sandbox, remote ci, dagu, pc1, github actions.
 {% else %}
-  跨本机、低内存免编译虚拟机、公开仓库 GitHub Actions CI、私有仓库同组织 ci-worker 代理仓与可选本机 Dagu 节点的统一验证路由规范。在免编译环境（总内存 <= 4 GiB 或可用内存 < 3 GiB）下严禁本地跑 cargo check/clippy/test，全部改由远程 CI 验证。
-  Triggers: verify, check, test, ci, ci-worker, 低内存, 免编译, 沙盒, 远程验证, dagu, github actions.
+  跨本机、低内存免编译虚拟机、高性能 PC Dagu 节点（已配置时默认首选，直替慢速云端 CI 跑 Windows + WSL2 Linux 双环境）、公开仓库 GitHub Actions CI 与私有仓库同组织 ci-worker 代理仓的统一验证路由规范。在免编译环境（总内存 <= 4 GiB 或可用内存 < 3 GiB）下严禁本地跑 cargo check/clippy/test。
+  Triggers: verify, check, test, ci, ci-worker, 低内存, 免编译, 沙盒, 远程验证, dagu, pc1, github actions.
 {% endif %}
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
 {% if options["skill_lang"] == "en" %}
-# Verify Routing — Environment Tiers & Remote CI Dispatch
+# Verify Routing — Environment Tiers, Dagu-First & Cloud CI Fallback
 
-Route build and test verification cleanly by **execution environment resources** and **repository visibility**, preventing OOM/disk exhaustion in lightweight sandboxes while keeping verification fast and reproducible.
+Route build and test verification by **execution environment resources**, **available high-performance Dagu runner**, and **repository visibility**, preventing OOM/disk exhaustion in lightweight sandboxes while keeping iteration fast and reproducible.
 
 ## 1. Environment Probe & No-Build Guardrail
 
@@ -22,16 +22,22 @@ Before running any build or test command in an unfamiliar or virtualized environ
 
 - **No-Build Environment** (`!CI` and **total RAM `<= 4 GiB`** or **available RAM `< 3 GiB`**):
   - **Strictly FORBID** any command that invokes `rustc` or native compilation (`cargo check`, `cargo clippy`, `cargo test`, `cargo nextest`, `cargo build`, `just check`, `just test`).
-  - **Allow locally** only near-zero-cost non-compiling gates: `cargo fmt --check`, `just gate-check` / `pengj-templates-cli gate check`, and commit-title validation.
-  - **Route all compilation & tests to remote CI** (Section 2).
+  - **Allow locally** only near-zero-cost non-compiling gates: `cargo fmt --check`, `just gate-check` / `pengj-templates-cli gate check`, `pengj-templates-cli gate check-adr`, and commit-title validation.
+  - **Route all compilation & tests remotely** using the inverted priority order below (Section 2 → Section 3).
 - **Tight-Disk Ephemeral Environment** (RAM > 4 GiB, available disk `< 20 GiB`):
-  - Keep incremental compilation disabled (`CARGO_INCREMENTAL=0`, configured automatically by `pengj-templates-cli setup`), avoid full workspace builds on large repos, and prefer remote CI for heavy workspaces.
+  - Keep incremental compilation disabled (`CARGO_INCREMENTAL=0`, configured automatically by `pengj-templates-cli setup`), avoid full workspace builds on large repos, and prefer Dagu or remote CI for heavy workspaces.
 - **Standard Workstation / High-Spec Runner** (RAM > 4 GiB, ample disk):
   - Run `just check` / `just test` / `cargo nextest run` locally as usual (with `bque run --` when enabled).
 
-## 2. Remote CI Routing by Repository Visibility
+## 2. Primary Remote Route: High-Performance PC Dagu (Default When Configured)
 
-Determine repository visibility (`gh repo view --json isPrivate -q .isPrivate` or GitHub API):
+- **Whenever the session or environment provides a high-performance PC Dagu node** (e.g., PC1 via `~/.config/dagu_url` + `~/.config/dagu_token`), **both development verification and final acceptance default to Dagu (Windows + same-machine WSL2 Linux), directly skipping slow cloud CI**.
+- Follow the `dagu` skill strictly: REST API `/api/v1`, `shell: pwsh` + `script: |` + UTF-8 header + `working_dir` + 0-second false-green sentinel, shared `CARGO_TARGET_DIR` + `sccache` + `bque run --`, in-place worktree reuse (keep on failure, clean on pass), and fixed DAG name reuse + cleanup.
+- **Branch Protection Pass-Through Only**: Only when the target repository has GitHub **hard branch protection** requiring `ci/*` status checks should you trigger cloud CI **once right before merge** (after Dagu is already green) to obtain the required merge status check.
+
+## 3. Fallback Route: Cloud CI by Repository Visibility (When No Dagu Node Is Available)
+
+When no Dagu node is configured (or when obtaining a required `ci/*` branch-protection check after Dagu passes), determine repository visibility (`gh repo view --json isPrivate -q .isPrivate` or GitHub API):
 
 ### A. Public Repository — Native GitHub Actions CI
 - Push the feature branch (or open a Draft PR) so the repository's own `.github/workflows/` runs directly on free GitHub-hosted runners.
@@ -45,17 +51,10 @@ Determine repository visibility (`gh repo view --json isPrivate -q .isPrivate` o
 - All CI Workers are **zero-diff forks** of `pengjiaxusz/ci-worker` driven exclusively by this repository's `.pengj-templates/ci-worker.toml` (Worker Manifest). Never customize workflow files inside the fork.
 - Push the branch first, then trigger the worker via `repository_dispatch` (`event_type: "run-ci"`, payload `{ sha, base_sha, ref, suite }`) or `gh workflow run ci-run.yml --repo <org>/<worker> -f sha=<sha> -f ref=<branch> -f suite=all`.
 - Poll native Commit Statuses (`ci/*`) on the target repository commit (`GET /repos/<org>/<repo>/commits/<sha>/status`) until all expected contexts settle, and fetch failure logs from the worker run URL when needed.
-
-## 3. On-Demand Hardware / Real-Machine Escalation (Optional Dagu)
-
-- Remote CI (`ci.yml` for public repos, same-org `ci-worker` for private repos) is the **default verification route** because it is always online and reports native Commit Statuses for branch protection.
-- Escalate to a user-provided remote Dagu runner **only when**:
-  1. Verification requires real hardware/OS capabilities unavailable in GitHub-hosted runners (GPU/Vulkan rendering, Win11 native UI parity, real-machine benchmarks); or
-  2. The user explicitly asks to run on their remote machine (e.g. PC1).
 {% else %}
-# Verify Routing — 环境分级与远程 CI 验证路由
+# Verify Routing — 环境分级、Dagu 优先与云端 CI 回落路由
 
-按**执行环境资源**与**仓库可见性**统一路由构建与测试验证，杜绝轻量云端沙盒 OOM/爆盘，同时保持验证高速、可复现。
+按**执行环境资源**、**是否具备高性能 PC Dagu 节点**与**仓库可见性**统一路由构建与测试验证，杜绝轻量云端沙盒 OOM/爆盘，同时用本地高配算力直替慢速云端 CI。
 
 ## 1. 环境探针与免编译红线
 
@@ -63,16 +62,22 @@ Determine repository visibility (`gh repo view --json isPrivate -q .isPrivate` o
 
 - **免编译环境（No-Build Environment）**（非 CI 运行器，且**总物理内存 `<= 4 GiB`** 或**可用内存 `< 3 GiB`**）：
   - **严禁本地执行任何触发 `rustc` 或原生编译的命令**：禁止 `cargo check`、`cargo clippy`、`cargo test`、`cargo nextest`、`cargo build`、`just check`、`just test`。
-  - **仅允许本地执行秒级非编译门禁**：`cargo fmt --check`、`just gate-check` / `pengj-templates-cli gate check`、提交标题校验。
-  - **所有编译与测试一律改走远程 CI**（见第 2 节）。
+  - **仅允许本地执行秒级非编译门禁**：`cargo fmt --check`、`just gate-check` / `pengj-templates-cli gate check`、`pengj-templates-cli gate check-adr`、提交标题校验。
+  - **所有编译与测试一律走远程路由**（按第 2 节优先、第 3 节回落）。
 - **小磁盘临时受限环境**（内存 > 4 GiB，但磁盘可用空间 `< 20 GiB`）：
-  - 通过 `pengj-templates-cli setup` 关闭增量编译（`CARGO_INCREMENTAL=0`）；大型工作区避免在本地做全量编译，优先交由远程 CI 跑重型测试。
+  - 通过 `pengj-templates-cli setup` 关闭增量编译（`CARGO_INCREMENTAL=0`）；大型工作区避免在本地做全量编译，优先交由 Dagu 或远程 CI 跑重型测试。
 - **标准主力机 / 高配环境**（内存 > 4 GiB 且磁盘充裕）：
   - 按项目常规流程本地运行 `just check` / `just test` / `cargo nextest run`（启用 `bque` 层时统一经 `bque run --` 排队）。
 
-## 2. 按仓库可见性的远程 CI 路由
+## 2. 首选远程路由：高性能 PC Dagu（已配置时默认直替云端 CI）
 
-先判定仓库可见性（`gh repo view --json isPrivate -q .isPrivate` 或 GitHub API）：
+- **只要会话或环境已提供高性能 PC Dagu 节点**（如 PC1，凭证位于 `~/.config/dagu_url` 与 `~/.config/dagu_token`），**研发验证与最终验收默认全走 Dagu（Windows + 同机 WSL2 Linux 双环境），直接跳过慢速云端 CI**。
+- 严格遵守 `dagu` 技能规范：REST API `/api/v1`、`shell: pwsh` + `script: |` + UTF-8 头 + `working_dir` + 0 秒假绿哨兵、共享 `CARGO_TARGET_DIR` + `sccache` + `bque run --`、就地 worktree 复用（失败保留，通过再清）与固定 DAG 名复用及收尾清理。
+- **硬分支保护例外**：仅当目标仓库存在 GitHub 硬分支保护要求 `ci/*` 状态检查时，才在 **Dagu 全绿之后临合并前** 触发一次云端 CI 拿通行证。
+
+## 3. 回落路由：按仓库可见性的云端 CI（未提供 Dagu 节点时使用）
+
+当未提供 Dagu 节点（或 Dagu 已绿但需满足硬分支保护 `ci/*` 通行证）时，先判定仓库可见性（`gh repo view --json isPrivate -q .isPrivate` 或 GitHub API）：
 
 ### A. 公开仓库（Public）—— 走自身 GitHub Actions CI
 - 推送工作分支（或创建 Draft PR），直接触发仓库自身的 `.github/workflows/` 在免费 GitHub runner 上完成编译与测试。
@@ -86,12 +91,5 @@ Determine repository visibility (`gh repo view --json isPrivate -q .isPrivate` o
 - 所有代理仓均为上游 `pengjiaxusz/ci-worker` 的**零差异 Fork**，完全由目标仓库内的 `.pengj-templates/ci-worker.toml`（代理作业清单）配置驱动，严禁修改 Fork 内的 workflow 代码。
 - 先推送目标分支，再通过 `repository_dispatch`（`event_type: "run-ci"`，载荷 `{ sha, base_sha, ref, suite }`）或 `gh workflow run ci-run.yml --repo <org>/<worker> -f sha=<sha> -f ref=<branch> -f suite=all` 触发。
 - 轮询目标仓库该 Commit 的原生 Commit Status（`GET /repos/<org>/<repo>/commits/<sha>/status`）直至全部 `ci/*` 上下文终态，失败时从对应代理仓 run 链接拉取日志。
-
-## 3. 硬件/真机按需升级通道（可选 Dagu）
-
-- 远程 CI（公开库自身 CI / 私有库同组织 `ci-worker`）为**通用默认路由**（7×24 在线，自动回写 Commit Status 满足分支保护）。
-- 仅在以下场景才升级使用用户提供的远程 Dagu 算力节点：
-  1. 验证依赖 GitHub runner 无法提供的真实硬件/系统能力（GPU/Vulkan 渲染、Win11 真机视觉 Parity、真实性能 Benchmark）；
-  2. 用户明确指定在远程高配机（如 PC1）上执行编译或验证。
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->

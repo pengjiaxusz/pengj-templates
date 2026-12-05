@@ -6,7 +6,7 @@
 //! public entry point of the gate.
 
 use crate::config::Mode;
-use crate::{commit, config, fmt, git, hooks, lang_guard, prepush};
+use crate::{adr, commit, config, fmt, git, hooks, lang_guard, prepush};
 
 /// The help text, shown by `pengj-templates-cli gate --help`.
 pub const HELP: &str = "\
@@ -21,6 +21,7 @@ USAGE
   pengj-templates-cli gate hook commit-msg FILE         commit message validation
   pengj-templates-cli gate hooks install                point core.hooksPath at .githooks
   pengj-templates-cli gate check-commits [--base REF]   validate the commit messages in a range
+  pengj-templates-cli gate check-adr                    verify docs/adr/ 4-digit prefix uniqueness
   pengj-templates-cli gate selftest                     run the built-in rule self-test
 
 FLAGS
@@ -174,23 +175,42 @@ fn options_for(
 
 fn audit_command(args: &[String]) -> Result<u8, String> {
     let parsed = parse_audit_args(args)?;
+    let whole_repo = parsed.files.is_empty();
     let settings = resolve(
         parsed.mode.as_deref(),
         parsed.max_ratio,
         parsed.max_ident_ratio,
     )?;
     let options = options_for(parsed.files, &settings, parsed.json, parsed.list);
-    Ok(lang_guard::audit(&options) as u8)
+    let lang_code = lang_guard::audit(&options) as u8;
+    if whole_repo {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let (config, _) = config::load(&cwd)?;
+        if !config.is_disabled("adr") {
+            let adr_code = adr::check(&cwd)?;
+            if adr_code != 0 {
+                return Ok(adr_code);
+            }
+        }
+    }
+    Ok(lang_code)
 }
 
 fn hook_pre_commit() -> Result<u8, String> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, _) = config::load(&cwd)?;
+
+    if !config.is_disabled("adr") {
+        let adr_code = adr::check(&cwd)?;
+        if adr_code != 0 {
+            return Ok(adr_code);
+        }
+    }
+
     let files = git::staged_rust_files()?;
     if files.is_empty() {
         return Ok(0);
     }
-
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let (config, _) = config::load(&cwd)?;
 
     if !config.is_disabled("fmt") {
         fmt::run(&files)?;
@@ -215,6 +235,14 @@ fn hook_pre_push() -> Result<u8, String> {
     prepush::report_refs(&refs);
 
     let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, _) = config::load(&cwd)?;
+
+    if !config.is_disabled("adr") {
+        let adr_code = adr::check(&cwd)?;
+        if adr_code != 0 {
+            return Ok(adr_code);
+        }
+    }
 
     // 若本次推送范围内全部为纯文档文件（零代码/构建文件变更），直接放行，避免纯文档推送
     // 触发无关的 `cargo fmt --check`、代码语言守卫或重型自定义命令。
@@ -228,7 +256,6 @@ fn hook_pre_push() -> Result<u8, String> {
         );
         return Ok(0);
     }
-    let (config, _) = config::load(&cwd)?;
 
     // 内置两项与 `gate.toml` 的开关一一对应，关掉的方式和 pre-commit 一致。
     if !config.is_disabled("fmt") {
@@ -347,6 +374,23 @@ fn check_commits(rest: &[String]) -> Result<u8, String> {
     }
 }
 
+fn check_adr_command(rest: &[String]) -> Result<u8, String> {
+    if let Some(extra) = rest.first() {
+        return Err(format!("unknown argument for check-adr: {extra}"));
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, _) = config::load(&cwd)?;
+    if config.is_disabled("adr") {
+        println!("[gate] adr check is disabled in .pengj-templates/gate.toml; nothing to check");
+        return Ok(0);
+    }
+    let code = adr::check(&cwd)?;
+    if code == 0 {
+        println!("[gate] adr prefix uniqueness check passed");
+    }
+    Ok(code)
+}
+
 /// Run the gate with the given arguments and return the process exit code.
 ///
 /// `pengj-templates-cli gate ...` is the only public entry point, so there is
@@ -365,6 +409,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         "audit" | "check" => audit_command(rest),
         "selftest" | "--self-test" => Ok(self_test()),
         "check-commits" => check_commits(rest),
+        "check-adr" => check_adr_command(rest),
         "fmt" => {
             let files = if rest.is_empty() {
                 git::staged_rust_files()?

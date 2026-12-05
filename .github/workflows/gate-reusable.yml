@@ -17,6 +17,11 @@ on:
         required: false
         type: boolean
         default: true
+      check_adr:
+        description: "是否校验 docs/adr/ 下 ADR 4 位编号全局唯一性（pengj-templates-cli gate check-adr）"
+        required: false
+        type: boolean
+        default: true
       check_lang_guard:
         description: "是否执行代码语言守卫（pengj-templates-cli gate check）"
         required: false
@@ -131,6 +136,25 @@ jobs:
               echo '```'
               echo ""
               echo '范围内每个提交的标题都要写成 `type(scope): 摘要`。规则集在 `.pengj-templates/gate.toml` 里。'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      - name: 校验 ADR 编号唯一性（gate check-adr）
+        if: inputs.check_adr
+        run: |
+          set +e
+          output=$(pengj-templates-cli gate check-adr 2>&1)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## 检测到重复的 ADR 编号"
+              echo ""
+              echo '```'
+              printf '%s\n' "$output"
+              echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"

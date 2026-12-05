@@ -140,12 +140,13 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
 
     // 4. rust / rust-workspace 层：cargo、rustc、cargo-nextest（Linux 启用 use_lld 时额外检查 ld.lld）与裸 cargo test 静态扫描
     if has_layer(&manifest, "rust") || has_layer(&manifest, "rust-workspace") {
-        items.push(check_cargo_tool(lang));
-        items.push(check_rustc_tool(lang));
-        items.push(check_nextest_tool(lang));
+        let no_build = is_no_build_env();
+        items.push(check_cargo_tool(no_build, lang));
+        items.push(check_rustc_tool(no_build, lang));
+        items.push(check_nextest_tool(no_build, lang));
         #[cfg(target_os = "linux")]
         if uses_lld(&manifest) {
-            items.push(check_lld_tool(lang));
+            items.push(check_lld_tool(no_build, lang));
         }
         if let Some(item) = check_bare_cargo_test(&root, lang) {
             items.push(item);
@@ -526,8 +527,30 @@ fn check_pwsh_tool(lang: Lang) -> DoctorItem {
     }
 }
 
-fn check_cargo_tool(lang: Lang) -> DoctorItem {
-    match probe_tool_version("cargo", &["--version"]) {
+fn is_no_build_env() -> bool {
+    let is_ci = ["CI", "GITHUB_ACTIONS"].iter().any(|k| {
+        std::env::var(k)
+            .ok()
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+            .unwrap_or(false)
+    });
+    if is_ci {
+        return false;
+    }
+    probe_system_memory()
+        .map(|mem| {
+            mem.total_bytes <= NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES
+                || mem.available_bytes < NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES
+        })
+        .unwrap_or(false)
+}
+
+fn check_cargo_tool(no_build: bool, lang: Lang) -> DoctorItem {
+    cargo_item_from_version(probe_tool_version("cargo", &["--version"]), no_build, lang)
+}
+
+fn cargo_item_from_version(version: Option<String>, no_build: bool, lang: Lang) -> DoctorItem {
+    match version {
         Some(ver) => {
             let trimmed = ver.strip_prefix("cargo ").unwrap_or(&ver).trim();
             DoctorItem {
@@ -539,6 +562,21 @@ fn check_cargo_tool(lang: Lang) -> DoctorItem {
                 output: None,
             }
         }
+        None if no_build => DoctorItem {
+            id: "cargo".to_string(),
+            category: "tool".to_string(),
+            level: DoctorLevel::Warn,
+            summary: match lang {
+                Lang::Zh => "未找到 cargo（免编译环境已降级忽略，编译与测试由远程 Dagu/CI 执行）"
+                    .to_string(),
+                Lang::En => {
+                    "cargo not found (downgraded in no-build environment; builds/tests run on remote Dagu/CI)"
+                        .to_string()
+                }
+            },
+            details: Vec::new(),
+            output: None,
+        },
         None => DoctorItem {
             id: "cargo".to_string(),
             category: "tool".to_string(),
@@ -553,8 +591,12 @@ fn check_cargo_tool(lang: Lang) -> DoctorItem {
     }
 }
 
-fn check_rustc_tool(lang: Lang) -> DoctorItem {
-    match probe_tool_version("rustc", &["--version"]) {
+fn check_rustc_tool(no_build: bool, lang: Lang) -> DoctorItem {
+    rustc_item_from_version(probe_tool_version("rustc", &["--version"]), no_build, lang)
+}
+
+fn rustc_item_from_version(version: Option<String>, no_build: bool, lang: Lang) -> DoctorItem {
+    match version {
         Some(ver) => {
             let trimmed = ver.strip_prefix("rustc ").unwrap_or(&ver).trim();
             DoctorItem {
@@ -566,6 +608,21 @@ fn check_rustc_tool(lang: Lang) -> DoctorItem {
                 output: None,
             }
         }
+        None if no_build => DoctorItem {
+            id: "rustc".to_string(),
+            category: "tool".to_string(),
+            level: DoctorLevel::Warn,
+            summary: match lang {
+                Lang::Zh => "未找到 rustc（免编译环境已降级忽略，编译与测试由远程 Dagu/CI 执行）"
+                    .to_string(),
+                Lang::En => {
+                    "rustc not found (downgraded in no-build environment; builds/tests run on remote Dagu/CI)"
+                        .to_string()
+                }
+            },
+            details: Vec::new(),
+            output: None,
+        },
         None => DoctorItem {
             id: "rustc".to_string(),
             category: "tool".to_string(),
@@ -580,11 +637,24 @@ fn check_rustc_tool(lang: Lang) -> DoctorItem {
     }
 }
 
-fn check_nextest_tool(lang: Lang) -> DoctorItem {
-    nextest_item_from_version(probe_tool_version("cargo-nextest", &["--version"]), lang)
+fn check_nextest_tool(no_build: bool, lang: Lang) -> DoctorItem {
+    nextest_item_from_version_with_no_build(
+        probe_tool_version("cargo-nextest", &["--version"]),
+        no_build,
+        lang,
+    )
 }
 
+#[cfg(test)]
 fn nextest_item_from_version(version: Option<String>, lang: Lang) -> DoctorItem {
+    nextest_item_from_version_with_no_build(version, false, lang)
+}
+
+fn nextest_item_from_version_with_no_build(
+    version: Option<String>,
+    no_build: bool,
+    lang: Lang,
+) -> DoctorItem {
     match version {
         Some(ver) => {
             let trimmed = ver.strip_prefix("cargo-nextest ").unwrap_or(&ver).trim();
@@ -597,6 +667,23 @@ fn nextest_item_from_version(version: Option<String>, lang: Lang) -> DoctorItem 
                 output: None,
             }
         }
+        None if no_build => DoctorItem {
+            id: "nextest".to_string(),
+            category: "tool".to_string(),
+            level: DoctorLevel::Warn,
+            summary: match lang {
+                Lang::Zh => {
+                    "未找到 cargo-nextest（免编译环境已降级忽略，测试由远程 Dagu/CI 执行）"
+                        .to_string()
+                }
+                Lang::En => {
+                    "cargo-nextest not found (downgraded in no-build environment; tests run on remote Dagu/CI)"
+                        .to_string()
+                }
+            },
+            details: Vec::new(),
+            output: None,
+        },
         None => DoctorItem {
             id: "nextest".to_string(),
             category: "tool".to_string(),
@@ -618,20 +705,48 @@ fn nextest_item_from_version(version: Option<String>, lang: Lang) -> DoctorItem 
 }
 
 #[cfg(target_os = "linux")]
-fn check_lld_tool(lang: Lang) -> DoctorItem {
+fn check_lld_tool(no_build: bool, lang: Lang) -> DoctorItem {
     // 模板在 Linux 的 .cargo/config.toml 启用 `-fuse-ld=lld`，实际由 gcc/clang 调用 `ld.lld`；
     // `lld --version` 作为通用驱动会返回非零退出码，因此直接探测 `ld.lld --version`。
-    lld_item_from_version(probe_tool_version("ld.lld", &["--version"]), lang)
+    lld_item_from_version_with_no_build(
+        probe_tool_version("ld.lld", &["--version"]),
+        no_build,
+        lang,
+    )
+}
+
+#[cfg(test)]
+fn lld_item_from_version(version: Option<String>, lang: Lang) -> DoctorItem {
+    lld_item_from_version_with_no_build(version, false, lang)
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn lld_item_from_version(version: Option<String>, lang: Lang) -> DoctorItem {
+fn lld_item_from_version_with_no_build(
+    version: Option<String>,
+    no_build: bool,
+    lang: Lang,
+) -> DoctorItem {
     match version {
         Some(ver) => DoctorItem {
             id: "lld".to_string(),
             category: "tool".to_string(),
             level: DoctorLevel::Ok,
             summary: format!("lld ({})", ver.trim()),
+            details: Vec::new(),
+            output: None,
+        },
+        None if no_build => DoctorItem {
+            id: "lld".to_string(),
+            category: "tool".to_string(),
+            level: DoctorLevel::Warn,
+            summary: match lang {
+                Lang::Zh => "未找到 ld.lld（免编译环境已降级忽略，链接由远程 Dagu/CI 执行）"
+                    .to_string(),
+                Lang::En => {
+                    "ld.lld not found (downgraded in no-build environment; linking runs on remote Dagu/CI)"
+                        .to_string()
+                }
+            },
             details: Vec::new(),
             output: None,
         },
@@ -2820,5 +2935,25 @@ test:
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn 免编译环境下缺失rust编译工具降级为警告而非错误() {
+        for lang in [Lang::Zh, Lang::En] {
+            let cargo = cargo_item_from_version(None, true, lang);
+            let rustc = rustc_item_from_version(None, true, lang);
+            let nextest = nextest_item_from_version_with_no_build(None, true, lang);
+            let lld = lld_item_from_version_with_no_build(None, true, lang);
+            for item in [&cargo, &rustc, &nextest, &lld] {
+                assert_eq!(item.level, DoctorLevel::Warn, "{} 应降级为 Warn", item.id);
+                if lang == Lang::En {
+                    assert!(
+                        !contains_han(&item.summary),
+                        "英文摘要不得含汉字: {}",
+                        item.summary
+                    );
+                }
+            }
+        }
     }
 }

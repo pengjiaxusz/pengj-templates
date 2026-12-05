@@ -1,3 +1,5 @@
 [toolchain]
 channel = "{{ options["channel"] or "nightly" }}"
+# {% if options["skill_lang"] | default("zh") == "en" %}cargo-nextest is a third-party binary managed by `pengj-templates-cli setup`; do not list it in `components`{% else %}cargo-nextest 为第三方二进制，由 `pengj-templates-cli setup` 管理，不可写入 `components`{% endif %}
 components = ["rustfmt", "clippy"]
+profile = "minimal"

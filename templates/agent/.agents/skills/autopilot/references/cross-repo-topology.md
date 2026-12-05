@@ -30,10 +30,9 @@ Whenever an upstream change lands on its default branch (template updates, share
 
 Every single repository—upstream or downstream—must pass the same hard gates and **must actually land on its default branch**:
 1. **Independent Code Review**: Zero blockers or architectural hacks.
-2. **Remote CI Green (`verify-routing`)**:
-   - Public repo → native GitHub Actions CI green;
-   - Private repo → same-org `ci-worker` Commit Statuses (`ci/*`) all green;
-   - Hardware-specific checks (GPU/Vulkan/Win11/Benchmark) → Dagu verified when configured.
+2. **Remote Verification Green (`verify-routing`)**:
+   - PC Dagu configured (default) → Windows + same-machine WSL2 Linux green via Dagu (`dagu` skill), skipping slow cloud CI (trigger cloud CI once right before merge only when hard branch protection requires `ci/*`);
+   - No Dagu configured (fallback) → public repo uses native GitHub Actions CI; private repo uses same-org `ci-worker` Commit Statuses (`ci/*`).
    - **Never force-merge on red checks.**
 3. **Adaptive Default Branch, Mandatory Merge & Post-Merge Verification**:
    - Detect each repo's actual default branch via GitHub API (`main`, `dev`, etc.—never hardcode `main`).
@@ -80,10 +79,9 @@ If a pain point originates in a **private** downstream application repo and requ
 
 无论是上游还是下游，每个仓库都必须通过同等硬门禁并**实际合并进各自默认分支**：
 1. **独立 Code Review**：无阻断缺陷、无架构妥协补丁。
-2. **远程 CI 全绿（`verify-routing`）**：
-   - 公开仓 → 原生 GitHub Actions CI 全绿；
-   - 私有仓 → 同组织 `ci-worker` 回写的全部 `ci/*` Commit Status 全绿；
-   - 涉及 GPU/Vulkan/Win11/真机 Benchmark 且配置了 Dagu → 补齐 Dagu 实测。
+2. **远程验证全绿（`verify-routing`）**：
+   - 已配置高性能 PC Dagu 节点（默认首选）→ 直接在 Dagu 跑完 Windows + 同机 WSL2 Linux 双环境全绿（见 `dagu` 技能），跳过慢速云端 CI（仅当仓库有 GitHub 硬分支保护要求 `ci/*` 时，才在 Dagu 绿灯后临合并前触发一次云端 CI）；
+   - 未配置 Dagu（回落）→ 公开仓走原生 GitHub Actions CI，私有仓走同组织 `ci-worker` 回写的全部 `ci/*` Commit Status。
    - **严禁带红灯强行合并**。
 3. **默认分支自适应、强制执行合并与合后核验**：
    - 通过 GitHub API 动态探测目标仓默认分支（如 `main`、`dev`，不写死 `main`）；

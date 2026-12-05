@@ -390,7 +390,7 @@ const SKILLS_ROOT: &str = ".agents/skills";
 /// 这些技能承担的是「项目离开模板仓库后仍能自举」的能力，一旦缺失，
 /// 项目只能回头找外部工具才能完成校验，与技能本身的设计目标相悖。
 /// 显式传空技能列表（`skills: []`）视为完全不要技能，此时不注入基线。
-const BASELINE_SKILLS: &[&str] = &["mcp-bootstrap", "patch-handoff"];
+const BASELINE_SKILLS: &[&str] = &["dagu", "mcp-bootstrap", "patch-handoff"];
 
 /// 从选项解析选中的技能集合；`None` 表示未指定（包含全部技能，向后兼容）
 fn selected_skills(options: &BTreeMap<String, serde_json::Value>) -> Option<BTreeSet<String>> {
@@ -3049,7 +3049,7 @@ mod tests {
 
     #[test]
     fn ensure_baseline_skills_updates_persisted_option() {
-        let available: BTreeSet<String> = ["caveman", "mcp-bootstrap", "patch-handoff"]
+        let available: BTreeSet<String> = ["caveman", "dagu", "mcp-bootstrap", "patch-handoff"]
             .iter()
             .map(|s| s.to_string())
             .collect();
@@ -3058,7 +3058,7 @@ mod tests {
         ensure_baseline_skills(&mut opts, &available);
         let arr = opts["skills"].as_array().unwrap();
         let names: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
-        assert_eq!(names, vec!["caveman", "mcp-bootstrap", "patch-handoff"]);
+        assert_eq!(names, vec!["caveman", "dagu", "mcp-bootstrap", "patch-handoff"]);
 
         // 模板里没有该技能时不应凭空写入
         let empty_available = BTreeSet::new();
@@ -5214,6 +5214,33 @@ description = \"x\"
         assert!(zh_md.contains("英文锚点 + 中文角色"));
         assert!(zh_md.contains("禁止英文黑话直译"));
         assert!(zh_md.contains("derive_more"));
+        let rust_cargo = std::fs::read_to_string(tmp.join("cp_zh").join("Cargo.toml")).unwrap();
+        assert!(rust_cargo.contains("non_ascii_idents = \"allow\""));
+        assert!(rust_cargo.contains("non_snake_case = \"allow\""));
+        assert!(rust_cargo.contains("non_camel_case_types = \"allow\""));
+        assert!(rust_cargo.contains("non_upper_case_globals = \"allow\""));
+
+        // 1b. With chinese_programming = true (zh, rust-workspace layer)
+        let mut opts_ws = BTreeMap::new();
+        opts_ws.insert("chinese_programming".to_string(), serde_json::json!(true));
+        opts_ws.insert("skill_lang".to_string(), serde_json::json!("zh"));
+        generate(
+            &templates,
+            "cp_ws",
+            &["agent".to_string(), "rust-workspace".to_string()],
+            opts_ws,
+            &tmp,
+        )
+        .unwrap();
+        let ws_cargo = std::fs::read_to_string(tmp.join("cp_ws").join("Cargo.toml")).unwrap();
+        assert!(ws_cargo.contains("[workspace.lints.rust]"));
+        assert!(ws_cargo.contains("non_ascii_idents = \"allow\""));
+        assert!(ws_cargo.contains("non_snake_case = \"allow\""));
+        assert!(ws_cargo.contains("non_camel_case_types = \"allow\""));
+        assert!(ws_cargo.contains("non_upper_case_globals = \"allow\""));
+        let ws_tc =
+            std::fs::read_to_string(tmp.join("cp_ws").join("rust-toolchain.toml")).unwrap();
+        assert!(ws_tc.contains("profile = \"minimal\""));
 
         // 2. With chinese_programming = true (en, rust layer)
         let mut opts_en = BTreeMap::new();

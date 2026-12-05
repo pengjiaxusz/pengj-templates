@@ -109,6 +109,24 @@ jobs:
           fi
           exit "$status"
 
+      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check ADR number uniqueness{% else %}校验 ADR 编号唯一性{% endif %}
+        run: |
+          set +e
+          output=$(pengj-templates-cli gate check-adr 2>&1)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## {% if options["skill_lang"] | default("zh") == "en" %}Duplicate ADR numbers detected{% else %}检测到重复的 ADR 编号{% endif %}"
+              echo ""
+              echo '```'
+              printf '%s\n' "$output"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
       - name: {% if options["skill_lang"] | default("zh") == "en" %}Run the code language guard{% else %}运行代码语言守卫{% endif %}
         if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
         run: |

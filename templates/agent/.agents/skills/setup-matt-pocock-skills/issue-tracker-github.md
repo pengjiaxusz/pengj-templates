@@ -5,7 +5,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI and the d
 
 ## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
+- **Create an issue**: `gh issue create --title "..." --body "..." --assignee @me`. Always assign `--assignee @me` when creating, claiming, or advancing an issue. Use a heredoc for multi-line bodies.
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Unified title convention**:
@@ -17,13 +17,14 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI and the d
 - **Apply labels idempotently**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs ensure-labels --issue <number> --labels <a,b>`.
 - **Make an issue a sub-issue of a parent (verified)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-sub-issue --parent <parent> --child <child>`. Resolves the numeric database ID `.id`, calls the native sub-issues API, and reads back `parent_issue_url`. **Never silently fall back** to text-only `Part of #<parent>`.
 - **Blocking (verified)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-blocked-by --child <child> --blocker <b1,b2>`. Calls the native dependencies API and reads back GraphQL `blockedBy`. **Never silently fall back** to text-only `Blocked by`. A ticket is unblocked when every blocker is closed.
-- **Native Issue Status lifecycle**: use `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs set-status --issue <n1,n2> --status "<Status>"`:
+- **Assign an issue (`--assignee @me` mandatory)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs assign-issue --issue <n> [--assignee @me]`. Creating, claiming, or advancing an issue MUST assign `--assignee @me`.
+- **Native Issue Status lifecycle**: use `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs set-status --issue <n1,n2> --status "<Status>"` (automatically appends `--add-assignee @me` when transitioning to `In progress`, `In review`, or `Done` if `assignees` is empty):
   - `to-spec` published: `Backlog`
   - `to-tickets` completed: `Todo` (parent spec and all tickets; never bulk-set `In progress`)
   - `implement-spec` implementer starts a frontier ticket: `In progress` (that ticket + parent spec on first start)
   - `implement-spec` enters `code-review` / PR Ready for Review: `In review` (parent spec + completed tickets)
   - Merged / closed: `Done`
-- **Verify a single issue (hard gate)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<Status>"]` (checks title format vs. primary managed label, forbids `Q1`/`Q2` leakage, rejects deprecated noise labels, requires non-empty body and native Status).
+- **Verify a single issue (hard gate)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<Status>"]` (checks title format vs. primary managed label, forbids `Q1`/`Q2` leakage, rejects deprecated noise labels, requires non-empty body, native Status, and non-empty `assignees` for `In progress`/`In review`/`Done`).
 - **Verify a spec and its sub-issues**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec>` (reuses single-issue validation across the spec and every sub-ticket).
 - **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable).
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
@@ -70,7 +71,7 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 
 ## 约定
 
-- **创建 issue**：`gh issue create --title "..." --body "..."`。多行正文使用 heredoc。
+- **创建 issue**：`gh issue create --title "..." --body "..." --assignee @me`。创建、认领或推进 issue 时均必须指派 `--assignee @me`。多行正文使用 heredoc。
 - **读取 issue**：`gh issue view <number> --json number,title,body,labels,comments`。
 - **列出 issue**：`gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'`，按需搭配 `--label` 与 `--state` 过滤。
 - **统一标题规范**：
@@ -82,13 +83,14 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **幂等贴标**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs ensure-labels --issue <number> --labels <a,b>`。
 - **设为父 issue 的子 issue（强制校验）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-sub-issue --parent <parent> --child <child>`。脚本自动解析数字数据库 ID `.id`、调用原生 sub-issues API 并读回 `parent_issue_url` 校验；**禁止静默降级**为正文 `Part of #<parent>`。
 - **阻塞关系（强制校验）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-blocked-by --child <child> --blocker <b1,b2>`。脚本调用原生依赖 API 并通过 GraphQL `blockedBy` 读回校验；**禁止退化**为仅写正文 `Blocked by`。当所有阻塞者均已关闭时，工单解除阻塞。
-- **原生 Issue Status 状态机**：通过 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs set-status --issue <n1,n2> --status "<状态>"` 切换：
+- **指派负责人（强制 `--assignee @me`）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs assign-issue --issue <n> [--assignee @me]`。创建、认领或推进 issue 均必须指派 `--assignee @me`。
+- **原生 Issue Status 状态机**：通过 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs set-status --issue <n1,n2> --status "<状态>"` 切换（切至 `In progress` / `In review` / `Done` 时若 `assignees` 为空会自动追加 `--add-assignee @me`）：
   - `to-spec` 发布：`Backlog`
   - `to-tickets` 拆单完成：`Todo`（父 spec 与全部子工单；严禁批量设 `In progress`）
   - `implement-spec` 派发前沿工单开工：`In progress`（仅当前开工工单，首张开工时同步父 spec）
   - `implement-spec` 进入 `code-review` / PR Ready for Review：`In review`（父 spec 与全部已完成工单）
   - 合并关闭：`Done`
-- **单 Issue 规范门禁**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<状态>"]`（硬校验标题格式与主受管标签匹配、禁含 `Q1`/`Q2` 内部编号、无废弃噪音标签、正文非空且原生 Status 合规）。
+- **单 Issue 规范门禁**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<状态>"]`（硬校验标题格式与主受管标签匹配、禁含 `Q1`/`Q2` 内部编号、无废弃噪音标签、正文非空、原生 Status 合规，且 `In progress`/`In review`/`Done` 状态必须存在 `assignees`）。
 - **整单核验**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec>`（对父 Spec 与全部子工单复用同一套单 Issue 规范校验）。
 - **统计未关闭的阻塞者数量**：`gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`（仅统计 open 阻塞者；为 0 表示可开工）。
 - **评论 issue**：`gh issue comment <number> --body "..."`

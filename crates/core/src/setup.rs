@@ -936,7 +936,16 @@ pub fn run_setup_with_env(
 
     let (ephemeral, ephemeral_reason) = detect_ephemeral(&root, opts.ephemeral, env, lang);
     let (no_build, no_build_reason) = detect_no_build(env, lang);
-    let planned_steps = build_setup_plan(&root, &manifest, env, ephemeral, &ephemeral_reason, lang);
+    let planned_steps = build_setup_plan(
+        &root,
+        &manifest,
+        env,
+        ephemeral,
+        &ephemeral_reason,
+        no_build,
+        &no_build_reason,
+        lang,
+    );
 
     let steps = if opts.dry_run {
         planned_steps
@@ -1004,12 +1013,15 @@ pub fn run_setup_with_env(
 // 装机计划推导（--dry-run 与执行模式共享同一份推导）
 // ---------------------------------------------------------------------------
 
+#[allow(clippy::too_many_arguments)]
 fn build_setup_plan(
     root: &Path,
     manifest: &ProjectManifest,
     env: &dyn SetupEnv,
     ephemeral: bool,
     ephemeral_reason: &str,
+    no_build: bool,
+    no_build_reason: &str,
     lang: Lang,
 ) -> Vec<SetupStep> {
     let os = env.target_os();
@@ -1033,13 +1045,32 @@ fn build_setup_plan(
         steps.push(plan_bque(os, env, lang));
     }
 
+    // 3.5 gh CLI（启用 agent 层或检测到 GitHub 仓库时安装，免编译轻量沙箱同样装齐）
+    if needs_gh(root, manifest, env) {
+        steps.push(plan_gh(os, env, lang));
+    }
+
     // 4. rust / rust-workspace 层（含强制测试运行器 nextest，以及 Linux 且启用 use_lld 时的 lld）
+    // 在免编译（no_build）轻量云端沙箱环境下跳过重型工具链、nextest 与 lld 安装。
     let has_rust = has_layer(manifest, "rust") || has_layer(manifest, "rust-workspace");
     if has_rust {
-        steps.push(plan_rust(root, os, env, lang));
-        steps.push(plan_nextest(os, env, lang));
-        if os == SetupOs::Linux && uses_lld(manifest) {
-            steps.push(plan_lld(env, lang));
+        if no_build {
+            steps.push(skip_no_build_step("rust", "Rust", no_build_reason, lang));
+            steps.push(skip_no_build_step(
+                "nextest",
+                "cargo-nextest",
+                no_build_reason,
+                lang,
+            ));
+            if os == SetupOs::Linux && uses_lld(manifest) {
+                steps.push(skip_no_build_step("lld", "ld.lld", no_build_reason, lang));
+            }
+        } else {
+            steps.push(plan_rust(root, os, env, lang));
+            steps.push(plan_nextest(os, env, lang));
+            if os == SetupOs::Linux && uses_lld(manifest) {
+                steps.push(plan_lld(env, lang));
+            }
         }
     }
 
@@ -1255,6 +1286,81 @@ fn plan_bque(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
             Lang::Zh => format!("手动安装命令：{manual_cmd}"),
             Lang::En => format!("manual install: {manual_cmd}"),
         }),
+    }
+}
+
+fn needs_gh(root: &Path, manifest: &ProjectManifest, env: &dyn SetupEnv) -> bool {
+    if has_layer(manifest, "agent") {
+        return true;
+    }
+    if env.is_dir(&root.join(".github")) {
+        return true;
+    }
+    env.read_file(&root.join(".git/config"))
+        .map(|s| s.contains("github.com"))
+        .unwrap_or(false)
+}
+
+fn plan_gh(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
+    if let Some(ver) = env.probe_command_version("gh", &["--version"]) {
+        let trimmed = ver.strip_prefix("gh version ").unwrap_or(&ver).trim();
+        return SetupStep {
+            id: "gh".to_string(),
+            category: "tool".to_string(),
+            status: SetupStatus::Skipped,
+            summary: match lang {
+                Lang::Zh => format!("gh 已安装（{trimmed}），跳过"),
+                Lang::En => format!("gh already installed ({trimmed}); skipped"),
+            },
+            detail: None,
+            remedy: None,
+        };
+    }
+
+    let (target, manual_cmd) = match os {
+        SetupOs::Windows => (
+            r"%ProgramFiles%\GitHub CLI\gh.exe",
+            "winget install GitHub.cli --accept-package-agreements --accept-source-agreements",
+        ),
+        SetupOs::Linux | SetupOs::MacOs => (
+            "~/.local/bin/gh",
+            "https://github.com/cli/cli/releases/latest",
+        ),
+    };
+
+    SetupStep {
+        id: "gh".to_string(),
+        category: "tool".to_string(),
+        status: SetupStatus::Planned,
+        summary: match lang {
+            Lang::Zh => "将安装 gh（GitHub CLI）".to_string(),
+            Lang::En => "will install gh (GitHub CLI)".to_string(),
+        },
+        detail: Some(match lang {
+            Lang::Zh => format!("默认路径：{target}；大致体积：约 10–15 MB"),
+            Lang::En => format!("default path: {target}; approx size: ~10-15 MB"),
+        }),
+        remedy: Some(match lang {
+            Lang::Zh => format!("手动安装参考：{manual_cmd}"),
+            Lang::En => format!("manual install: {manual_cmd}"),
+        }),
+    }
+}
+
+fn skip_no_build_step(id: &str, tool_name: &str, no_build_reason: &str, lang: Lang) -> SetupStep {
+    SetupStep {
+        id: id.to_string(),
+        category: "tool".to_string(),
+        status: SetupStatus::Skipped,
+        summary: match lang {
+            Lang::Zh => format!("免编译环境跳过重型 {tool_name} 安装"),
+            Lang::En => format!("no-build environment: skipping heavy {tool_name} install"),
+        },
+        detail: Some(match lang {
+            Lang::Zh => format!("触发原因：{no_build_reason}"),
+            Lang::En => format!("reason: {no_build_reason}"),
+        }),
+        remedy: None,
     }
 }
 
@@ -1549,6 +1655,7 @@ fn execute_planned_step(
         "just" => crate::setup_tools::execute_just(env, lang),
         "pwsh" => crate::setup_tools::execute_pwsh(env, lang),
         "bque" => crate::setup_tools::execute_bque(env, lang),
+        "gh" => crate::setup_tools::execute_gh(env, lang),
         "rust" => crate::setup_tools::execute_rust(root, env, lang),
         "nextest" => crate::setup_tools::execute_nextest(env.target_os(), env, lang),
         "lld" => crate::setup_tools::execute_lld(env, lang),
@@ -3030,5 +3137,86 @@ Filesystem     1024-blocks      Used Available Capacity Mounted on
                 .unwrap_or("")
                 .contains("https://get.nexte.st/0.9/windows")
         );
+    }
+
+    #[test]
+    fn 免编译沙箱跳过重型rust工具链但保留gh与轻量工具() {
+        let dir = temp_dir("no-build-lightweight");
+        write_manifest(
+            &dir,
+            &["common", "agent", "just", "bque", "rust"],
+            BTreeMap::new(),
+        );
+        let env = FakeSetupEnv::new(SetupOs::Linux).with_memory_info(Some(MemoryInfo {
+            available_bytes: 2 * 1024 * 1024 * 1024,
+            total_bytes: 4 * 1024 * 1024 * 1024,
+        }));
+
+        let report = run_setup_with_env(
+            &dir,
+            &SetupOptions {
+                dry_run: true,
+                ephemeral: None,
+                lang: None,
+            },
+            &env,
+        )
+        .expect("免编译环境预演应成功");
+
+        assert!(report.no_build);
+        let step_status = |id: &str| report.steps.iter().find(|s| s.id == id).map(|s| s.status);
+        assert_eq!(step_status("just"), Some(SetupStatus::Planned));
+        assert_eq!(step_status("bque"), Some(SetupStatus::Planned));
+        assert_eq!(step_status("gh"), Some(SetupStatus::Planned));
+        assert_eq!(step_status("rust"), Some(SetupStatus::Skipped));
+        assert_eq!(step_status("nextest"), Some(SetupStatus::Skipped));
+        assert_eq!(step_status("lld"), Some(SetupStatus::Skipped));
+        assert_eq!(step_status("doctor-fix"), Some(SetupStatus::Planned));
+
+        // 英文模式零汉字
+        let report_en = run_setup_with_env(
+            &dir,
+            &SetupOptions {
+                dry_run: true,
+                ephemeral: None,
+                lang: Some(Lang::En),
+            },
+            &env,
+        )
+        .expect("英文预演应成功");
+        let rendered_en = format_setup_report(&report_en, Lang::En);
+        assert!(
+            !contains_han(&rendered_en),
+            "英文输出不得含汉字: {rendered_en}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gh步骤支持跨平台安装与已安装跳过() {
+        let installed_env =
+            FakeSetupEnv::new(SetupOs::Linux).with_command("gh", "gh version 2.60.0 (2024-10-01)");
+        let skip_step = crate::setup_tools::execute_gh(&installed_env, Lang::Zh);
+        assert_eq!(skip_step.status, SetupStatus::Skipped);
+        assert!(skip_step.summary.contains("2.60.0"));
+
+        let linux_env = FakeSetupEnv::new(SetupOs::Linux);
+        let linux_step = crate::setup_tools::execute_gh(&linux_env, Lang::En);
+        assert_eq!(linux_step.status, SetupStatus::Installed);
+        assert!(!contains_han(&linux_step.summary));
+        let cmds = linux_env.executed_commands();
+        assert_eq!(cmds.len(), 1);
+        assert_eq!(cmds[0].program, "sh");
+        assert!(cmds[0].args[1].contains("cli/cli/releases"));
+        assert!(cmds[0].args[1].contains(".local/bin"));
+
+        let win_env = FakeSetupEnv::new(SetupOs::Windows).with_command("winget", "v1.9");
+        let win_step = crate::setup_tools::execute_gh(&win_env, Lang::Zh);
+        assert_eq!(win_step.status, SetupStatus::Installed);
+        let win_cmds = win_env.executed_commands();
+        assert_eq!(win_cmds.len(), 1);
+        assert_eq!(win_cmds[0].program, "winget");
+        assert!(win_cmds[0].args.iter().any(|a| a == "GitHub.cli"));
     }
 }
