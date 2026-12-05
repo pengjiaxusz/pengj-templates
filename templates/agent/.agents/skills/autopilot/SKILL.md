@@ -21,7 +21,7 @@ One explicit invocation takes a raw pain point or goal all the way to verified m
 3. **Federated Repo Topology**: Treat all accessible repositories under the user's accounts/organizations as one unified system. Upstream does not carry compatibility debt for downstream; once upstream lands green on its default branch, automatically update and adapt all impacted downstream repositories and merge them to their default branches.
 4. **Ultra-Thin Orchestrator + Bounded-Context Relay**: The main agent is strictly a lightweight coordinator (state board + pointers only; never reads large source trees, dumps long logs, or writes business code directly). Delegate every phase, slice, review, and downstream repo to fresh-context subagents, and enforce mid-flight `handoff` relays whenever context or retries cross bounds.
 5. **Minimal Circuit-Breaker Boundary**: Do not ask the user routine design, scoping, or tradeoff questions. Pause and escalate **only** on hard circuit breakers (irreversible production/persistent-data loss, external billing/credentials/account permissions, or an unrecoverable retry loop).
-6. **Mandatory Issue Normalization Gate (All Tiers, Including Existing Idea Issues)**: Before creating a branch or writing code, every primary Issue (including any rough idea Issue passed by the user) MUST be created or normalized **in place** to match repo conventions—conventional title (`<type>(<scope>): <title>` for Tier A; `spec(<scope>): <title>` for Tier B/C), structured body (preserving raw original text under `## Original Idea`), primary managed label (`ticket:<type>` / `bug` / `spec`), and native Status (`In progress`)—verified via `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"`.
+6. **Mandatory Issue Normalization Gate (All Tiers, Including Existing Idea Issues)**: Before creating a branch or writing code, every primary Issue (including any rough idea Issue passed by the user) MUST be created or normalized **in place** to match repo conventions—conventional title (`<type>(<scope>): <title>` for Tier A; `spec(<scope>): <title>` for Tier B/C), structured body (preserving raw original text under `## Original Idea`), primary managed label (`ticket:<type>` / `bug` / `spec`), assignee (`--assignee @me`), and native Status (`In progress`)—verified via `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"`.
 7. **Mandatory Merge-to-Default-Branch Gate (Never Stop at an Open PR)**: A run is **never** complete at "PR created", "PR Ready for Review", or "CI green". Every primary PR—and every non-blocked downstream PR—**must** be merged into its repository's default branch and post-verified (`merged == true`, primary issue `CLOSED` + `Done`, and `gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done` / `verify-spec` passing). Only a hard GitHub branch-protection error requiring external human approval or a hard circuit breaker may leave a PR unmerged.
 8. **Opportunistic Side-Issue Triage**: When non-target issues are discovered mid-run:
    - **Simple / low-risk issues**: Fix them directly in-flight (do not punt to backlog).
@@ -30,7 +30,7 @@ One explicit invocation takes a raw pain point or goal all the way to verified m
 
 ## Autonomous Override Contract (Preserving Manual Sub-Skills)
 
-All atomic skills (`wayfinder`, `grill-with-docs`, `research`, `prototype`, `to-spec`, `to-tickets`, `implement-spec`, `code-review`, `template-sync`, `subrepo-sync`, `handoff`, `verify-routing`, `pr`, `tdd`, `wait-what`) remain intact for manual invocation. When `autopilot` dispatches a subagent using any atomic skill:
+All atomic skills (`wayfinder`, `grill-with-docs`, `research`, `prototype`, `to-spec`, `to-tickets`, `implement-spec`, `code-review`, `template-sync`, `subrepo-sync`, `handoff`, `verify-routing`, `dagu`, `pr`, `tdd`, `wait-what`) remain intact for manual invocation. When `autopilot` dispatches a subagent using any atomic skill:
 - Reuse that skill's artifact formats, deterministic scripts (`gh-issue-ops.mjs`, `pengj-templates-cli`), label/status conventions, and verification routing.
 - **`autopilot` overrides** all HITL pauses, manual plan confirmations, "stop after charting", and "stop at PR Ready for Review" rules unless a hard circuit breaker fires.
 
@@ -64,7 +64,7 @@ All atomic skills (`wayfinder`, `grill-with-docs`, `research`, `prototype`, `to-
 - Apply **Opportunistic Side-Issue Triage** (see `references/decision-and-evidence.md`) to any non-target issue discovered during implementation or review: fix simple issues directly, spawn a child issue + subagent for complex issues, and log + flag extremely complex or major architectural opportunities for Phase 4.
 - Enforce mid-flight **Forced Handoff** (see `references/subagent-relay.md`) whenever any subagent hits retry/expansion/phase-switch thresholds.
 - Once all tickets land on the integration branch, transition spec & tickets to `In review`, run an independent **Reviewer subagent** (`code-review` + Architecture Health Gate), and dispatch a fresh **Fixer subagent** to resolve all findings cleanly.
-- Verify green status via `verify-routing` (native GitHub Actions CI for public repos, same-org `ci-worker` Commit Statuses for private repos, on-demand Dagu for real GPU/Win11/benchmarks). Never merge on red checks.
+- Verify green status via `verify-routing` (when a high-performance PC Dagu node is configured, run both development verification and final acceptance on Dagu Windows + WSL2 Linux and skip slow cloud CI—triggering cloud CI once right before merge only if GitHub hard branch protection requires `ci/*`; otherwise fall back to native GitHub Actions CI for public repos or same-org `ci-worker` for private repos). Never merge on red checks.
 
 ### Phase 3: Mandatory Merge to Default Branch & Federated Downstream Cascade
 - **Hard Merge Gate (Primary Repo)**:
@@ -89,7 +89,7 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 3. **联邦仓库整体观**：把当前凭证可访问的个人及组织关联仓库视为一个整体。上游不为下游背兼容债；上游绿灯合入默认分支后，自动发现并级联更新/适配所有受影响的下游仓库，同样验绿直合各自默认分支。
 4. **极薄指挥官 + 有界上下文接力**：主 Agent 仅维护精简状态面板与文件/Issue 指针，严禁在主上下文里读大段源码、跑长日志或亲自写业务代码。每个阶段、切片、审查与下游仓均委派全新上下文子 Agent，触及阈值立即强制 `handoff` 交棒给新子 Agent。
 5. **极窄熔断红线**：日常技术选型、架构重构、接口破坏性变更一律自主拍板，**绝不打断用户提问**；仅在触发硬熔断红线（生产数据库/持久化不可逆丢失、外部付费/账号凭据授权、或连续多轮排错死循环无法收敛）时暂停上报。
-6. **强制 Issue 原地规范化门禁（全档位含已有想法 Issue）**：动工建分支前，无论 A/B/C 档，主 Issue（特别是用户传入的随手想法 Issue）必须**原地规范化**（或新建规范 Issue）——重写约定式标题（A 档 `<type>(<scope>): <简明标题>`；B/C 档 `spec(<scope>): <简明标题>`）、结构化正文并在文末 `## 原始想法` 原样保留原话、贴受管标签（`ticket:<type>` / `bug` / `spec`）并切至 `In progress`，同时通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"` 校验。
+6. **强制 Issue 原地规范化门禁（全档位含已有想法 Issue）**：动工建分支前，无论 A/B/C 档，主 Issue（特别是用户传入的随手想法 Issue）必须**原地规范化**（或新建规范 Issue）——重写约定式标题（A 档 `<type>(<scope>): <简明标题>`；B/C 档 `spec(<scope>): <简明标题>`）、结构化正文并在文末 `## 原始想法` 原样保留原话、贴受管标签（`ticket:<type>` / `bug` / `spec`）、指派 `--assignee @me` 并切至 `In progress`，同时通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"` 校验（创建、认领、推进 Issue 均必须指派 `@me`）。
 7. **强制直合默认分支门禁（严禁止步于未合 PR）**：创建 PR、转为 Ready for Review、甚至 CI 跑绿都**不算完工**。主仓库 PR 及所有未受硬保护阻断的下游 PR **必须实际合并进各自默认分支**，并经二次核验确认 `merged == true`、主 Issue 已 `CLOSED` 且原生状态为 `Done`、且通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done`（或 `verify-spec`）；仅当遇到需要外部人工审批的 GitHub 硬分支保护或触发硬熔断时，才允许保留未合并 PR 并上报。
 8. **非目标问题分级处置**：执行过程中顺路发现非本次目标的问题时，按复杂度分级处置，绝不视而不见：
    - **简单问题**：直接顺手一并修掉（不推给 Backlog）；
@@ -98,7 +98,7 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 
 ## 全自动覆写契约（保留全部原子子技能手动能力）
 
-所有底层原子技能（`wayfinder`、`grill-with-docs`、`research`、`prototype`、`to-spec`、`to-tickets`、`implement-spec`、`code-review`、`template-sync`、`subrepo-sync`、`handoff`、`verify-routing`、`pr`、`tdd`、`wait-what`）保持独立不变，供用户随时手动调用。当 `autopilot` 调度子 Agent 执行相关阶段时：
+所有底层原子技能（`wayfinder`、`grill-with-docs`、`research`、`prototype`、`to-spec`、`to-tickets`、`implement-spec`、`code-review`、`template-sync`、`subrepo-sync`、`handoff`、`verify-routing`、`dagu`、`pr`、`tdd`、`wait-what`）保持独立不变，供用户随时手动调用。当 `autopilot` 调度子 Agent 执行相关阶段时：
 - 完整复用对应子技能的产物格式、确定性脚本（`gh-issue-ops.mjs`、`pengj-templates-cli`）、标签/原生 Status 规范与验证路由；
 - **`autopilot` 显式覆写**所有 HITL 停步、人工方案确认、“制图后停下”以及“止步于 PR Ready for Review”的约束（硬熔断除外）。
 
@@ -132,7 +132,7 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 - 执行**非目标问题分级处置**（见 `references/decision-and-evidence.md`）：实现或审查中发现的非目标问题，简单问题直接一并修掉；复杂问题开子 Issue 并派子 Agent 修完合入；极其复杂或存在更优重大架构修改方向时，记录 Issue/提案并留待阶段 4 总结带出。
 - 任何子 Agent 命中重试次数/任务膨胀/阶段切换阈值时，强制触发 **`handoff` 接力**（见 `references/subagent-relay.md`）。
 - 全部工单合入后将 Spec 与工单切为 `In review`，由全新 **独立审查子 Agent（Reviewer）** 执行 `code-review` 与架构健康度门禁，再派全新 **修复子 Agent（Fixer）** 一次性清零所有问题。
-- 严格按 `verify-routing` 完成远程验证（公开仓走原生 GitHub Actions CI，私有仓走同组织 `ci-worker` Commit Status，涉及 GPU/Win11/真机 Benchmark 按需升级 Dagu）。**严禁带红灯强行合并**。
+- 严格按 `verify-routing` 完成远程验证（已配置高性能 PC Dagu 节点时，研发验证与最终验收默认全走 Dagu Windows + 同机 WSL2 Linux，直接跳过慢速云端 CI，仅当仓库存在 GitHub 硬分支保护要求 `ci/*` 时才在 Dagu 全绿后临合并前触发一次云端 CI；未配置 Dagu 时回落公开仓原生 GitHub Actions CI 或私有仓同组织 `ci-worker`）。**严禁带红灯强行合并**。
 
 ### 阶段 3：强制直合默认分支与联邦下游级联
 - **主仓库硬性合入门禁**：

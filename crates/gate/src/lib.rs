@@ -16,6 +16,7 @@
 //! one binary and gets the template engine, the MCP installer and the commit
 //! gate at the same time. There is no separate `gate` binary to keep in sync.
 
+pub mod adr;
 pub mod cli;
 pub mod commit;
 pub mod config;

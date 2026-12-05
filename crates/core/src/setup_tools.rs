@@ -17,6 +17,9 @@ const BQUE_INSTALL_SH_URL: &str =
 const BQUE_INSTALL_PS1_URL: &str =
     "https://github.com/pengjiaxusz/bque/releases/latest/download/install.ps1";
 
+/// `gh`（GitHub CLI）官方 Releases 最新版本跳转地址
+const GH_RELEASES_LATEST_URL: &str = "https://github.com/cli/cli/releases/latest";
+
 /// `just` 官方 Unix 安装脚本地址
 const JUST_INSTALL_SH_URL: &str = "https://just.systems/install.sh";
 
@@ -479,6 +482,194 @@ pub(crate) fn execute_pwsh(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
             match lang {
                 Lang::Zh => "通过 winget 安装 pwsh 失败".to_string(),
                 Lang::En => "failed to install pwsh via winget".to_string(),
+            },
+            format_io_error(lang, "winget", &err),
+            manual,
+        ),
+    }
+}
+
+/// 执行 `gh` 步骤：探测 `gh --version`；Unix 从官方 GitHub CLI releases 下载预编译包至 `~/.local/bin/gh`，
+/// Windows 走 `winget install GitHub.cli`，完成后幂等追加到 `GITHUB_PATH`。
+pub(crate) fn execute_gh(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
+    if let Some(ver) = env.probe_command_version("gh", &["--version"]) {
+        let trimmed = ver.strip_prefix("gh version ").unwrap_or(&ver).trim();
+        return SetupStep {
+            id: "gh".to_string(),
+            category: "tool".to_string(),
+            status: SetupStatus::Skipped,
+            summary: match lang {
+                Lang::Zh => format!("gh 已安装（{trimmed}），跳过"),
+                Lang::En => format!("gh already installed ({trimmed}); skipped"),
+            },
+            detail: None,
+            remedy: None,
+        };
+    }
+
+    match env.target_os() {
+        SetupOs::Linux | SetupOs::MacOs => execute_gh_unix(env, lang),
+        SetupOs::Windows => execute_gh_windows(env, lang),
+    }
+}
+
+fn execute_gh_unix(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
+    let bin_dir = unix_local_bin_dir(env);
+    let quoted_dir = shell_single_quote(&bin_dir);
+    let tmp_prefix = unix_exec_tmpdir_prefix(env);
+    let is_macos = env.target_os() == SetupOs::MacOs;
+    let script = if is_macos {
+        format!(
+            r#"{tmp_prefix}mkdir -p {quoted_dir} && ver=$(curl -fsSL -o /dev/null -w '%{{url_effective}}' {GH_RELEASES_LATEST_URL} | sed 's|.*/tag/v||') && arch=$(uname -m) && case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported arch: $arch" >&2; exit 1 ;; esac && tmpd=$(mktemp -d) && trap 'rm -rf "$tmpd"' EXIT && curl -fsSL "https://github.com/cli/cli/releases/download/v${{ver}}/gh_${{ver}}_macOS_${{arch}}.zip" -o "$tmpd/gh.zip" && unzip -qo "$tmpd/gh.zip" -d "$tmpd" && install -m 755 "$tmpd/gh_${{ver}}_macOS_${{arch}}/bin/gh" {quoted_dir}/gh"#
+        )
+    } else {
+        format!(
+            r#"{tmp_prefix}mkdir -p {quoted_dir} && ver=$(curl -fsSL -o /dev/null -w '%{{url_effective}}' {GH_RELEASES_LATEST_URL} | sed 's|.*/tag/v||') && arch=$(uname -m) && case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported arch: $arch" >&2; exit 1 ;; esac && tmpd=$(mktemp -d) && trap 'rm -rf "$tmpd"' EXIT && curl -fsSL "https://github.com/cli/cli/releases/download/v${{ver}}/gh_${{ver}}_linux_${{arch}}.tar.gz" | tar -xz -C "$tmpd" && install -m 755 "$tmpd/gh_${{ver}}_linux_${{arch}}/bin/gh" {quoted_dir}/gh"#
+        )
+    };
+    let spec = CommandSpec::new("sh", &["-c", &script]);
+    let manual = match lang {
+        Lang::Zh => {
+            "手动安装参考：https://github.com/cli/cli/releases/latest（下载预编译包并将 bin/gh 放入 ~/.local/bin/gh）"
+                .to_string()
+        }
+        Lang::En => {
+            "manual install: https://github.com/cli/cli/releases/latest (extract bin/gh into ~/.local/bin/gh)"
+                .to_string()
+        }
+    };
+
+    match env.run_command(&spec) {
+        Ok(out) if out.success => {
+            let gh_note = record_github_path_note(env, &bin_dir, lang);
+            SetupStep {
+                id: "gh".to_string(),
+                category: "tool".to_string(),
+                status: SetupStatus::Installed,
+                summary: match lang {
+                    Lang::Zh => "已从官方 Release 安装 gh CLI（用户目录免 sudo）".to_string(),
+                    Lang::En => {
+                        "installed gh CLI from official release (user directory without sudo)"
+                            .to_string()
+                    }
+                },
+                detail: Some(join_detail(
+                    match lang {
+                        Lang::Zh => format!("安装目录：{bin_dir}"),
+                        Lang::En => format!("install directory: {bin_dir}"),
+                    },
+                    gh_note,
+                )),
+                remedy: None,
+            }
+        }
+        Ok(out) => failed_step(
+            "gh",
+            "tool",
+            match lang {
+                Lang::Zh => "安装 gh CLI 失败".to_string(),
+                Lang::En => "failed to install gh CLI".to_string(),
+            },
+            format_cmd_failure(lang, "gh release download", &out),
+            manual,
+        ),
+        Err(err) => failed_step(
+            "gh",
+            "tool",
+            match lang {
+                Lang::Zh => "安装 gh CLI 失败".to_string(),
+                Lang::En => "failed to install gh CLI".to_string(),
+            },
+            format_io_error(lang, "sh", &err),
+            manual,
+        ),
+    }
+}
+
+fn execute_gh_windows(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
+    let manual = match lang {
+        Lang::Zh => {
+            "手动安装命令：winget install GitHub.cli --accept-package-agreements --accept-source-agreements"
+                .to_string()
+        }
+        Lang::En => {
+            "manual install: winget install GitHub.cli --accept-package-agreements --accept-source-agreements"
+                .to_string()
+        }
+    };
+
+    if !env.has_command("winget") {
+        return failed_step(
+            "gh",
+            "tool",
+            match lang {
+                Lang::Zh => "未找到 winget，无法自动安装 gh CLI".to_string(),
+                Lang::En => "winget not found; cannot automatically install gh CLI".to_string(),
+            },
+            match lang {
+                Lang::Zh => {
+                    "请先安装 winget 或参考 https://cli.github.com/ 手动安装 GitHub CLI".to_string()
+                }
+                Lang::En => {
+                    "install winget first or follow https://cli.github.com/ to install GitHub CLI"
+                        .to_string()
+                }
+            },
+            manual,
+        );
+    }
+
+    let spec = CommandSpec::new(
+        "winget",
+        &[
+            "install",
+            "GitHub.cli",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+        ],
+    );
+    match env.run_command(&spec) {
+        Ok(out) if out.success => {
+            let gh_dir = env
+                .env_var("ProgramFiles")
+                .filter(|v| !v.trim().is_empty())
+                .map(|pf| format!(r"{}\GitHub CLI", pf.trim_end_matches('\\')))
+                .unwrap_or_else(|| r"C:\Program Files\GitHub CLI".to_string());
+            let gh_note = record_github_path_note(env, &gh_dir, lang);
+            SetupStep {
+                id: "gh".to_string(),
+                category: "tool".to_string(),
+                status: SetupStatus::Installed,
+                summary: match lang {
+                    Lang::Zh => "已通过 winget 安装 gh CLI".to_string(),
+                    Lang::En => "installed gh CLI via winget".to_string(),
+                },
+                detail: Some(join_detail(
+                    match lang {
+                        Lang::Zh => "包标识：GitHub.cli".to_string(),
+                        Lang::En => "package: GitHub.cli".to_string(),
+                    },
+                    gh_note,
+                )),
+                remedy: None,
+            }
+        }
+        Ok(out) => failed_step(
+            "gh",
+            "tool",
+            match lang {
+                Lang::Zh => "通过 winget 安装 gh CLI 失败".to_string(),
+                Lang::En => "failed to install gh CLI via winget".to_string(),
+            },
+            format_cmd_failure(lang, "winget install GitHub.cli", &out),
+            manual,
+        ),
+        Err(err) => failed_step(
+            "gh",
+            "tool",
+            match lang {
+                Lang::Zh => "通过 winget 安装 gh CLI 失败".to_string(),
+                Lang::En => "failed to install gh CLI via winget".to_string(),
             },
             format_io_error(lang, "winget", &err),
             manual,

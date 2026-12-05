@@ -7,6 +7,9 @@ edition = "{{ options["edition"] or "2024" }}"
 # {% if options["skill_lang"] == "en" %}Chinese programming: allow CJK identifiers and string literals, disable the related naming lints{% else %}中文编程：允许中文标识符与字符串字面量，关闭相关命名 lint{% endif %}
 [lints.rust]
 non_ascii_idents = "allow"
+non_snake_case = "allow"
+non_camel_case_types = "allow"
+non_upper_case_globals = "allow"
 
 [lints.clippy]
 non_ascii_literal = "allow"
