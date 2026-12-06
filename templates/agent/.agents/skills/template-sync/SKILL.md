@@ -166,6 +166,11 @@ Inspect the CLI execution report:
    - **Strict selective staging**: stage ONLY the paths listed in this run's update report (`[Updated]` / `[Added]` plus `.pengj-templates/manifest.json`). NEVER `git add .` or `git commit -a`, so pre-existing unrelated or dirty working-tree changes are not swept in.
    - **Message language follows the target project**: read `options.commit_zh` from the target's `.pengj-templates/manifest.json`. When true the subject MUST be written in Chinese (see the target's `commit.md` for examples), when false it MUST be English (e.g. `chore: sync layered template updates`). The commit-msg hook enforces this.
    - **Opt out** only when the user explicitly asked not to commit beforehand: pass `-NoCommit` / `-NoPush` to the fast-track script, or skip Step 4 manually. Absent such an explicit instruction, commit and push without asking.
+3. **Post-Sync Mandatory Green-Gate & Direct Merge to Default Branch (Hard Gate)**:
+   - **Never leave a sync PR hanging unmerged**: after completing a template sync, pushing the sync branch, and opening a PR in a downstream repository, leaving an open PR sitting unmerged is strictly prohibited.
+   - **Wait for green CI, then merge directly into the default branch**: you MUST wait for and confirm that all remote CI checks and required gates (e.g. `gate`, `ci-worker`, etc.) are green, then directly merge the PR into the downstream repository's default branch (prefer `squash` / linear merge) so other Agents immediately receive the latest templates and skills.
+   - **Post-merge verification & Issue closure**: after merging, perform a second verification confirming `merged == true` and that the default branch `HEAD` has advanced, then close the corresponding sync Issue (switching its native Status to `Done`, if applicable).
+   - **Sole narrow exceptions**: keeping a Ready PR open is allowed ONLY when GitHub hard branch protection requires external human approval, or when the default branch already has a pre-existing blocking red CI failure unrelated to this template sync — in which case you MUST explicitly report the exact blocker.
 {% else %}
 # 模板同步与项目纳管 (Template Sync)
 
@@ -321,6 +326,11 @@ cargo run -p pengj-templates-cli -- audit --dir <目标项目目录> --diff
    - **精准暂存（红线）**：**只能单独 `git add <file>` 本次同步报告里的 `[更新]` / `[新增]` 路径与 `.pengj-templates/manifest.json`**，**严禁 `git add .` 或 `git commit -a`**，防止误将工作区既有的无关改动或脏文件一并带入提交。
    - **提交信息语言跟随目标项目**：读取目标项目 `.pengj-templates/manifest.json` 的 `options.commit_zh`；为 `true` 时标题必须中文（如 `chore: 同步分层模板更新`），为 `false` 时必须英文（如 `chore: sync layered template updates`），commit-msg 钩子会强制校验。
    - **仅在用户事先明确要求不提交时豁免**：极速脚本传 `-NoCommit` / `-NoPush`，或手动跳过本步骤。没有这种明确指示就直接提交推送，不要询问。
+3. **同步后强制验绿直合默认分支门禁（硬门禁）**：
+   - **严禁滞留未合并的同步 PR**：下游仓库完成模板同步并推送分支 / 开 PR 后，**严禁只开一个 PR 滞留在那里不合**。
+   - **验绿后直接合并进默认分支**：必须等待并确认远程 CI / 门禁（如 `gate`、`ci-worker` 等）全部绿灯，然后**直接执行合并进下游仓库的默认分支**（优先 `squash` / 线性合并），确保其他 Agent 第一时间能用上最新模板与技能。
+   - **合并后二次核验与关单闭环**：合并后必须二次核验 `merged == true`、默认分支 `HEAD` 已推进，并关闭对应同步 Issue（原生 Status 切至 `Done`，若适用）。
+   - **唯一豁免例外**：仅当遭遇 GitHub 硬分支保护强制要求外部人工审批，或主分支存在与本次模板同步无关的既有阻断性红灯时，才允许暂留 Ready PR 并明确上报具体阻塞原因。
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
