@@ -2,9 +2,9 @@
 name: autopilot
 description: >-
 {%- if options["skill_lang"] == "en" %}
-  Fully autonomous end-to-end engineering orchestrator: give it a pain point or goal and it handles evidence gathering, prototyping/benchmarking, architectural decisions, spec/ticket planning, parallel bounded-context subagent implementation, side-issue triage, review, CI verification, mandatory auto-merge to default branch, cascading updates across all accessible related repositories, and a wait-what style executive summary.
+  Fully autonomous end-to-end engineering orchestrator: give it a pain point or goal and it handles evidence gathering, prototyping/benchmarking, architectural decisions, spec/ticket planning, parallel bounded-context subagent implementation, direct fixing of discovered pre-existing & non-target issues, review, CI verification, mandatory auto-merge to default branch, cascading updates across all accessible related repositories, and a wait-what style executive summary.
 {%- else %}
-  全自动端到端工程托管编排器：只需抛出痛点或目标，自动完成实证调研、原型/基准验证、长期最优架构拍板、Spec/工单规划、有界上下文子 Agent 并发实现、非目标问题分级处置、独立审查、远程 CI 验收、强制直合默认分支、全账号关联仓库级联同步适配，以及 wait-what 风格极简交付总结。
+  全自动端到端工程托管编排器：只需抛出痛点或目标，自动完成实证调研、原型/基准验证、长期最优架构拍板、Spec/工单规划、有界上下文子 Agent 并发实现、既有与非目标问题直接根治、独立审查、远程 CI 验收、强制直合默认分支、全账号关联仓库级联同步适配，以及 wait-what 风格极简交付总结。
 {%- endif %}
 disable-model-invocation: true
 ---
@@ -20,13 +20,14 @@ One explicit invocation takes a raw pain point or goal all the way to verified m
 2. **Long-Term Optimal Architecture (Zero Compromise, Zero Compat Shims)**: Never compromise design quality because of code volume—agents write code cheaply. If adding a feature exposes architectural rot, refactor the root cause cleanly. Outside production database/persistent-data migrations, do **not** add backward-compatibility layers or deprecated wrappers; break cleanly and update all accessible downstream consumers.
 3. **Federated Repo Topology**: Treat all accessible repositories under the user's accounts/organizations as one unified system. Upstream does not carry compatibility debt for downstream; once upstream lands green on its default branch, automatically update and adapt all impacted downstream repositories and merge them to their default branches.
 4. **Ultra-Thin Orchestrator + Bounded-Context Relay**: The main agent is strictly a lightweight coordinator (state board + pointers only; never reads large source trees, dumps long logs, or writes business code directly). Delegate heavy phases, code slices, independent reviews, and downstream repos to fresh-context subagents, and enforce mid-flight `handoff` relays whenever context or retries cross bounds.
-5. **Minimal Circuit-Breaker Boundary**: Do not ask the user routine design, scoping, or tradeoff questions. Pause and escalate **only** on hard circuit breakers (irreversible production/persistent-data loss, external billing/credentials/account permissions, or an unrecoverable retry loop).
+5. **Minimal Circuit-Breaker Boundary**: Do not ask the user routine design, scoping, or tradeoff questions. Pause and escalate **only** on hard circuit breakers (irreversible production/persistent-data loss, external billing/credentials/account permissions, explicit user stop order, or an unrecoverable retry loop).
 6. **Mandatory Issue Normalization Gate (All Tiers, Including Existing Idea Issues)**: Before creating a branch or writing code, every primary Issue (including any rough idea Issue passed by the user) MUST be created or normalized **in place** to match repo conventions—conventional title (`<type>(<scope>): <title>` for Tier A; `spec(<scope>): <title>` for Tier B/C), structured body (preserving raw original text under `## Original Idea`), primary managed label (`ticket:<type>` / `bug` / `spec`), assignee (`--assignee @me`), and native Status (`In progress`)—verified via `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"`.
 7. **Mandatory Merge-to-Default-Branch Gate (Never Stop at an Open PR)**: A run is **never** complete at "PR created", "PR Ready for Review", or "CI green". Every primary PR—and every non-blocked downstream PR—**must** be merged into its repository's default branch and post-verified (`merged == true`, primary issue `CLOSED` + `Done`, and `gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done` / `verify-spec` passing). Only a hard GitHub branch-protection error requiring external human approval or a hard circuit breaker may leave a PR unmerged.
-8. **Opportunistic Side-Issue Triage**: When non-target issues are discovered mid-run:
-   - **Simple / low-risk issues**: Fix them directly in-flight (do not punt to backlog).
-   - **Complex but bounded issues**: Open a compliant child/follow-up issue (`<type>(<scope>): <title>` + `ticket:<type>`, verified via `verify-issue`) and dispatch a bounded subagent to fix, verify, and merge it.
-   - **Extremely complex issues or major architectural improvements**: Do not cram them into the current change; file a compliant proposal issue (`spec(<scope>): <title>` + `spec` + `Backlog`, verified via `verify-issue`) and explicitly highlight it in the final summary.
+8. **Fix Every Discovered Pre-Existing & Non-Target Issue Directly (Never Report-Only)**: Any pre-existing defect, baseline test failure, toolchain/IPC blocker, or upstream/subrepo issue discovered during investigation, testing, or inspection **must be root-caused, fixed, verified green, and merged directly**—never reported without fixing:
+   - **Zero Excuses for Skipping**: It is strictly forbidden to leave a discovered defect unfixed with excuses such as *"pre-existing on `main`"*, *"unrelated to this change"*, or *"deferred to a follow-up ticket"*.
+   - **Simple / local issues**: Fix them directly in-flight in the current branch (or a clean companion commit) and verify green.
+   - **Complex, multi-slice, or upstream/subrepo issues**: Open a compliant child or upstream issue (`<type>(<scope>): <title>` + `ticket:<type>`, verified via `verify-issue`) and dispatch a bounded subagent to root-cause, fix, verify green, and merge it into the default branch (for upstream/subrepos, follow one-way isolation—merge the upstream repo first, then sync the parent pointer).
+   - **Only Allowed Pause**: Pause and escalate **only** when fixing the issue hits a hard circuit breaker (irreversible production/persistent-data loss, external billing/credentials authorization, or explicit user stop). Non-defect long-term architectural vision proposals may still be logged as `spec` issues (`Backlog`) and surfaced in Phase 4.
 9. **Subagent Budget Allocation**: Spend subagent slots where context isolation actually pays off:
    - Run lightweight issue authoring (`wayfinder` map drafting, `to-spec` / `to-tickets` splitting) and single-file documentation tickets directly in the main context without spawning dedicated subagents.
    - Bundle closely related research sub-tickets by module into 2–3 parallel research batches (instead of 1 ticket per subagent), reserving ≥50% of the subagent budget for code implementation, independent testing/review, and downstream cascades.
@@ -39,7 +40,7 @@ All atomic skills (`wayfinder`, `six-thinking-hats`, `grill-with-docs`, `researc
 
 ## Progressive Reference Guides (Read On Demand)
 
-- **Evidence, Prototyping/Benchmarking, Side-Issue Triage & Circuit Breakers**: [references/decision-and-evidence.md](references/decision-and-evidence.md)
+- **Evidence, Prototyping/Benchmarking, Direct Pre-Existing Issue Fixing & Circuit Breakers**: [references/decision-and-evidence.md](references/decision-and-evidence.md)
 - **Subagent Role Matrix & Bounded-Context Handoff Relay**: [references/subagent-relay.md](references/subagent-relay.md)
 - **Dynamic Cross-Repo Discovery, Topology & Cascading Auto-Merge**: [references/cross-repo-topology.md](references/cross-repo-topology.md)
 
@@ -62,10 +63,10 @@ All atomic skills (`wayfinder`, `six-thinking-hats`, `grill-with-docs`, `researc
 - Update `GLOSSARY.md` and create/supersede ADRs whenever domain terms or hard-to-reverse architectural decisions crystallize.
 - Publish the spec (`to-spec` conventions, `Backlog`), split into vertical tracer-bullet tickets (`to-tickets` conventions, `gh-issue-ops.mjs` native sub-issue & blocked-by links, `Todo`), and run `verify-spec`.
 
-### Phase 2: Bounded-Context Implementation, Side-Issue Triage & Verification
+### Phase 2: Bounded-Context Implementation, Direct Pre-Existing Issue Fixing & Verification
 - Create the integration branch and dispatch fresh-context **Implementer subagents** (isolated worktrees, `tdd`, strict WIP `In progress` status) for ready frontier tickets.
 - Merge completed tickets via a **Merger subagent**, opening a Draft PR on the first merge (linking closing references for spec + all tickets) and immediately dispatching newly unblocked frontier tickets.
-- Apply **Opportunistic Side-Issue Triage** (see `references/decision-and-evidence.md`) to any non-target issue discovered during implementation or review: fix simple issues directly, spawn a child issue + subagent for complex issues, and log + flag extremely complex or major architectural opportunities for Phase 4.
+- Enforce **Direct Fixing of Discovered Pre-Existing & Non-Target Issues** (see `references/decision-and-evidence.md`): any pre-existing defect, baseline test failure, toolchain/IPC blocker, or upstream/subrepo issue uncovered during investigation, implementation, testing, or review **must be root-caused, fixed, verified green, and merged** (fix simple issues directly in-flight; for complex or upstream/subrepo issues, open a compliant child/upstream issue + dispatch a bounded subagent, merging upstream first under one-way isolation and syncing the parent repo). **Never leave discovered issues unfixed under excuses like *"pre-existing on `main`"*, *"unrelated to this change"*, or *"deferred to a follow-up ticket"***; pause and report only when hitting a hard circuit breaker (irreversible production data loss, external billing/credentials authorization, or explicit user stop).
 - Enforce mid-flight **Forced Handoff** (see `references/subagent-relay.md`) whenever any subagent hits retry/expansion/phase-switch thresholds.
 - Once all tickets land on the integration branch, transition spec & tickets to `In review`, run an independent **Reviewer subagent** (`code-review` + Architecture Health Gate), and dispatch a fresh **Fixer subagent** to resolve all findings cleanly.
 - Verify green status via `verify-routing` (when a high-performance PC Dagu node is configured, run both development verification and final acceptance on Dagu Windows + WSL2 Linux and skip slow cloud CI—triggering cloud CI once right before merge only if GitHub hard branch protection requires `ci/*`; otherwise fall back to native GitHub Actions CI for public repos or same-org `ci-worker` for private repos). Never merge on red checks.
@@ -79,12 +80,12 @@ All atomic skills (`wayfinder`, `six-thinking-hats`, `grill-with-docs`, `researc
 ### Phase 4: Final Delivery Summary (`wait-what` Style)
 Write the closing summary using the **`wait-what` skill style**: clear context first, concise controlled technical language (ASD-STE100 style), and the repo's `GLOSSARY.md` ubiquitous language. Keep it strictly scannable:
 1. **Goal Up Front**: Open with 1–2 plain sentences stating what this task set out to achieve, so after a long conversation the user immediately understands what was done.
-2. **Key Points Only (No Implementation Noise)**: State only the high-level outcome, key results (e.g., downstream cascade result), any **extremely complex / major architectural improvements or issues** discovered that warrant follow-up, and any hard circuit-breaker or branch-protection blockers. Omit step-by-step details, file diffs, and debugging logs.
+2. **Key Points Only (No Implementation Noise)**: State only the high-level outcome, key results (e.g., downstream cascade result), any **non-defect major architectural improvement proposals** discovered that warrant follow-up, and any hard circuit-breaker or branch-protection blockers. Omit step-by-step details, file diffs, and debugging logs.
 3. **Primary PR & Primary Issue Only**: Explicitly state which **primary PR** was merged into the default branch and which **primary Issue** was closed (with links/numbers). **Do NOT list child/sub-issues or child/sub-PRs.**
 {%- else -%}
 # Autopilot（全自动端到端工程托管编排器）
 
-一次主动调用，只需抛出痛点或目标，即可全自动走完「实证调研 → 原型/基准验证 → 长期最优架构拍板 → Spec/工单规划 → 有界上下文子 Agent 并发实现 → 非目标问题分级处置 → 独立审查 → 远程 CI 验收 → 强制直合默认分支 → 全账号关联仓库级联同步适配 → `wait-what` 风格极简总结」完整闭环，无需人工中途操心。
+一次主动调用，只需抛出痛点或目标，即可全自动走完「实证调研 → 原型/基准验证 → 长期最优架构拍板 → Spec/工单规划 → 有界上下文子 Agent 并发实现 → 既有与非目标问题直接根治 → 独立审查 → 远程 CI 验收 → 强制直合默认分支 → 全账号关联仓库级联同步适配 → `wait-what` 风格极简总结」完整闭环，无需人工中途操心。
 
 ## 核心原则
 
@@ -92,13 +93,14 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 2. **长期最优架构（零妥协 / 零兼容层）**：Agent 编码时代代码量不是问题，绝不因改动量大而妥协选次优方案；新功能暴露架构缺陷时直接根治重构。除生产数据库/持久化数据迁移外，**不写兼容层、不留废弃包装壳**，直接做干净的破坏性变更并联动更新下游。
 3. **联邦仓库整体观**：把当前凭证可访问的个人及组织关联仓库视为一个整体。上游不为下游背兼容债；上游绿灯合入默认分支后，自动发现并级联更新/适配所有受影响的下游仓库，同样验绿直合各自默认分支。
 4. **极薄指挥官 + 有界上下文接力**：主 Agent 仅维护精简状态面板与文件/Issue 指针，严禁在主上下文里读大段源码、跑长日志或亲自写业务代码。将重型阶段、代码切片、独立审查与下游仓委派给全新上下文子 Agent，触及阈值立即强制 `handoff` 交棒给新子 Agent。
-5. **极窄熔断红线**：日常技术选型、架构重构、接口破坏性变更一律自主拍板，**绝不打断用户提问**；仅在触发硬熔断红线（生产数据库/持久化不可逆丢失、外部付费/账号凭据授权、或连续多轮排错死循环无法收敛）时暂停上报。
+5. **极窄熔断红线**：日常技术选型、架构重构、接口破坏性变更一律自主拍板，**绝不打断用户提问**；仅在触发硬熔断红线（生产数据库/持久化不可逆丢失、外部付费/账号凭据授权、用户明确叫停，或连续多轮排错死循环无法收敛）时暂停上报。
 6. **强制 Issue 原地规范化门禁（全档位含已有想法 Issue）**：动工建分支前，无论 A/B/C 档，主 Issue（特别是用户传入的随手想法 Issue）必须**原地规范化**（或新建规范 Issue）——重写约定式标题（A 档 `<type>(<scope>): <简明标题>`；B/C 档 `spec(<scope>): <简明标题>`）、结构化正文并在文末 `## 原始想法` 原样保留原话、贴受管标签（`ticket:<type>` / `bug` / `spec`）、指派 `--assignee @me` 并切至 `In progress`，同时通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"` 校验（创建、认领、推进 Issue 均必须指派 `@me`）。
 7. **强制直合默认分支门禁（严禁止步于未合 PR）**：创建 PR、转为 Ready for Review、甚至 CI 跑绿都**不算完工**。主仓库 PR 及所有未受硬保护阻断的下游 PR **必须实际合并进各自默认分支**，并经二次核验确认 `merged == true`、主 Issue 已 `CLOSED` 且原生状态为 `Done`、且通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done`（或 `verify-spec`）；仅当遇到需要外部人工审批的 GitHub 硬分支保护或触发硬熔断时，才允许保留未合并 PR 并上报。
-8. **非目标问题分级处置**：执行过程中顺路发现非本次目标的问题时，按复杂度分级处置，绝不视而不见：
-   - **简单问题**：直接顺手一并修掉（不推给 Backlog）；
-   - **复杂问题**：主动开规范子 Issue（`<type>(<scope>): <标题>` + `ticket:<type>`，经 `verify-issue` 校验）并派发有界子 Agent 顺带修完合入；
-   - **极其复杂或重大架构修改**：不强行塞进本次改动，记录规范提案 Issue（`spec(<scope>): <标题>` + `spec` + `Backlog`，经 `verify-issue` 校验），并在**最终总结中一并带出**，向用户说明现状与更优架构建议。
+8. **既有问题与非目标缺陷直接根治（严禁只报不修）**：排查、测试或巡检过程中顺路发现的**任何既有缺陷、基线测试红灯、工具链/IPC 阻断或上游子仓库问题，一律直接根治并验绿合入**，绝不允许只汇报不修复：
+   - **严禁借口搁置**：**严禁以“属于 `main` 既有问题 / 与本次改动无关 / 留待后续工单”为由只汇报不修复**或推给 Backlog 吃灰。
+   - **简单/局部问题**：直接在当前分支顺手一并根治并验绿。
+   - **复杂/跨模块或上游子仓库问题**：主动开规范子 Issue 或上游 Issue（`<type>(<scope>): <标题>` + `ticket:<type>`，经 `verify-issue` 校验）并派发有界子 Agent 彻底根治、验绿并合并进默认分支（涉及上游子仓库时严格按单向隔离先修合子仓，再同步父仓指针）。
+   - **唯一允许暂停边界**：仅当修复过程命中硬熔断红线（不可逆生产数据丢失、外部付费/凭据授权、用户明确叫停）时才允许暂停上报。非缺陷类的纯粹远期重大架构演进方向仍可记录 `spec` 提案（`Backlog`）并在最终总结中带出。
 9. **子 Agent 预算分配**：把子 Agent 额度花在真正需要上下文隔离的重活上：
    - 轻量建单（Wayfinder 地图绘制、Spec/工单拆票）与单文件文档工单直接在主上下文执行，不单开子 Agent；
    - 强关联调研子票按模块打包并发（拆成 2–3 个研究包而非 1 票 1 Agent），为编码实现、独立测试与下游级联保留 ≥50% 子 Agent 额度。
@@ -111,7 +113,7 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 
 ## 渐进式参考文档（按需读取）
 
-- **实证先行、原型/基准裁决、非目标问题分级处置与熔断边界**：[references/decision-and-evidence.md](references/decision-and-evidence.md)
+- **实证先行、原型/基准裁决、既有问题直接根治与熔断边界**：[references/decision-and-evidence.md](references/decision-and-evidence.md)
 - **子 Agent 角色矩阵与有界上下文接力协议**：[references/subagent-relay.md](references/subagent-relay.md)
 - **全账号动态仓库发现、依赖拓扑与级联直合协议**：[references/cross-repo-topology.md](references/cross-repo-topology.md)
 
@@ -134,10 +136,10 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 - 概念与不可逆权衡落定时，同步更新 `GLOSSARY.md` 并起草/替代对应 ADR。
 - 按 `to-spec` 规范发布 Spec（`Backlog`），按 `to-tickets` 规范拆分垂直曳光弹工单并经 `gh-issue-ops.mjs` 完成原生父子/阻塞绑定与 `Todo` 流转，执行 `verify-spec` 确认 100% 完整。
 
-### 阶段 2：有界上下文实现、非目标问题处置与远程验收
+### 阶段 2：有界上下文实现、既有问题直接根治与远程验收
 - 创建集成分支，为前沿工单并发拉起独立 worktree、全新上下文的 **实现子 Agent（Implementer）**（执行 `tdd`，严格在真正动工时切 `In progress`）。
 - 每完成一张工单即由 **合并子 Agent（Merger）** 合入集成分支；首次合并后立即开启 Draft PR（关联关闭父 Spec 与全部子工单），并立刻拉起新解锁的前沿工单。
-- 执行**非目标问题分级处置**（见 `references/decision-and-evidence.md`）：实现或审查中发现的非目标问题，简单问题直接一并修掉；复杂问题开子 Issue 并派子 Agent 修完合入；极其复杂或存在更优重大架构修改方向时，记录 Issue/提案并留待阶段 4 总结带出。
+- 强制执行**既有问题与非目标缺陷直接根治**（见 `references/decision-and-evidence.md`）：排查、实现、测试或审查过程中顺路发现的**任何既有缺陷、基线测试红灯、工具链/IPC 阻断或上游子仓库问题，一律直接根治并验绿合入**（简单问题同分支顺手修掉；复杂或上游子仓库问题开规范子 Issue / 上游 Issue 并派发有界子 Agent 彻底修完合入，上游子仓库严格按单向隔离先合子仓再同步父仓指针）。**严禁以“属于 `main` 既有问题 / 与本次改动无关 / 留待后续工单”为由只汇报不修复**；仅当命中硬熔断红线（不可逆生产数据丢失、外部付费/凭据授权、用户明确叫停）时才允许暂停上报。
 - 任何子 Agent 命中重试次数/任务膨胀/阶段切换阈值时，强制触发 **`handoff` 接力**（见 `references/subagent-relay.md`）。
 - 全部工单合入后将 Spec 与工单切为 `In review`，由全新 **独立审查子 Agent（Reviewer）** 执行 `code-review` 与架构健康度门禁，再派全新 **修复子 Agent（Fixer）** 一次性清零所有问题。
 - 严格按 `verify-routing` 完成远程验证（已配置高性能 PC Dagu 节点时，研发验证与最终验收默认全走 Dagu Windows + 同机 WSL2 Linux，直接跳过慢速云端 CI，仅当仓库存在 GitHub 硬分支保护要求 `ci/*` 时才在 Dagu 全绿后临合并前触发一次云端 CI；未配置 Dagu 时回落公开仓原生 GitHub Actions CI 或私有仓同组织 `ci-worker`）。**严禁带红灯强行合并**。
@@ -151,6 +153,6 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 ### 阶段 4：最终交付总结（`wait-what` 风格）
 严格按照 **`wait-what` 技能风格**撰写收尾总结：先给清晰上下文、使用简明受控技术语言（ASD-STE100 风格）并统一使用仓库 `GLOSSARY.md` 中的通用术语。必须满足以下 3 条硬要求：
 1. **开头直明目标**：首句先说明本次任务要达成的目标是什么，防止对话过长导致用户第一眼不知道在干什么。
-2. **只说重点，不写细节**：只交代核心结果（含下游级联结果）、顺路发现的**极其复杂问题或重大架构改进建议**（如有），以及硬熔断/硬分支保护阻塞点（如有）；**不写**实现过程、改动文件明细与排错细节。
+2. **只说重点，不写细节**：只交代核心结果（含下游级联结果）、顺路发现的**非缺陷类重大架构改进建议**（如有），以及硬熔断/硬分支保护阻塞点（如有）；**不写**实现过程、改动文件明细与排错细节。
 3. **必填主 PR 与主 Issue，不列子项**：必须明确写明**合并了哪个主 PR**（进默认分支）与**关闭了哪个主 Issue**（附编号/链接）；**不要列出子 Issue 和子 PR**。
 {%- endif %}
