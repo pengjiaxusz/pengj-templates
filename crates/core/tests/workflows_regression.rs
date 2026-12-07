@@ -125,6 +125,20 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(rust_ci.contains("mozilla-actions/sccache-action@v0.0.11"));
     assert!(rust_ci.contains("jobs:"));
     assert!(rust_ci.contains("test_filter:"));
+    assert!(rust_ci.contains("resolved_toolchain:"));
+    assert!(rust_ci.contains("windows_commands:"));
+    assert!(rust_ci.contains("windows_nextest:"));
+    assert!(rust_ci.contains("rust-toolchain.toml"));
+
+    let adhoc = std::fs::read_to_string(wf_dir.join("adhoc-run-reusable.yml"))
+        .expect("缺少 adhoc-run-reusable.yml");
+    assert!(adhoc.contains("workflow_call:"));
+    assert!(adhoc.contains("persist-credentials: false"));
+    assert!(adhoc.contains("ADHOC_CMD:"));
+    assert!(adhoc.contains("save-if: false"));
+    assert!(adhoc.contains("actions/upload-artifact@v7"));
+    assert!(adhoc.contains("include-hidden-files: false"));
+    assert!(adhoc.contains("retention-days: 1"));
 
     let gate =
         std::fs::read_to_string(wf_dir.join("gate-reusable.yml")).expect("缺少 gate-reusable.yml");
@@ -132,6 +146,8 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(gate.contains("gate check-commits"));
     assert!(gate.contains("gate check"));
     assert!(gate.contains("cargo fmt --all -- --check"));
+    assert!(gate.contains("prototypes/*"));
+    assert!(gate.contains("extra_check_script:"));
 
     let cleanup = std::fs::read_to_string(wf_dir.join("cache-cleanup-reusable.yml"))
         .expect("缺少 cache-cleanup-reusable.yml");
@@ -178,6 +194,19 @@ fn rust_ci_template_renders_reusable_callers_in_both_languages() {
         );
         assert!(ci_yml.contains("jobs:"));
         assert!(ci_yml.contains("test_filter:"));
+        assert!(ci_yml.contains("prototypes/**"));
+        assert!(ci_yml.contains("rust_toolchain: \"\""));
+
+        let adhoc_yml = std::fs::read_to_string(proj.join(".github/workflows/adhoc.yml"))
+            .expect("应生成 .github/workflows/adhoc.yml");
+        assert!(
+            adhoc_yml.contains(
+                "pengjiaxusz/pengj-templates/.github/workflows/adhoc-run-reusable.yml@main"
+            ),
+            "rust-ci 模板 adhoc.yml 应引用上游 adhoc-run-reusable.yml"
+        );
+        assert!(adhoc_yml.contains("adhoc-${{ github.run_id }}"));
+        assert!(adhoc_yml.contains("cancel-in-progress: false"));
 
         let cleanup_yml = std::fs::read_to_string(proj.join(".github/workflows/cache-cleanup.yml"))
             .expect("应生成 .github/workflows/cache-cleanup.yml");
