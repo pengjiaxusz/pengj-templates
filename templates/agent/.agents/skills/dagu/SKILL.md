@@ -90,7 +90,11 @@ steps:
       } else {
           cargo nextest run --workspace
       }
-      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      $exitCode = $LASTEXITCODE
+      if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) {
+          & pengj-templates-cli target prune --auto --target-dir $sharedTarget
+      }
+      if ($exitCode -ne 0) { exit $exitCode }
 
       Write-Output "DAGU_STEP_DONE_OK:verify-win"
 ```
@@ -98,7 +102,8 @@ steps:
 ## 4. Shared Cache, Worktree Reuse & Fixed DAG Lifecycle
 
 - **Shared `CARGO_TARGET_DIR` + `sccache` + `bque run --`**:
-  - Prefer `pengj-templates-cli worktree target-dir --dir $baseRepo` to reuse the main worktree's warm `target/` cache (fallback: `<ROOT>\.dagu-verify\target\<repo>`). Never create disposable per-PR target directories and never delete the shared target directory.
+  - Prefer `pengj-templates-cli worktree target-dir --dir $baseRepo` to reuse the main worktree's warm `target/` cache (only fall back to `<ROOT>\.dagu-verify\target\<repo>` when the CLI is absent; never hardcode `.dagu-verify\target\<repo>` when `worktree target-dir` resolves a symlinked repo onto another drive). Never create disposable per-PR target directories and never delete the shared target directory.
+  - **Self-Pruning & Host OS Schedule**: Always run `pengj-templates-cli target prune --auto --target-dir <sharedTarget>` at the end of both Windows and WSL2 verification steps (even on test failure, while respecting `.cargo-lock` and the 24h hot-protect window so retries stay incremental). Install the OS-level periodic sweep on the workstation (`pengj-templates-cli target schedule install --root <ROOT>`) so dormant repos and `.dagu-verify/target/*` never silently fill the disk.
   - Enable `$env:RUSTC_WRAPPER = "sccache"` when installed, and serialize heavy Rust builds through `bque run --` to prevent starving the host workstation.
   - **Full-Throttle Concurrency (No Defensive Throttling)**: **Strictly FORBID** hardcoding `CARGO_BUILD_JOBS=1/2/4`, `--build-jobs 1/2`, `-j 4/6`, or `--test-threads=2/4` in Dagu scripts. Leave concurrency unset so Cargo and `cargo-nextest` saturate all host threads; isolate GPU/wall-clock-sensitive tests strictly via `.config/nextest.toml` `test-groups` (`max-threads = 1`), never by throttling the entire build.
   - **Protect Shared `target/` Fingerprints**: Never override `CARGO_PROFILE_DEV_DEBUG`, `CARGO_PROFILE_TEST_DEBUG`, or force `$env:RUSTC_WRAPPER = ""` when sharing `CARGO_TARGET_DIR`; inconsistent profile/wrapper overrides invalidate cached fingerprints for every other task sharing that `target/`.
@@ -202,7 +207,11 @@ steps:
       } else {
           cargo nextest run --workspace
       }
-      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      $exitCode = $LASTEXITCODE
+      if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) {
+          & pengj-templates-cli target prune --auto --target-dir $sharedTarget
+      }
+      if ($exitCode -ne 0) { exit $exitCode }
 
       Write-Output "DAGU_STEP_DONE_OK:verify-win"
 ```
@@ -210,7 +219,8 @@ steps:
 ## 4. 共享缓存、就地 Worktree 复用与固定 DAG 生命周期
 
 - **共享 `CARGO_TARGET_DIR` + `sccache` + `bque run --`**：
-  - 优先调用 `pengj-templates-cli worktree target-dir --dir $baseRepo` 与主工作树共用热 `target/`（兜底 `<ROOT>\.dagu-verify\target\<repo>`）；严禁新建一次性 `--target-dir` 或删除共享 `target/`。
+  - 优先调用 `pengj-templates-cli worktree target-dir --dir $baseRepo` 与主工作树共用热 `target/`（仅当 CLI 缺失时才兜底 `<ROOT>\.dagu-verify\target\<repo>`，严禁对符号链接到其他盘的仓库硬编码 `.dagu-verify\target\<repo>` 导致跨盘重复占满主力盘）；严禁新建一次性 `--target-dir` 或删除共享 `target/`。
+  - **验证收尾自清理 + 本机 OS 定时防线**：Windows 与 WSL2 验证步骤结束前（含失败路径）统一执行 `pengj-templates-cli target prune --auto --target-dir <sharedTarget>`（遵守 `.cargo-lock` 非阻塞避让与 24h 热保护窗，不影响下一轮秒级增量重试）；并在物理机 Windows 与 WSL2 内分别执行 `pengj-templates-cli target schedule install --root <ROOT>` 建立 OS 级无人值守定时清扫，彻底防止沉睡仓库与 `.dagu-verify/target/*` 静默撑爆磁盘。
   - 若本机已安装 `sccache`，自动启用 `$env:RUSTC_WRAPPER = "sccache"`；重型构建统一通过 `bque run --` 排队调度，避免打爆物理机。
   - **满血并发红线（严禁防御性砍线程）**：**严禁**在 Dagu 脚本中硬编码 `CARGO_BUILD_JOBS=1/2/4`、`--build-jobs 1/2`、`-j 4/6` 或 `--test-threads=2/4`。默认不设并发上限，让 Cargo 与 `cargo-nextest` 吃满主机全部线程；GPU/壁钟敏感用例一律通过仓库 `.config/nextest.toml` 的 `test-groups`（`max-threads = 1`）精确串行，绝不允许全局砍线程。
   - **保护共享 `target/` 编译指纹**：共用 `CARGO_TARGET_DIR` 时严禁私自覆写 `CARGO_PROFILE_DEV_DEBUG`、`CARGO_PROFILE_TEST_DEBUG` 或强制清空 `$env:RUSTC_WRAPPER = ""`，避免反复击穿同仓所有任务的增量缓存指纹。

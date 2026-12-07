@@ -31,6 +31,11 @@ accepted
    - `just clean-stale` 提供按需入口（支持 `--dry-run` / `--keep-days` / `--max-size`）；`just doctor` 在体积超限或低盘压时给出非阻断 `warn`，`just doctor --fix` 顺手执行一次非阻塞修剪。
 5. **本机与项目策略通过环境变量/参数覆盖**：支持 `PENGJ_TARGET_PRUNE=0`、`PENGJ_TARGET_KEEP_DAYS`、`PENGJ_TARGET_MAX_GB`、`PENGJ_TARGET_COOLDOWN_DAYS`、`PENGJ_TARGET_HOT_HOURS` 按机调整；项目自建在 `target/` 内的可重建子目录（如 `debug/test-data`）可通过 `--extra-dir` 或 `PENGJ_TARGET_EXTRA_DIRS` 声明式纳入按龄/LRU 回收（严格校验相对路径防穿越），不向模板引擎硬编码具体项目路径。
 
+6. **独立缓存目录修剪、跨仓批量清扫与 OS 级无人值守定时防线（2026-12 演进）**：
+   - `just build/check/test` 末尾的 `--auto` 挂点无法覆盖项目自定义配方（如 `just showcase` / `just parity`）、IDE `rust-analyzer`、直接 `cargo` 调用、失败退出的构建、沉睡仓库以及 Dagu 独立共享缓存目录（Windows `.dagu-verify/target/*`、WSL2 `~/dagu-verify/target/*`）。
+   - `pengj-templates-cli target prune --target-dir <PATH>` 支持直接修剪任意独立 `target/` 目录；`pengj-templates-cli target sweep --root <DIR>...` 一次自动发现并清扫工作区下全部项目 `target/` 与 `.dagu-verify/target/*`（默认跳过符号链接防跨盘重复）。
+   - `pengj-templates-cli target schedule install|status|remove` 通过 OS 原生调度器建立不依赖 Dagu 常驻的兜底防线：Windows 注册当前用户级 `schtasks` 计划任务（通过 `platform_data_dir()` 下的 PowerShell 包装脚本静默运行，绕开 `/TR` 261 字符上限且无需管理员权限）；Linux / WSL2 优先注册 `systemd --user` timer（`Persistent=true` 错过补跑），无用户级 systemd 时回退 `crontab`。
+
 ## Considered Options
 
 - **封装 `cargo-sweep`**：需要 `setup` 额外装二进制，且工具本身缺乏维护、无法直接感知本模板的 `worktree` 共享目录与双语/`--json` 契约，否决。

@@ -21,6 +21,7 @@ pub(crate) mod setup_tools;
 pub mod subrepo;
 pub mod subrepo_check;
 pub mod target_prune;
+pub mod target_schedule;
 pub mod test_partitions;
 pub(crate) mod toml_merge;
 pub mod worktree;
@@ -64,9 +65,15 @@ pub use subrepo_check::{
 };
 pub use target_prune::{
     PruneOutcome, PruneTrigger, TargetHealthSnapshot, TargetPruneOptions, TargetPruneReport,
-    disk_pressure_threshold, format_bytes, format_prune_auto_line, format_prune_report,
+    TargetSweepReport, discover_sweep_targets, disk_pressure_threshold, format_bytes,
+    format_prune_auto_line, format_prune_report, format_sweep_auto_line, format_sweep_report,
     inspect_target_health, is_disk_under_pressure, parse_size_bytes, prune_target,
-    prune_target_with_context, resolve_target_dir,
+    prune_target_dir, prune_target_with_context, resolve_target_dir, sweep_targets,
+};
+pub use target_schedule::{
+    DEFAULT_SCHEDULE_INTERVAL_HOURS, SCHEDULE_TASK_NAME, SYSTEMD_UNIT_NAME, TargetScheduleOptions,
+    TargetScheduleStatus, format_schedule_status, install_target_schedule,
+    query_target_schedule_status, remove_target_schedule,
 };
 pub use test_partitions::{
     GhaMatrix, GhaMatrixEntry, PartitionPlan, PlanMode, RunPartitionOptions, TEST_PARTITIONS_REL,

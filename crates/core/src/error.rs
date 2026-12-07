@@ -58,6 +58,9 @@ pub enum CoreError {
 
     #[error("git 命令失败: {0}")]
     Git(String),
+
+    #[error("定时清扫配置或调度失败: {0}")]
+    TargetSchedule(String),
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;
