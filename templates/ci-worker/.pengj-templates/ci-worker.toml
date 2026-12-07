@@ -12,6 +12,10 @@
 #   - When triggered (`repository_dispatch` `run-ci` or `gh workflow run ci-run.yml`), the
 #     worker reads this file at the target SHA, expands a dynamic GitHub Actions matrix,
 #     runs every selected job, and reports native Commit Statuses (`ci/<job.id>`).
+#   - For lightweight prototype or one-off debugging runs, trigger `adhoc-run.yml` on the
+#     worker fork with `-f cmd='...'` and optional `-f env_preset=<job.id>` to reuse that
+#     `[[job]]`'s runner, apt packages, setup commands, env vars, and read-only cache without
+#     reporting Commit Statuses.
 #   - When `[release]` is configured, trigger `release-run.yml` (Cloud Release Runner) to
 #     build, verify, package, and publish GitHub Releases back to the private repository.
 #
@@ -36,7 +40,8 @@
 #   setup_commands      — optional pre-run shell commands (e.g. service/runtime setup)
 #   commands            — list of commands executed in order (required unless `use_test_partitions = true`)
 #   [job.env]           — optional map of environment variables for this job
-#   [[job.extra_cache]] — optional extra cache entries `{ path = "...", key_prefix = "..." }`
+#   [[job.extra_cache]] — optional repeatable extra cache entries (multiple blocks allowed per job):
+#                         `{ path = "...", key_prefix = "..." }`
 #
 # Optional `[release]` & `[[release.target]]` (for Cloud Release Runner `release-run.yml`):
 #   tag_prefix          — optional Git tag prefix (default: "v")
@@ -57,6 +62,9 @@
 #   - 该 Fork 仓库仅需配置两个 Actions Secrets：`TARGET_REPO` 与 `TARGET_TOKEN`，禁止改代码。
 #   - 触发后（`repository_dispatch` `run-ci` 或 `gh workflow run ci-run.yml`），代理仓按目标
 #     SHA 读取本文件，展开动态 GitHub Actions 矩阵并逐项回写原生 Commit Status（`ci/<job.id>`）。
+#   - 轻量原型验证或临时单点排查可触发代理仓的 `adhoc-run.yml`：传入 `-f cmd='...'` 及可选
+#     `-f env_preset=<job.id>`，自动复用对应 `[[job]]` 的 Runner、apt 依赖、setup 命令、环境
+#     变量与只读缓存，不回写 Commit Status 且不打断常规 CI。
 #   - 配置 `[release]` 后，可触发 `release-run.yml`（Cloud Release Runner）在云端完成构建、
 #     校验、打包，并自动创建目标私有仓库的 GitHub Release 与 `SHA256SUMS.txt`。
 #
@@ -81,7 +89,8 @@
 #   setup_commands      —— 可选，主命令前执行的环境准备命令（如运行时/服务初始化）
 #   commands            —— 按顺序执行的主命令列表（未启用 `use_test_partitions` 时必填）
 #   [job.env]           —— 可选，本作业运行期注入的环境变量表
-#   [[job.extra_cache]] —— 可选，额外缓存目录 `{ path = "...", key_prefix = "..." }`
+#   [[job.extra_cache]] —— 可选，额外缓存目录数组表（同一 job 下可重复声明多条）：
+#                          `{ path = "...", key_prefix = "..." }`
 #
 # 可选 `[release]` 与 `[[release.target]]`（供 Cloud Release Runner `release-run.yml` 使用）：
 #   tag_prefix          —— 可选，Git Tag 前缀（默认 `"v"`）
