@@ -17,14 +17,19 @@
 #     `[[job]]`'s runner, apt packages, setup commands, env vars, and read-only cache without
 #     reporting Commit Statuses.
 #   - When `[release]` is configured, trigger `release-run.yml` (Cloud Release Runner) to
-#     build, verify, package, and publish GitHub Releases back to the private repository.
+#     build, verify, package, and publish GitHub Releases back to the private repository
+#     (and optionally mirror assets to `public_release_repo` and generate incremental
+#     update manifests via `[release.delta]`).
 #
 # Top-level fields:
-#   version    — schema version (currently 1)
-#   toolchain  — optional Rust toolchain override (defaults to `rust-toolchain.toml`)
-#   submodules — optional checkout mode: "none" (default) | "shallow" | "recursive"
-#   dep_guard  — optional fast guard command run as `ci/dep-guard`
-#   [gate]     — optional `{ enabled = true, rustfmt = true }`
+#   version             — schema version (currently 1)
+#   toolchain           — optional Rust toolchain override (defaults to `rust-toolchain.toml`)
+#   submodules          — optional checkout mode: "none" (default) | "shallow" | "recursive"
+#   dep_guard           — optional fast guard command run as `ci/dep-guard`
+#   default_branch      — optional default branch name override (defaults to GitHub repo's default branch)
+#   save_cache_branches — optional list of branch names allowed to write/update CI caches (defaults to `[default_branch]`)
+#   full_run_paths      — optional path/glob patterns whose changes force a full CI run (bypassing `job.paths` filtering)
+#   [gate]              — optional `{ enabled = true, rustfmt = true }`
 #
 # Available fields per `[[job]]`:
 #   id                  — unique job identifier (ASCII `[a-z0-9_-]`, reported as `ci/<id>`)
@@ -34,9 +39,12 @@
 #   timeout_minutes     — optional timeout in minutes (default: 30)
 #   apt_packages        — optional Linux apt packages installed before running commands
 #   rust_cache          — optional boolean enabling `Swatinem/rust-cache` (default: true)
+#   cache_shared_key    — optional shared cache key suffix for `Swatinem/rust-cache` (defaults to job `id`)
+#   save_cache          — optional boolean overriding whether this job may save CI cache on the current branch
 #   sccache             — optional boolean enabling `sccache` (default: false)
 #   nextest             — optional boolean installing `cargo-nextest` (default: false)
 #   use_test_partitions — optional boolean expanding `.pengj-templates/test-partitions.toml`
+#   paths               — optional path/glob patterns restricting when this job runs on non-default branches
 #   setup_commands      — optional pre-run shell commands (e.g. service/runtime setup)
 #   commands            — list of commands executed in order (required unless `use_test_partitions = true`)
 #   [job.env]           — optional map of environment variables for this job
@@ -47,10 +55,23 @@
 #   tag_prefix          — optional Git tag prefix (default: "v")
 #   name_template       — optional GitHub Release title template (default: "{tag}")
 #   stamp_cargo_version — optional boolean updating root Cargo.toml `[package].version` before build (default: true)
+#   public_release_repo — optional public mirror repository (`owner/repo`) to also publish release assets
 #   target.id           — unique release target identifier (ASCII `[a-z0-9_-]`)
 #   target.runs_on      — GitHub-hosted runner label (e.g. `windows-latest`, `ubuntu-24.04`)
 #   target.commands     — build, verify, and packaging commands executed in order
 #   target.assets       — glob patterns of release artifacts to upload (unified `SHA256SUMS.txt` is auto-generated)
+#   target.delta_root   — optional relative path to the packaged flat app root consumed by `[release.delta]`
+#
+# Optional `[release.delta]` (incremental update manifest & sliding-window patches via `pengj-updater`):
+#   enabled              — boolean enabling delta manifest/patch generation (default: false)
+#   window               — historical release sliding window size K (default: 3, range: 1..=10)
+#   patch_threshold      — max patch-to-archive size ratio before omitting a delta (default: 0.70, range: (0, 1])
+#   compression          — archive/patch compression codec: "lz" (default) | "none"
+#   immutable_components — optional list of component/path prefixes reused across releases when unchanged
+#   delta_targets        — optional list of relative file paths eligible for binary delta patches
+#   manifest_prefix      — optional filename prefix for generated manifests (default: "update-manifest")
+#   updater_repo         — optional `pengj-updater` repository override (`owner/repo`)
+#   updater_rev          — optional `pengj-updater` Git revision/tag pin
 {%- else %}
 # .pengj-templates/ci-worker.toml —— 私有仓库公开代理 CI 与云端发版作业清单（Worker Manifest）
 #
@@ -66,14 +87,18 @@
 #     `-f env_preset=<job.id>`，自动复用对应 `[[job]]` 的 Runner、apt 依赖、setup 命令、环境
 #     变量与只读缓存，不回写 Commit Status 且不打断常规 CI。
 #   - 配置 `[release]` 后，可触发 `release-run.yml`（Cloud Release Runner）在云端完成构建、
-#     校验、打包，并自动创建目标私有仓库的 GitHub Release 与 `SHA256SUMS.txt`。
+#     校验、打包，并自动创建目标私有仓库的 GitHub Release 与 `SHA256SUMS.txt`（可选同步
+#     发布到 `public_release_repo`，并通过 `[release.delta]` 生成增量更新清单与差分补丁）。
 #
 # 顶层字段：
-#   version    —— 配置格式版本（当前为 1）
-#   toolchain  —— 可选，Rust 工具链覆盖（默认自动读取仓库根 `rust-toolchain.toml`）
-#   submodules —— 可选，子模块检出模式："none"（默认）| "shallow" | "recursive"
-#   dep_guard  —— 可选，依赖红线快速检查命令（回写 `ci/dep-guard`）
-#   [gate]     —— 可选，`{ enabled = true, rustfmt = true }`
+#   version             —— 配置格式版本（当前为 1）
+#   toolchain           —— 可选，Rust 工具链覆盖（默认自动读取仓库根 `rust-toolchain.toml`）
+#   submodules          —— 可选，子模块检出模式："none"（默认）| "shallow" | "recursive"
+#   dep_guard           —— 可选，依赖红线快速检查命令（回写 `ci/dep-guard`）
+#   default_branch      —— 可选，默认主分支名覆盖（默认自动读取 GitHub 仓库默认分支）
+#   save_cache_branches —— 可选，允许写入/刷新 CI 缓存的分支名列表（默认 `[default_branch]`）
+#   full_run_paths      —— 可选，命中时强制触发全量 CI（跳过 `job.paths` 过滤）的路径/glob 列表
+#   [gate]              —— 可选，`{ enabled = true, rustfmt = true }`
 #
 # 每个 `[[job]]` 可用字段：
 #   id                  —— 作业唯一标识（ASCII `[a-z0-9_-]`，回写为 `ci/<id>`）
@@ -83,9 +108,12 @@
 #   timeout_minutes     —— 可选，超时分钟数（默认 30）
 #   apt_packages        —— 可选，Linux 作业前置安装的 apt 包列表
 #   rust_cache          —— 可选，是否启用 `Swatinem/rust-cache`（默认 true）
+#   cache_shared_key    —— 可选，`Swatinem/rust-cache` 共享缓存 key 后缀（默认同作业 `id`）
+#   save_cache          —— 可选，覆盖本作业在当前分支是否写入 CI 缓存
 #   sccache             —— 可选，是否启用 `sccache`（默认 false）
 #   nextest             —— 可选，是否安装 `cargo-nextest`（默认 false）
 #   use_test_partitions —— 可选，为 true 时直接展开 `.pengj-templates/test-partitions.toml`
+#   paths               —— 可选，非默认分支按变更路径按需触发本作业的路径/glob 列表
 #   setup_commands      —— 可选，主命令前执行的环境准备命令（如运行时/服务初始化）
 #   commands            —— 按顺序执行的主命令列表（未启用 `use_test_partitions` 时必填）
 #   [job.env]           —— 可选，本作业运行期注入的环境变量表
@@ -96,10 +124,23 @@
 #   tag_prefix          —— 可选，Git Tag 前缀（默认 `"v"`）
 #   name_template       —— 可选，GitHub Release 标题模板（默认 `"{tag}"`，支持 `{version}` / `{tag}`）
 #   stamp_cargo_version —— 可选，构建前是否同步覆写根 `Cargo.toml` 的 `[package].version`（默认 true）
+#   public_release_repo —— 可选，公开镜像发版仓库（`owner/repo`），同步上传 Release 资产
 #   target.id           —— 发布目标唯一标识（ASCII `[a-z0-9_-]`）
 #   target.runs_on      —— GitHub Actions runner 标签（如 `windows-latest`、`ubuntu-24.04`）
 #   target.commands     —— 按顺序执行的构建、校验与打包命令列表
 #   target.assets       —— 待上传至 GitHub Release 的产物 glob 列表（自动汇总生成 `SHA256SUMS.txt`）
+#   target.delta_root   —— 可选，打包后供 `[release.delta]` 消费的扁平应用根目录相对路径
+#
+# 可选 `[release.delta]`（基于 `pengj-updater` 的增量更新清单与滑动窗口差分配置）：
+#   enabled              —— 是否启用增量清单与差分补丁生成（默认 false）
+#   window               —— 历史基线滑动窗口大小 K（默认 `3`，范围 `1..=10`）
+#   patch_threshold      —— 差分补丁占目标压缩包的最大体积比例，超出则自动省略（默认 `0.70`，范围 `(0, 1]`）
+#   compression          —— 归档与补丁压缩算法：`"lz"`（默认）| `"none"`
+#   immutable_components —— 可选，内容未变时跨版本复用历史不可变 URL 的组件或路径前缀列表
+#   delta_targets        —— 可选，参与二进制差分补丁生成的相对文件路径列表
+#   manifest_prefix      —— 可选，生成清单的文件名前缀（默认 `"update-manifest"`）
+#   updater_repo         —— 可选，`pengj-updater` 仓库覆盖（`owner/repo`）
+#   updater_rev          —— 可选，`pengj-updater` Git 提交或标签锁定
 {%- endif %}
 # PENGJ_TEMPLATE_END
 

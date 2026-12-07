@@ -23,6 +23,9 @@ import '.pengj-templates/just/worktree.just'
 {% if "rust-ci" in layers %}
 import '.pengj-templates/just/rust-ci.just'
 {% endif -%}
+{% if "delta-release" in layers %}
+import '.pengj-templates/just/delta-release.just'
+{% endif -%}
 {% if options["just_recipes"] is defined %}
 {% if options["just_recipes"] == "rust" %}
 import '.pengj-templates/just/rust.just'

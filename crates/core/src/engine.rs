@@ -5251,8 +5251,7 @@ description = \"x\"
         assert!(ws_cargo.contains("non_snake_case = \"allow\""));
         assert!(ws_cargo.contains("non_camel_case_types = \"allow\""));
         assert!(ws_cargo.contains("non_upper_case_globals = \"allow\""));
-        let ws_tc =
-            std::fs::read_to_string(tmp.join("cp_ws").join("rust-toolchain.toml")).unwrap();
+        let ws_tc = std::fs::read_to_string(tmp.join("cp_ws").join("rust-toolchain.toml")).unwrap();
         assert!(ws_tc.contains("profile = \"minimal\""));
 
         // 2. With chinese_programming = true (en, rust layer)
@@ -6878,6 +6877,8 @@ body
             "rust-workspace",
             "subrepo",
             "worktree",
+            "ci-worker",
+            "delta-release",
         ]
         .iter()
         .map(|s| (*s).to_string())
@@ -7711,6 +7712,125 @@ body
                 );
             }
         }
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    #[test]
+    fn delta_release_layer_end_to_end_generate_add_layer_and_update_ignore() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("templates");
+        let templates = Templates::new(&root);
+        let tmp =
+            std::env::temp_dir().join(format!("pengj-delta-release-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        // 1. 生成中英两版项目，验证层依赖、技能声明式联动、justfile 导入与双向语言审计
+        for (name, lang_str, expected_lang) in [
+            ("delta_zh", "zh", crate::i18n_audit::Lang::Zh),
+            ("delta_en", "en", crate::i18n_audit::Lang::En),
+        ] {
+            let mut options = BTreeMap::new();
+            options.insert("skill_lang".to_string(), serde_json::json!(lang_str));
+            options.insert("skills".to_string(), serde_json::json!(["git-workflow"]));
+            let layers = vec!["agent".to_string(), "delta-release".to_string()];
+            generate(&templates, name, &layers, options, &tmp).unwrap();
+
+            let proj = tmp.join(name);
+            assert!(proj.join(".pengj-templates/delta-release.toml").is_file());
+            assert!(
+                proj.join(".pengj-templates/just/delta-release.just")
+                    .is_file()
+            );
+            assert!(proj.join(".pengj-templates/ci-worker.toml").is_file());
+            assert!(
+                proj.join(".agents/skills/delta-release/SKILL.md").is_file(),
+                "{name} 应通过 layer.toml 声明式联动生成 delta-release 技能"
+            );
+
+            let justfile = std::fs::read_to_string(proj.join("justfile")).unwrap();
+            assert!(
+                justfile.contains("import '.pengj-templates/just/delta-release.just'"),
+                "{name} 的 justfile 必须条件导入 delta-release.just"
+            );
+
+            let audit = crate::i18n_audit::audit_generated(&proj, expected_lang);
+            assert!(
+                !audit.has_violations(),
+                "{name} 双向语言审计违规: {:?}",
+                audit.findings
+            );
+        }
+
+        // 2. 验证 update_ignore：刷新受管说明块，冻结块外用户配置值
+        let proj = tmp.join("delta_zh");
+        let cfg_path = proj.join(".pengj-templates/delta-release.toml");
+        let custom_content = "# PENGJ_TEMPLATE_START\n# 旧的过期说明\n# PENGJ_TEMPLATE_END\n\nchannel = \"beta\"\nwindow = 5\npatch_threshold = 0.65\ncompression = \"none\"\nmanifest_prefix = \"custom-manifest\"\nimmutable_components = [\"runtime\"]\ndelta_targets = [\"myapp\"]\n";
+        std::fs::write(&cfg_path, custom_content).unwrap();
+
+        update_project(&templates, &proj).unwrap();
+        let after = std::fs::read_to_string(&cfg_path).unwrap();
+        assert!(!after.contains("旧的过期说明"), "受管说明块应被模板刷新");
+        assert!(
+            after.contains("channel = \"beta\""),
+            "用户配置值必须冻结保留"
+        );
+        assert!(after.contains("window = 5"), "用户配置值必须冻结保留");
+        assert!(
+            after.contains("delta_targets = [\"myapp\"]"),
+            "用户配置值必须冻结保留"
+        );
+
+        // 3. 验证 add_layer：存量项目增量接入 delta-release
+        let mut opts = BTreeMap::new();
+        opts.insert("skill_lang".to_string(), serde_json::json!("zh"));
+        generate(
+            &templates,
+            "existing_app",
+            &[
+                "common".to_string(),
+                "agent".to_string(),
+                "just".to_string(),
+            ],
+            opts,
+            &tmp,
+        )
+        .unwrap();
+        let existing = tmp.join("existing_app");
+        assert!(
+            !existing
+                .join(".pengj-templates/delta-release.toml")
+                .exists()
+        );
+
+        add_layers_to_project(
+            &templates,
+            &existing,
+            &["delta-release".to_string()],
+            &UpdateOptions::default(),
+        )
+        .unwrap();
+        assert!(
+            existing
+                .join(".pengj-templates/delta-release.toml")
+                .is_file()
+        );
+        assert!(
+            existing
+                .join(".pengj-templates/just/delta-release.just")
+                .is_file()
+        );
+        assert!(
+            existing
+                .join(".agents/skills/delta-release/SKILL.md")
+                .is_file()
+        );
+        let existing_just = std::fs::read_to_string(existing.join("justfile")).unwrap();
+        assert!(existing_just.contains("import '.pengj-templates/just/delta-release.just'"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
