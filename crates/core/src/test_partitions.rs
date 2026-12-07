@@ -45,6 +45,9 @@ pub struct TestPartition {
     pub apt_packages: Vec<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// 可选并发分片数（>= 2 时在 `gha-matrix` 中自动展开为 `--partition slice:i/N`）。
+    #[serde(default)]
+    pub shards: Option<u32>,
 }
 
 /// `.pengj-templates/test-partitions.toml` 顶层结构。
@@ -150,6 +153,8 @@ pub struct PartitionPlan {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct GhaMatrixEntry {
     pub name: String,
+    pub partition: String,
+    pub shard_arg: String,
     pub apt_packages: String,
     pub crate_count: usize,
 }
@@ -351,6 +356,7 @@ pub fn resolve_partitions(
             probe: None,
             apt_packages: Vec::new(),
             env: BTreeMap::new(),
+            shards: None,
         };
         return (vec![default_part], Vec::new());
     }
@@ -545,6 +551,31 @@ pub fn plan_partitions(
     ))
 }
 
+/// 从文件逐行读取变更路径并计算测试分区规划（无需调用 `git diff`）。
+pub fn plan_partitions_from_changed_files_file(
+    dir: &Path,
+    changed_files_file: &Path,
+    force_all: bool,
+) -> Result<PartitionPlan> {
+    let config = TestPartitionsConfig::load_or_default(dir)?;
+    let crates = discover_workspace(dir)?;
+    let changed = if force_all {
+        None
+    } else {
+        let raw = std::fs::read_to_string(changed_files_file)?;
+        let files: Vec<String> = raw
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(ToString::to_string)
+            .collect();
+        Some(files)
+    };
+    Ok(compute_plan_from_files(
+        &config, &crates, changed, force_all,
+    ))
+}
+
 /// 自动探测本机默认的对比基线分支（优先 `origin/main` -> `main` -> `HEAD~1`）。
 pub fn detect_default_base(dir: &Path) -> Option<String> {
     for candidate in ["origin/main", "main", "HEAD~1"] {
@@ -642,17 +673,33 @@ fn git_changed_files(
     Ok(Some(files.into_iter().collect()))
 }
 
-/// 将规划结果转换为 GitHub Actions 动态 `matrix` 结构。
+/// 将规划结果转换为 GitHub Actions 动态 `matrix` 结构（支持 `shards >= 2` 自动展开并发分片）。
 pub fn build_gha_matrix(plan: &PartitionPlan) -> GhaMatrix {
-    let include = plan
-        .partitions
-        .iter()
-        .map(|p| GhaMatrixEntry {
-            name: p.name.clone(),
-            apt_packages: p.apt_packages.join(" "),
-            crate_count: p.packages.len(),
-        })
-        .collect();
+    let mut include = Vec::new();
+    for p in &plan.partitions {
+        let apt_packages = p.apt_packages.join(" ");
+        let crate_count = p.packages.len();
+        let shards = p.shards.unwrap_or(1);
+        if shards >= 2 {
+            for idx in 1..=shards {
+                include.push(GhaMatrixEntry {
+                    name: format!("{} ({idx}/{shards})", p.name),
+                    partition: p.name.clone(),
+                    shard_arg: format!("--partition slice:{idx}/{shards}"),
+                    apt_packages: apt_packages.clone(),
+                    crate_count,
+                });
+            }
+        } else {
+            include.push(GhaMatrixEntry {
+                name: p.name.clone(),
+                partition: p.name.clone(),
+                shard_arg: String::new(),
+                apt_packages,
+                crate_count,
+            });
+        }
+    }
     GhaMatrix { include }
 }
 
@@ -835,6 +882,7 @@ mod tests {
                     probe: None,
                     apt_packages: Vec::new(),
                     env: BTreeMap::new(),
+                    shards: None,
                 },
                 TestPartition {
                     name: "widgets".to_string(),
@@ -845,6 +893,7 @@ mod tests {
                     probe: None,
                     apt_packages: Vec::new(),
                     env: BTreeMap::new(),
+                    shards: None,
                 },
                 TestPartition {
                     name: "app".to_string(),
@@ -855,6 +904,7 @@ mod tests {
                     probe: None,
                     apt_packages: vec!["mesa-vulkan-drivers".to_string()],
                     env: BTreeMap::new(),
+                    shards: None,
                 },
             ],
         }
@@ -927,5 +977,85 @@ mod tests {
         // app-bin 是纯二进制包，不应生成 cargo test --doc 命令
         assert_eq!(cmds.len(), 1);
         assert_eq!(cmds[0][1], "nextest");
+    }
+
+    #[test]
+    fn gha_matrix_expands_shards_when_ge_two_and_preserves_unsharded() {
+        let mut cfg = sample_config();
+        cfg.partitions[0].shards = None;
+        cfg.partitions[1].shards = Some(1);
+        cfg.partitions[2].shards = Some(3);
+
+        let plan = compute_plan_from_files(&cfg, &sample_crates(), None, true);
+        let matrix = build_gha_matrix(&plan);
+        assert_eq!(matrix.include.len(), 5);
+
+        assert_eq!(matrix.include[0].name, "core");
+        assert_eq!(matrix.include[0].partition, "core");
+        assert_eq!(matrix.include[0].shard_arg, "");
+
+        assert_eq!(matrix.include[1].name, "widgets");
+        assert_eq!(matrix.include[1].partition, "widgets");
+        assert_eq!(matrix.include[1].shard_arg, "");
+
+        for idx in 1..=3u32 {
+            let entry = &matrix.include[1 + idx as usize];
+            assert_eq!(entry.name, format!("app ({idx}/3)"));
+            assert_eq!(entry.partition, "app");
+            assert_eq!(entry.shard_arg, format!("--partition slice:{idx}/3"));
+            assert_eq!(entry.apt_packages, "mesa-vulkan-drivers");
+            assert_eq!(entry.crate_count, 1);
+        }
+    }
+
+    #[test]
+    fn plan_partitions_from_changed_files_file_reads_lines_without_git() {
+        let tmp = std::env::temp_dir().join(format!(
+            "pengj-test-part-changed-file-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("crates/core-math/src")).unwrap();
+        std::fs::create_dir_all(tmp.join("crates/ui-widgets/src")).unwrap();
+        std::fs::create_dir_all(tmp.join(".pengj-templates")).unwrap();
+
+        std::fs::write(
+            tmp.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/*\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.join("crates/core-math/Cargo.toml"),
+            "[package]\nname = \"core-math\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )
+        .unwrap();
+        std::fs::write(tmp.join("crates/core-math/src/lib.rs"), "").unwrap();
+        std::fs::write(
+            tmp.join("crates/ui-widgets/Cargo.toml"),
+            "[package]\nname = \"ui-widgets\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\ncore-math = { path = \"../core-math\" }\n",
+        )
+        .unwrap();
+        std::fs::write(tmp.join("crates/ui-widgets/src/lib.rs"), "").unwrap();
+        std::fs::write(
+            tmp.join(".pengj-templates/test-partitions.toml"),
+            "[[partition]]\nname = \"core\"\npackages = [\"core-math\"]\n\n[[partition]]\nname = \"widgets\"\npackages = [\"ui-widgets\"]\nshards = 2\n",
+        )
+        .unwrap();
+
+        let changed_file = tmp.join("changed.txt");
+        std::fs::write(&changed_file, "\n  crates/ui-widgets/src/lib.rs  \n\n").unwrap();
+
+        let plan = plan_partitions_from_changed_files_file(&tmp, &changed_file, false)
+            .expect("应无需 git 仓库直接从变更文件计算分区");
+        assert_eq!(plan.mode, PlanMode::Affected);
+        let names: Vec<&str> = plan.partitions.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["widgets"]);
+        let matrix = build_gha_matrix(&plan);
+        assert_eq!(matrix.include.len(), 2);
+        assert_eq!(matrix.include[0].name, "widgets (1/2)");
+        assert_eq!(matrix.include[0].partition, "widgets");
+        assert_eq!(matrix.include[0].shard_arg, "--partition slice:1/2");
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

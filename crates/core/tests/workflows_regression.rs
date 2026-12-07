@@ -129,6 +129,14 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(rust_ci.contains("windows_commands:"));
     assert!(rust_ci.contains("windows_nextest:"));
     assert!(rust_ci.contains("rust-toolchain.toml"));
+    assert!(rust_ci.contains("pr_fast_mode:"));
+    assert!(rust_ci.contains("SCCACHE_BUCKET:"));
+    assert!(rust_ci.contains("SCCACHE_S3_KEY_PREFIX="));
+    assert!(rust_ci.contains("SCCACHE_S3_RW_MODE="));
+    assert!(rust_ci.contains("CARGO_PROFILE_DEV_DEBUG:"));
+    assert!(rust_ci.contains("CARGO_PROFILE_TEST_DEBUG:"));
+    assert!(rust_ci.contains("linux-test-${{ matrix.partition || matrix.name }}"));
+    assert!(rust_ci.contains("matrix.shard_arg"));
 
     let adhoc = std::fs::read_to_string(wf_dir.join("adhoc-run-reusable.yml"))
         .expect("缺少 adhoc-run-reusable.yml");
@@ -154,6 +162,8 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(cleanup.contains("workflow_call:"));
     assert!(cleanup.contains("pr_ttl_days:"));
     assert!(cleanup.contains("stale_ttl_days:"));
+    assert!(cleanup.contains("is_sccache_key"));
+    assert!(cleanup.contains("sccache-stale-ttl"));
 
     let release = std::fs::read_to_string(wf_dir.join("release-manual-reusable.yml"))
         .expect("缺少 release-manual-reusable.yml");
