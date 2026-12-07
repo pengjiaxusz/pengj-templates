@@ -522,9 +522,12 @@ enum TestPartCommand {
 enum TargetCommand {
     /// 按龄与自适应低盘压修剪 target/ 陈旧产物（绝不误删近期已编译依赖）
     Prune {
-        /// 项目目录（默认当前目录）
+        /// 项目目录（默认当前目录；传入 --target-dir 时忽略）
         #[arg(short, long, default_value = ".")]
         dir: PathBuf,
+        /// 直接指定独立的 Cargo target/ 目录路径（用于 .dagu-verify/target/<repo> 等独立共享缓存）
+        #[arg(long = "target-dir", value_name = "PATH")]
+        target_dir: Option<PathBuf>,
         /// 自动模式：走冷却期（默认 1 天）与低盘压快路径；遇 CI / 锁忙静默跳过
         #[arg(long)]
         auto: bool,
@@ -553,6 +556,99 @@ enum TargetCommand {
         #[arg(long)]
         lang: Option<String>,
         /// 以 JSON 格式输出结构化报告（键名恒为英文）
+        #[arg(long)]
+        json: bool,
+    },
+    /// 跨仓批量清扫工作区根目录下所有项目 target/ 及 .dagu-verify/target/*（默认跳过符号链接防跨盘重复）
+    Sweep {
+        /// 待扫描的工作区根目录（可重复传入，默认当前目录）
+        #[arg(long = "root", value_name = "DIR")]
+        roots: Vec<PathBuf>,
+        /// 是否穿透符号链接目录（默认 false）
+        #[arg(long = "follow-links")]
+        follow_links: bool,
+        /// 自动模式：走冷却期与低盘压快路径；仅在实际回收空间时打印单行摘要
+        #[arg(long)]
+        auto: bool,
+        /// 预览模式：仅统计预计可回收空间，不删除任何文件
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+        /// 活跃依赖产物保留天数（默认 14）
+        #[arg(long = "keep-days")]
+        keep_days: Option<u64>,
+        /// incremental/ 增量会话保留天数（默认 3）
+        #[arg(long = "incremental-keep-days")]
+        incremental_keep_days: Option<u64>,
+        /// 单仓 target/ 容量上限（如 20G、512M；默认 20G）
+        #[arg(long = "max-size")]
+        max_size: Option<String>,
+        /// `--auto` 冷却周期天数（默认 1）
+        #[arg(long = "cooldown-days")]
+        cooldown_days: Option<u64>,
+        /// 常规热产物保护窗口小时数（默认 24）
+        #[arg(long = "hot-protect-hours")]
+        hot_protect_hours: Option<u64>,
+        /// 额外纳入回收的相对子目录（可重复）
+        #[arg(long = "extra-dir", value_name = "RELPATH")]
+        extra_dirs: Vec<String>,
+        /// 覆盖输出语言：zh / en（默认 zh）
+        #[arg(long)]
+        lang: Option<String>,
+        /// 以 JSON 格式输出结构化报告
+        #[arg(long)]
+        json: bool,
+    },
+    /// 管理本机 OS 级无人值守定时清扫（Windows Task Scheduler / Linux systemd --user / crontab）
+    Schedule {
+        #[command(subcommand)]
+        command: TargetScheduleCommand,
+    },
+}
+
+#[derive(Subcommand, Clone)]
+enum TargetScheduleCommand {
+    /// 安装或更新本机定时清扫任务（默认每 6 小时后台静默执行 target sweep --auto）
+    Install {
+        /// 待定时清扫的工作区根目录（可重复传入）
+        #[arg(long = "root", value_name = "DIR", required = true)]
+        roots: Vec<PathBuf>,
+        /// 调度间隔小时数（1..=24，默认 6）
+        #[arg(long = "interval-hours", default_value_t = pengj_core::DEFAULT_SCHEDULE_INTERVAL_HOURS)]
+        interval_hours: u32,
+        /// 是否穿透符号链接目录（默认 false）
+        #[arg(long = "follow-links")]
+        follow_links: bool,
+        /// 可选覆盖单仓容量上限（如 20G）
+        #[arg(long = "max-size")]
+        max_size: Option<String>,
+        /// 可选覆盖活跃产物保留天数
+        #[arg(long = "keep-days")]
+        keep_days: Option<u64>,
+        /// 可选覆盖自动冷却天数
+        #[arg(long = "cooldown-days")]
+        cooldown_days: Option<u64>,
+        /// 覆盖输出语言：zh / en（默认 zh）
+        #[arg(long)]
+        lang: Option<String>,
+        /// 以 JSON 格式输出状态
+        #[arg(long)]
+        json: bool,
+    },
+    /// 查看本机定时清扫任务状态与最近一次执行记录
+    Status {
+        /// 覆盖输出语言：zh / en（默认 zh）
+        #[arg(long)]
+        lang: Option<String>,
+        /// 以 JSON 格式输出状态
+        #[arg(long)]
+        json: bool,
+    },
+    /// 卸载本机定时清扫任务与包装脚本
+    Remove {
+        /// 覆盖输出语言：zh / en（默认 zh）
+        #[arg(long)]
+        lang: Option<String>,
+        /// 以 JSON 格式输出状态
         #[arg(long)]
         json: bool,
     },
@@ -1763,10 +1859,20 @@ fn display_path(path: &Path) -> String {
     }
 }
 
+fn parse_optional_lang(lang: Option<String>) -> anyhow::Result<Option<pengj_core::Lang>> {
+    match lang {
+        Some(raw) => Ok(Some(pengj_core::Lang::parse(&raw).ok_or_else(|| {
+            anyhow::anyhow!("不支持的语言: {raw}（可选 zh / en）")
+        })?)),
+        None => Ok(None),
+    }
+}
+
 fn cmd_target(cmd: TargetCommand) -> anyhow::Result<()> {
     match cmd {
         TargetCommand::Prune {
             dir,
+            target_dir,
             auto,
             dry_run,
             keep_days,
@@ -1785,12 +1891,62 @@ fn cmd_target(cmd: TargetCommand) -> anyhow::Result<()> {
                 ),
                 None => None,
             };
-            let parsed_lang = match lang {
+            let parsed_lang = parse_optional_lang(lang)?;
+            let opts = pengj_core::TargetPruneOptions {
+                auto,
+                dry_run,
+                keep_days,
+                incremental_keep_days,
+                max_size_bytes,
+                cooldown_days,
+                hot_protect_hours,
+                extra_dirs,
+                lang: parsed_lang,
+                ..Default::default()
+            };
+            let report = if let Some(explicit_target) = target_dir {
+                pengj_core::prune_target_dir(&explicit_target, &opts)?
+            } else {
+                pengj_core::prune_target(&dir, &opts)?
+            };
+            let out_lang = pengj_core::Lang::parse(&report.lang).unwrap_or(pengj_core::Lang::Zh);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else if auto {
+                if let Some(line) = pengj_core::format_prune_auto_line(&report, out_lang) {
+                    println!("{line}");
+                }
+            } else {
+                println!("{}", pengj_core::format_prune_report(&report, out_lang));
+            }
+            Ok(())
+        }
+        TargetCommand::Sweep {
+            roots,
+            follow_links,
+            auto,
+            dry_run,
+            keep_days,
+            incremental_keep_days,
+            max_size,
+            cooldown_days,
+            hot_protect_hours,
+            extra_dirs,
+            lang,
+            json,
+        } => {
+            let max_size_bytes = match max_size {
                 Some(raw) => Some(
-                    pengj_core::Lang::parse(&raw)
-                        .ok_or_else(|| anyhow::anyhow!("不支持的语言: {raw}（可选 zh / en）"))?,
+                    pengj_core::parse_size_bytes(&raw)
+                        .ok_or_else(|| anyhow::anyhow!("无法解析 --max-size 容量值: {raw}"))?,
                 ),
                 None => None,
+            };
+            let parsed_lang = parse_optional_lang(lang)?;
+            let effective_roots = if roots.is_empty() {
+                vec![PathBuf::from(".")]
+            } else {
+                roots
             };
             let opts = pengj_core::TargetPruneOptions {
                 auto,
@@ -1804,19 +1960,74 @@ fn cmd_target(cmd: TargetCommand) -> anyhow::Result<()> {
                 lang: parsed_lang,
                 ..Default::default()
             };
-            let report = pengj_core::prune_target(&dir, &opts)?;
+            let report = pengj_core::sweep_targets(&effective_roots, follow_links, &opts)?;
             let out_lang = pengj_core::Lang::parse(&report.lang).unwrap_or(pengj_core::Lang::Zh);
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else if auto {
-                if let Some(line) = pengj_core::format_prune_auto_line(&report, out_lang) {
+                if let Some(line) = pengj_core::format_sweep_auto_line(&report, out_lang) {
                     println!("{line}");
                 }
             } else {
-                println!("{}", pengj_core::format_prune_report(&report, out_lang));
+                println!("{}", pengj_core::format_sweep_report(&report, out_lang));
             }
             Ok(())
         }
+        TargetCommand::Schedule { command } => match command {
+            TargetScheduleCommand::Install {
+                roots,
+                interval_hours,
+                follow_links,
+                max_size,
+                keep_days,
+                cooldown_days,
+                lang,
+                json,
+            } => {
+                if let Some(raw) = &max_size {
+                    pengj_core::parse_size_bytes(raw)
+                        .ok_or_else(|| anyhow::anyhow!("无法解析 --max-size 容量值: {raw}"))?;
+                }
+                let out_lang = parse_optional_lang(lang)?.unwrap_or(pengj_core::Lang::Zh);
+                let status =
+                    pengj_core::install_target_schedule(&pengj_core::TargetScheduleOptions {
+                        roots,
+                        interval_hours,
+                        cli_path: None,
+                        follow_links,
+                        max_size,
+                        keep_days,
+                        cooldown_days,
+                        lang: out_lang,
+                    })?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&status)?);
+                } else {
+                    println!("{}", pengj_core::format_schedule_status(&status, out_lang));
+                }
+                Ok(())
+            }
+            TargetScheduleCommand::Status { lang, json } => {
+                let out_lang = parse_optional_lang(lang)?.unwrap_or(pengj_core::Lang::Zh);
+                let status = pengj_core::query_target_schedule_status(out_lang)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&status)?);
+                } else {
+                    println!("{}", pengj_core::format_schedule_status(&status, out_lang));
+                }
+                Ok(())
+            }
+            TargetScheduleCommand::Remove { lang, json } => {
+                let out_lang = parse_optional_lang(lang)?.unwrap_or(pengj_core::Lang::Zh);
+                let status = pengj_core::remove_target_schedule(out_lang)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&status)?);
+                } else {
+                    println!("{}", pengj_core::format_schedule_status(&status, out_lang));
+                }
+                Ok(())
+            }
+        },
     }
 }
 

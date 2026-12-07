@@ -1154,6 +1154,262 @@ fn is_env_truthy(key: &str) -> bool {
     })
 }
 
+/// 跨仓批量清扫（`target sweep`）汇总报告
+#[derive(Debug, Clone, Serialize)]
+pub struct TargetSweepReport {
+    /// 传入的扫描根目录列表
+    pub roots: Vec<String>,
+    /// 实际发现并参与扫描的 `target/` 目录数量
+    pub discovered: usize,
+    /// 真正执行修剪并回收了空间的目录数
+    pub pruned_count: usize,
+    /// 被跳过（冷却/锁忙/无陈旧产物等）的目录数
+    pub skipped_count: usize,
+    /// 总回收（或预览预计回收）字节数
+    pub total_reclaimed_bytes: u64,
+    /// 总清理旧增量会话数
+    pub total_removed_incremental: usize,
+    /// 总清理陈旧产物单元组数
+    pub total_removed_units: usize,
+    /// 每个被扫描目录的独立修剪报告
+    pub reports: Vec<TargetPruneReport>,
+    /// 输出语言代码（`zh` / `en`）
+    pub lang: String,
+}
+
+/// 直接对指定 Cargo `target/` 目录执行产物修剪（不依赖项目根或 git worktree 推导）
+pub fn prune_target_dir(target_dir: &Path, opts: &TargetPruneOptions) -> Result<TargetPruneReport> {
+    let lang = opts.lang.unwrap_or(Lang::Zh);
+    let probe_path = if target_dir.is_dir() {
+        target_dir
+    } else {
+        target_dir.parent().unwrap_or(target_dir)
+    };
+    let disk = probe_system_disk_space(probe_path);
+    let env_disabled = is_env_falsy("PENGJ_TARGET_PRUNE");
+    let env_ci = is_env_truthy("CI");
+
+    prune_target_with_context(
+        target_dir,
+        opts,
+        lang,
+        SystemTime::now(),
+        disk,
+        env_disabled,
+        env_ci,
+    )
+}
+
+/// 判断目录是否具备 Cargo `target/` 目录特征（用于独立缓存目录如 `.dagu-verify/target/<repo>` 识别）
+fn looks_like_cargo_target_dir(path: &Path) -> bool {
+    if !path.is_dir() {
+        return false;
+    }
+    if path.join("CACHEDIR.TAG").is_file() || path.join(".rustc_info.json").is_file() {
+        return true;
+    }
+    for profile in ["debug", "release"] {
+        let p = path.join(profile);
+        if p.join(".fingerprint").is_dir()
+            || p.join("build").is_dir()
+            || p.join("incremental").is_dir()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_symlink_entry(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+fn push_unique_target(
+    seen: &mut std::collections::BTreeSet<PathBuf>,
+    out: &mut Vec<PathBuf>,
+    candidate: PathBuf,
+) {
+    let key = fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.clone());
+    if seen.insert(key) {
+        out.push(candidate);
+    }
+}
+
+/// 从一个或多个根目录自动发现全部待清扫的 Cargo `target/` 目录：
+/// 1. 若根目录本身就是 Cargo `target/`，直接收录；
+/// 2. 扫描一级子目录：收录 `<repo>/target`、直接是 Cargo `target/` 的子目录（如 `~/dagu-verify/target/<repo>`）；
+/// 3. 自动深入 `<root>/.dagu-verify/target/*` 与 `<root>/dagu-verify/target/*` 收录独立共享构建缓存；
+/// 4. 默认跳过符号链接目录（除非 `follow_links == true`），避免跨盘重复扫描或误判卷盘压。
+pub fn discover_sweep_targets(roots: &[PathBuf], follow_links: bool) -> Vec<PathBuf> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut targets = Vec::new();
+
+    for root in roots {
+        if !root.is_dir() {
+            continue;
+        }
+        if looks_like_cargo_target_dir(root) {
+            push_unique_target(&mut seen, &mut targets, root.clone());
+            continue;
+        }
+
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        let mut children: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        children.sort();
+
+        for child in children {
+            if !follow_links && is_symlink_entry(&child) {
+                continue;
+            }
+            if !child.is_dir() {
+                continue;
+            }
+            let name = child.file_name().and_then(|n| n.to_str()).unwrap_or("");
+
+            // 识别 Dagu 独立缓存容器：.dagu-verify/target/* 或 dagu-verify/target/*
+            if name == ".dagu-verify" || name == "dagu-verify" {
+                let dagu_target_root = child.join("target");
+                if dagu_target_root.is_dir()
+                    && (follow_links || !is_symlink_entry(&dagu_target_root))
+                {
+                    if looks_like_cargo_target_dir(&dagu_target_root) {
+                        push_unique_target(&mut seen, &mut targets, dagu_target_root);
+                    } else if let Ok(sub_entries) = fs::read_dir(&dagu_target_root) {
+                        let mut sub_dirs: Vec<PathBuf> =
+                            sub_entries.flatten().map(|e| e.path()).collect();
+                        sub_dirs.sort();
+                        for sub in sub_dirs {
+                            if !follow_links && is_symlink_entry(&sub) {
+                                continue;
+                            }
+                            if sub.is_dir() {
+                                push_unique_target(&mut seen, &mut targets, sub);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+
+            // 若直接传入的是类似 ~/dagu-verify/target 的集合目录，一级子目录本身即 Cargo target
+            if looks_like_cargo_target_dir(&child) {
+                push_unique_target(&mut seen, &mut targets, child);
+                continue;
+            }
+
+            // 常规项目仓：<root>/<repo>/target
+            let repo_target = child.join("target");
+            if repo_target.is_dir() && (follow_links || !is_symlink_entry(&repo_target)) {
+                push_unique_target(&mut seen, &mut targets, repo_target);
+            }
+        }
+    }
+
+    targets
+}
+
+/// 对多个根目录下的全部 Cargo `target/` 目录执行批量非阻塞修剪
+pub fn sweep_targets(
+    roots: &[PathBuf],
+    follow_links: bool,
+    opts: &TargetPruneOptions,
+) -> Result<TargetSweepReport> {
+    let lang = opts.lang.unwrap_or(Lang::Zh);
+    let targets = discover_sweep_targets(roots, follow_links);
+    let mut reports = Vec::with_capacity(targets.len());
+    let mut pruned_count = 0usize;
+    let mut skipped_count = 0usize;
+    let mut total_reclaimed_bytes = 0u64;
+    let mut total_removed_incremental = 0usize;
+    let mut total_removed_units = 0usize;
+
+    for target_dir in targets {
+        let rep = prune_target_dir(&target_dir, opts)?;
+        match rep.outcome {
+            PruneOutcome::Pruned | PruneOutcome::DryRun if rep.reclaimed_bytes > 0 => {
+                pruned_count += 1;
+                total_reclaimed_bytes = total_reclaimed_bytes.saturating_add(rep.reclaimed_bytes);
+                total_removed_incremental =
+                    total_removed_incremental.saturating_add(rep.removed_incremental);
+                total_removed_units = total_removed_units.saturating_add(rep.removed_units);
+            }
+            _ => {
+                skipped_count += 1;
+            }
+        }
+        reports.push(rep);
+    }
+
+    Ok(TargetSweepReport {
+        roots: roots.iter().map(|r| r.display().to_string()).collect(),
+        discovered: reports.len(),
+        pruned_count,
+        skipped_count,
+        total_reclaimed_bytes,
+        total_removed_incremental,
+        total_removed_units,
+        reports,
+        lang: lang.as_str().to_string(),
+    })
+}
+
+/// 格式化人类可读的跨仓清扫汇总报告（严格双语，`en` 模式零汉字）
+pub fn format_sweep_report(report: &TargetSweepReport, lang: Lang) -> String {
+    let reclaimed = format_bytes(report.total_reclaimed_bytes);
+    let header = match lang {
+        Lang::En => format!(
+            "[target-sweep] Scanned {} target dirs: reclaimed {reclaimed} across {} dirs ({} incremental sessions, {} stale units; {} skipped).",
+            report.discovered,
+            report.pruned_count,
+            report.total_removed_incremental,
+            report.total_removed_units,
+            report.skipped_count
+        ),
+        Lang::Zh => format!(
+            "[target-sweep] 共扫描 {} 个 target 目录：在 {} 个目录累计回收 {reclaimed}（清理 {} 个旧增量会话、{} 组陈旧产物单元；跳过 {} 个）。",
+            report.discovered,
+            report.pruned_count,
+            report.total_removed_incremental,
+            report.total_removed_units,
+            report.skipped_count
+        ),
+    };
+
+    let mut lines = vec![header];
+    for rep in &report.reports {
+        if rep.reclaimed_bytes > 0 || rep.outcome == PruneOutcome::LockBusy {
+            lines.push(format!("  - {}", format_prune_report(rep, lang)));
+        }
+    }
+    lines.join("\n")
+}
+
+/// `--auto` 模式下的跨仓清扫单行摘要：仅在真正回收了空间时返回非空提示
+pub fn format_sweep_auto_line(report: &TargetSweepReport, lang: Lang) -> Option<String> {
+    if report.total_reclaimed_bytes == 0 {
+        return None;
+    }
+    let reclaimed = format_bytes(report.total_reclaimed_bytes);
+    Some(match lang {
+        Lang::En => format!(
+            "[target-sweep] Reclaimed {reclaimed} across {}/{} target dirs ({} incremental sessions, {} stale units).",
+            report.pruned_count,
+            report.discovered,
+            report.total_removed_incremental,
+            report.total_removed_units
+        ),
+        Lang::Zh => format!(
+            "[target-sweep] 已在 {}/{} 个 target 目录累计回收 {reclaimed}（清理 {} 个旧增量会话、{} 组陈旧产物单元）。",
+            report.pruned_count,
+            report.discovered,
+            report.total_removed_incremental,
+            report.total_removed_units
+        ),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1688,6 +1944,69 @@ mod tests {
         assert_eq!(rep.outcome, PruneOutcome::Pruned);
         assert!(!test_data.join("pid-1001").exists());
         assert!(test_data.join("pid-2002").exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn discover_and_sweep_covers_repos_and_dagu_verify_targets() {
+        let root = std::env::temp_dir().join(format!(
+            "pengj-sweep-test-{}",
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let repo_target = root.join("alpha").join("target");
+        let dagu_target = root.join(".dagu-verify").join("target").join("beta");
+        let old = SystemTime::now() - Duration::from_secs(20 * 86_400);
+
+        write_aged_file(
+            &repo_target.join("debug/incremental/alpha-1/s-old/a.bin"),
+            &vec![b'a'; 4096],
+            old,
+        );
+        write_aged_file(
+            &dagu_target.join("debug/build/beta/0123456789abcdef/out/b.bin"),
+            &vec![b'b'; 8192],
+            old,
+        );
+        write_aged_file(
+            &dagu_target.join("debug/build/beta/0123456789abcdef/fingerprint/f"),
+            b"fp",
+            old,
+        );
+
+        let discovered = discover_sweep_targets(std::slice::from_ref(&root), false);
+        assert_eq!(
+            discovered.len(),
+            2,
+            "应同时发现常规仓库 target 与 .dagu-verify/target/*: {discovered:?}"
+        );
+
+        let report = sweep_targets(
+            std::slice::from_ref(&root),
+            false,
+            &TargetPruneOptions {
+                dry_run: true,
+                lang: Some(Lang::En),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(report.discovered, 2);
+        assert_eq!(report.pruned_count, 2);
+        assert!(report.total_reclaimed_bytes >= 4096 + 8192);
+
+        let en_text = format_sweep_report(&report, Lang::En);
+        assert!(
+            !en_text
+                .chars()
+                .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c)),
+            "英文汇总不应包含汉字: {en_text}"
+        );
+        let zh_text = format_sweep_report(&report, Lang::Zh);
+        assert!(zh_text.contains("共扫描 2 个 target 目录"));
 
         let _ = fs::remove_dir_all(&root);
     }
