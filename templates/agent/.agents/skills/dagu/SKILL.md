@@ -100,6 +100,10 @@ steps:
 - **Shared `CARGO_TARGET_DIR` + `sccache` + `bque run --`**:
   - Prefer `pengj-templates-cli worktree target-dir --dir $baseRepo` to reuse the main worktree's warm `target/` cache (fallback: `<ROOT>\.dagu-verify\target\<repo>`). Never create disposable per-PR target directories and never delete the shared target directory.
   - Enable `$env:RUSTC_WRAPPER = "sccache"` when installed, and serialize heavy Rust builds through `bque run --` to prevent starving the host workstation.
+  - **Full-Throttle Concurrency (No Defensive Throttling)**: **Strictly FORBID** hardcoding `CARGO_BUILD_JOBS=1/2/4`, `--build-jobs 1/2`, `-j 4/6`, or `--test-threads=2/4` in Dagu scripts. Leave concurrency unset so Cargo and `cargo-nextest` saturate all host threads; isolate GPU/wall-clock-sensitive tests strictly via `.config/nextest.toml` `test-groups` (`max-threads = 1`), never by throttling the entire build.
+  - **Protect Shared `target/` Fingerprints**: Never override `CARGO_PROFILE_DEV_DEBUG`, `CARGO_PROFILE_TEST_DEBUG`, or force `$env:RUSTC_WRAPPER = ""` when sharing `CARGO_TARGET_DIR`; inconsistent profile/wrapper overrides invalidate cached fingerprints for every other task sharing that `target/`.
+  - **Consolidate `bque run` & Handle `exit 137` Properly**: Group sequential `clippy` + `nextest` commands within one `bque run` invocation instead of fragmenting into 3-4 separate queue waits. If `bque` Memory Guard terminates a run with `exit 137`, **never** slash `--build-jobs 1`—check for concurrent DAGs or WSL2 memory pressure and retry with `--weight heavy` (exclusive slot).
+  - **No Plaintext Secrets in DAG YAML**: Never embed plaintext `GH_TOKEN` or API keys in DAG scripts; reuse the host's authenticated `gh` session or protected local credential files.
 - **In-place Worktree Reuse (Keep on Failure, Clean on Pass)**:
   - Pin one worktree path per PR/Issue (`<ROOT>\.dagu-verify\worktrees\<repo>-pr-<num>`).
   - On failure, keep the worktree intact so retries run incremental rebuilds in seconds.
@@ -113,7 +117,7 @@ steps:
 Run both Windows native and Linux (WSL2 on the same PC1 host) verification inside the same DAG (sequentially or in two steps) to catch cross-platform path, shell, linker (`ld.lld`), and line-ending issues in seconds without waiting for cloud CI:
 
 - **Step 1 (`verify-win`)**: Native Windows `pwsh` step using shared `CARGO_TARGET_DIR` + `sccache` + `bque run --`.
-- **Step 2 (`verify-wsl`)**: Invoke `wsl.exe -e bash -lc '...'` from a `shell: pwsh` step (using a persistent WSL-side worktree and shared Linux `CARGO_TARGET_DIR` under `~/dagu-verify/target/<repo>` + `sccache` + `bque run --`), ending with its own sentinel `echo "DAGU_STEP_DONE_OK:verify-wsl"`.
+- **Step 2 (`verify-wsl`)**: Wrap the `wsl.exe` invocation inside Windows-side `bque run --scope wsl:<repo> -- wsl.exe -e bash -lc '...'` (because Windows `bque` and WSL2 `bque` maintain separate state directories; wrapping on the Windows side unifies both OSes into one host memory/CPU budget pool and prevents dual-OS `exit 137` collisions). Inside WSL2, use a persistent worktree and shared Linux `CARGO_TARGET_DIR` under `~/dagu-verify/target/<repo>` + `sccache`, ending with its own sentinel `echo "DAGU_STEP_DONE_OK:verify-wsl"`.
 
 ## 6. Remote Formatting Loop & Non-Interactive Windows Session Pitfalls
 
@@ -207,7 +211,11 @@ steps:
 
 - **共享 `CARGO_TARGET_DIR` + `sccache` + `bque run --`**：
   - 优先调用 `pengj-templates-cli worktree target-dir --dir $baseRepo` 与主工作树共用热 `target/`（兜底 `<ROOT>\.dagu-verify\target\<repo>`）；严禁新建一次性 `--target-dir` 或删除共享 `target/`。
-  - 若本机已安装 `sccache`，自动启用 `$env:RUSTC_WRAPPER = "sccache"`；重型构建统一通过 `bque run --` 串行排队，避免打爆物理机。
+  - 若本机已安装 `sccache`，自动启用 `$env:RUSTC_WRAPPER = "sccache"`；重型构建统一通过 `bque run --` 排队调度，避免打爆物理机。
+  - **满血并发红线（严禁防御性砍线程）**：**严禁**在 Dagu 脚本中硬编码 `CARGO_BUILD_JOBS=1/2/4`、`--build-jobs 1/2`、`-j 4/6` 或 `--test-threads=2/4`。默认不设并发上限，让 Cargo 与 `cargo-nextest` 吃满主机全部线程；GPU/壁钟敏感用例一律通过仓库 `.config/nextest.toml` 的 `test-groups`（`max-threads = 1`）精确串行，绝不允许全局砍线程。
+  - **保护共享 `target/` 编译指纹**：共用 `CARGO_TARGET_DIR` 时严禁私自覆写 `CARGO_PROFILE_DEV_DEBUG`、`CARGO_PROFILE_TEST_DEBUG` 或强制清空 `$env:RUSTC_WRAPPER = ""`，避免反复击穿同仓所有任务的增量缓存指纹。
+  - **合并 `bque run` 与规范 `exit 137` 处置**：单步内连续的 `clippy` + `nextest` 应合并进单次 `bque run`，避免拆成 3~4 次独立排队。遇到 `bque` Memory Guard `exit 137` 强杀时，**严禁**靠砍 `--build-jobs 1` 绕过，应排查主机并发 DAG 或 WSL2 内存占用并改用 `--weight heavy` 独占重试。
+  - **严禁在 DAG YAML 写入明文凭证**：禁止在脚本中硬编码明文 `GH_TOKEN` 或 API Key，统一复用本机已登录的 `gh` 会话或受保护凭证文件。
 - **就地 Worktree 复用（失败保留，通过再清）**：
   - 同一 PR/Issue 固定使用 `<ROOT>\.dagu-verify\worktrees\<repo>-pr-<num>`，禁止每次删除重建。
   - 验证失败时保留 worktree 以复用增量指纹；仅在全部验证通过并完成交付后执行 `git worktree remove --force` 与 `git worktree prune`。
@@ -220,7 +228,7 @@ steps:
 在同一 DAG 中串联 Windows 原生与同机 WSL2 Linux 两步验证，秒级覆盖跨平台路径、Shell、链接器（`ld.lld`）与换行符差异，无需等待慢速云端 CI：
 
 - **步骤 1（`verify-win`）**：Windows 原生 `pwsh` 步骤，走共享 `CARGO_TARGET_DIR` + `sccache` + `bque run --`。
-- **步骤 2（`verify-wsl`）**：在 `shell: pwsh` 步骤中调用 `wsl.exe -e bash -lc '...'`（使用 WSL 侧持久化 worktree 与共享 Linux `CARGO_TARGET_DIR`，如 `~/dagu-verify/target/<repo>` + `sccache` + `bque run --`），末尾同样输出独立哨兵 `echo "DAGU_STEP_DONE_OK:verify-wsl"` 并校验。
+- **步骤 2（`verify-wsl`）**：在 `shell: pwsh` 步骤外层统一使用 Windows 侧 `bque run --scope wsl:<repo> -- wsl.exe -e bash -lc '...'` 包裹（Windows 侧 `bque` 与 WSL2 侧 `bque` 状态目录彼此隔离，外层纳管可将双侧重任务并入同一主机内存/CPU 预算池，杜绝双开碰撞触发 `exit 137`）。WSL2 内部使用持久化 worktree 与共享 Linux `CARGO_TARGET_DIR`（`~/dagu-verify/target/<repo>` + `sccache`），末尾同样输出独立哨兵 `echo "DAGU_STEP_DONE_OK:verify-wsl"` 并校验。
 
 ## 6. 无 `rustfmt` 沙盒远程格式化与非交互 Windows 会话避坑
 
