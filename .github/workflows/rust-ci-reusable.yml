@@ -1,6 +1,6 @@
 name: rust-ci-reusable
 
-# 可复用工作流：Rust 声明式测试分区 CI（支持反向依赖剪枝、双层缓存与定向调试重跑）。
+# 可复用工作流：Rust 声明式测试分区 CI（支持反向依赖剪枝、双层缓存、R2/S3 sccache、分片并发与定向调试重跑）。
 #
 # 下游公开仓极简调用示例：
 #   jobs:
@@ -15,7 +15,7 @@ on:
   workflow_call:
     inputs:
       project_slug:
-        description: "项目短标识（用于隔离 rust-cache shared-key，缺省取仓库名）"
+        description: "项目短标识（用于隔离 rust-cache shared-key 与 sccache S3 前缀，缺省取仓库名）"
         required: false
         type: string
         default: ""
@@ -25,7 +25,7 @@ on:
         type: string
         default: ""
       default_branch:
-        description: "主分支名称（仅该分支向 Swatinem/rust-cache 写回基线缓存）"
+        description: "主分支名称（仅该分支向 Swatinem/rust-cache 与 sccache S3 写回基线缓存）"
         required: false
         type: string
         default: "main"
@@ -74,6 +74,11 @@ on:
         required: false
         type: boolean
         default: true
+      pr_fast_mode:
+        description: "PR 极速模式：pull_request 事件默认跳过 doctest，仅在默认分支 push / merge_group / 手动全量触发时执行"
+        required: false
+        type: boolean
+        default: true
       jobs:
         description: "定向重跑的作业或分区名（逗号分隔，如 core,cli；非空时跳过 clippy 仅跑匹配目标）"
         required: false
@@ -84,6 +89,28 @@ on:
         required: false
         type: string
         default: ""
+    secrets:
+      SCCACHE_BUCKET:
+        description: "可选：Cloudflare R2 / S3 远程 sccache 桶名（非空时自动启用 S3 后端，否则平滑回退 GHA Cache）"
+        required: false
+      SCCACHE_ENDPOINT:
+        description: "可选：Cloudflare R2 / S3 兼容端点 URL"
+        required: false
+      SCCACHE_REGION:
+        description: "可选：Cloudflare R2 / S3 区域（如 auto / us-east-1）"
+        required: false
+      SCCACHE_RW_ACCESS_KEY_ID:
+        description: "可选：默认分支读写 sccache 的 Access Key ID"
+        required: false
+      SCCACHE_RW_SECRET_ACCESS_KEY:
+        description: "可选：默认分支读写 sccache 的 Secret Access Key"
+        required: false
+      SCCACHE_RO_ACCESS_KEY_ID:
+        description: "可选：非默认分支（PR）只读 sccache 的 Access Key ID"
+        required: false
+      SCCACHE_RO_SECRET_ACCESS_KEY:
+        description: "可选：非默认分支（PR）只读 sccache 的 Secret Access Key"
+        required: false
 
 permissions:
   contents: read
@@ -92,7 +119,6 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  SCCACHE_GHA_ENABLED: "true"
 
 jobs:
   # 阶段 1：读取 .pengj-templates/test-partitions.toml 并结合反向依赖图或定向入参生成执行矩阵
@@ -229,7 +255,12 @@ jobs:
                   run_clippy = want_clippy and ("linux-clippy" in selected_set or "clippy" in selected_set)
                   run_windows = want_windows and ("windows-check" in selected_set or "windows" in selected_set)
               if selected_set:
-                  include = [item for item in include if item.get("name") in selected_set]
+                  include = [
+                      item
+                      for item in include
+                      if item.get("partition", item.get("name")) in selected_set
+                      or item.get("name") in selected_set
+                  ]
               elif test_filter:
                   # 仅传 test_filter 未传 jobs 时，尝试依据精确 package(...) 剪枝无关分区
                   exact_pkgs = extract_exact_packages_for_pruning(test_filter)
@@ -238,7 +269,12 @@ jobs:
                       matched_parts = set()
                       for p in exact_pkgs:
                           matched_parts.update(pkg_map[p])
-                      pruned = [item for item in include if item.get("name") in matched_parts]
+                      pruned = [
+                          item
+                          for item in include
+                          if item.get("partition", item.get("name")) in matched_parts
+                          or item.get("name") in matched_parts
+                      ]
                       if pruned:
                           print(
                               f"test_filter 精确匹配包 {sorted(exact_pkgs)} -> 剪枝分区 {sorted(matched_parts)}",
@@ -273,13 +309,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: ${{ inputs.submodules }}
-      - name: 安装 lld 与 Linux 构建依赖
+      - name: 按需安装 Linux 构建依赖
         env:
           EXTRA_APT: ${{ inputs.extra_apt_packages }}
         run: |
-          sudo apt-get update -o Acquire::Retries=3 -o Acquire::Languages=none
-          # shellcheck disable=SC2086
-          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 lld $EXTRA_APT
+          TRIMMED_APT="$(printf '%s' "$EXTRA_APT" | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//')"
+          if [ -n "$TRIMMED_APT" ]; then
+            sudo apt-get update -o Acquire::Retries=3 -o Acquire::Languages=none
+            # shellcheck disable=SC2086
+            sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 $TRIMMED_APT
+          else
+            echo "无需额外 apt 依赖，跳过 apt-get（Rust 1.90+ Linux x64 已内置 rust-lld）。"
+          fi
       - name: 安装并锁定 Rust 工具链
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -287,6 +328,53 @@ jobs:
           components: rustfmt, clippy
       - name: 启用 sccache 跨分支编译缓存
         uses: mozilla-actions/sccache-action@v0.0.11
+      - name: 配置 sccache 缓存后端（R2/S3 或 GHA 回退）
+        shell: bash
+        env:
+          IS_DEFAULT_BRANCH: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
+          CACHE_SLUG: ${{ needs.plan.outputs.cache_slug }}
+          SCCACHE_BUCKET_SECRET: ${{ secrets.SCCACHE_BUCKET }}
+          SCCACHE_ENDPOINT_SECRET: ${{ secrets.SCCACHE_ENDPOINT }}
+          SCCACHE_REGION_SECRET: ${{ secrets.SCCACHE_REGION }}
+          SCCACHE_RW_KEY_ID: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          SCCACHE_RW_SECRET: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          SCCACHE_RO_KEY_ID: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          SCCACHE_RO_SECRET: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SCCACHE_BUCKET_SECRET" ]; then
+            if [ "$IS_DEFAULT_BRANCH" = "true" ]; then
+              KEY_ID="$SCCACHE_RW_KEY_ID"
+              SECRET_KEY="$SCCACHE_RW_SECRET"
+              RW_MODE="READ_WRITE"
+            else
+              KEY_ID="$SCCACHE_RO_KEY_ID"
+              SECRET_KEY="$SCCACHE_RO_SECRET"
+              RW_MODE="READ_ONLY"
+            fi
+            if [ -n "$KEY_ID" ] && [ -n "$SECRET_KEY" ]; then
+              {
+                echo "SCCACHE_BUCKET=$SCCACHE_BUCKET_SECRET"
+                echo "SCCACHE_S3_KEY_PREFIX=sccache/${CACHE_SLUG}/"
+                echo "SCCACHE_S3_RW_MODE=$RW_MODE"
+                echo "AWS_ACCESS_KEY_ID=$KEY_ID"
+                echo "AWS_SECRET_ACCESS_KEY=$SECRET_KEY"
+                if [ -n "$SCCACHE_ENDPOINT_SECRET" ]; then
+                  echo "SCCACHE_ENDPOINT=$SCCACHE_ENDPOINT_SECRET"
+                fi
+                if [ -n "$SCCACHE_REGION_SECRET" ]; then
+                  echo "SCCACHE_REGION=$SCCACHE_REGION_SECRET"
+                fi
+              } >> "$GITHUB_ENV"
+              echo "sccache 已启用 S3/R2 后端（prefix=sccache/${CACHE_SLUG}/, mode=${RW_MODE}）"
+            else
+              echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+              echo "已配置 SCCACHE_BUCKET 但缺少当前分支对应密钥（mode=${RW_MODE}），平滑回退 SCCACHE_GHA_ENABLED=true"
+            fi
+          else
+            echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+            echo "未配置 SCCACHE_BUCKET，启用 SCCACHE_GHA_ENABLED=true"
+          fi
       - name: 复用第三方依赖 Cargo 缓存（仅默认分支写回）
         uses: Swatinem/rust-cache@v2
         with:
@@ -304,7 +392,7 @@ jobs:
         if: always()
         run: sccache --show-stats
 
-  # 阶段 3：按测试分区并发运行 nextest（支持 test_filter 定向过滤）
+  # 阶段 3：按测试分区并发运行 nextest（支持分片并发、PR 极速层与 test_filter 定向过滤）
   linux-test-partition:
     name: linux-test (${{ matrix.name }})
     needs: plan
@@ -325,13 +413,18 @@ jobs:
         run: |
           curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh
           echo "${XDG_DATA_HOME:-$HOME/.local/share}/pengj-templates/bin" >> "$GITHUB_PATH"
-      - name: 安装 lld 与本分区声明的系统依赖
+      - name: 按需安装本分区声明的系统依赖
         env:
           EXTRA_APT: ${{ inputs.extra_apt_packages }} ${{ matrix.apt_packages }}
         run: |
-          sudo apt-get update -o Acquire::Retries=3 -o Acquire::Languages=none
-          # shellcheck disable=SC2086
-          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 lld $EXTRA_APT
+          TRIMMED_APT="$(printf '%s' "$EXTRA_APT" | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//')"
+          if [ -n "$TRIMMED_APT" ]; then
+            sudo apt-get update -o Acquire::Retries=3 -o Acquire::Languages=none
+            # shellcheck disable=SC2086
+            sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 $TRIMMED_APT
+          else
+            echo "无需额外 apt 依赖，跳过 apt-get（Rust 1.90+ Linux x64 已内置 rust-lld）。"
+          fi
       - name: 安装并锁定 Rust 工具链
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -343,26 +436,91 @@ jobs:
           tool: nextest
       - name: 启用 sccache 跨分支编译缓存
         uses: mozilla-actions/sccache-action@v0.0.11
-      - name: 复用第三方依赖 Cargo 缓存（仅默认分支写回）
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: ${{ needs.plan.outputs.cache_slug }}-linux-test
-          save-if: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
-          cache-on-failure: true
-      - name: 执行分区测试（支持 test_filter 定向过滤）
+      - name: 配置 sccache 缓存后端（R2/S3 或 GHA 回退）
+        shell: bash
         env:
-          RUSTC_WRAPPER: sccache
-          TEST_FILTER: ${{ inputs.test_filter }}
-          WITH_DOC: ${{ inputs.with_doc }}
+          IS_DEFAULT_BRANCH: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
+          CACHE_SLUG: ${{ needs.plan.outputs.cache_slug }}
+          SCCACHE_BUCKET_SECRET: ${{ secrets.SCCACHE_BUCKET }}
+          SCCACHE_ENDPOINT_SECRET: ${{ secrets.SCCACHE_ENDPOINT }}
+          SCCACHE_REGION_SECRET: ${{ secrets.SCCACHE_REGION }}
+          SCCACHE_RW_KEY_ID: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          SCCACHE_RW_SECRET: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          SCCACHE_RO_KEY_ID: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          SCCACHE_RO_SECRET: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
+          if [ -n "$SCCACHE_BUCKET_SECRET" ]; then
+            if [ "$IS_DEFAULT_BRANCH" = "true" ]; then
+              KEY_ID="$SCCACHE_RW_KEY_ID"
+              SECRET_KEY="$SCCACHE_RW_SECRET"
+              RW_MODE="READ_WRITE"
+            else
+              KEY_ID="$SCCACHE_RO_KEY_ID"
+              SECRET_KEY="$SCCACHE_RO_SECRET"
+              RW_MODE="READ_ONLY"
+            fi
+            if [ -n "$KEY_ID" ] && [ -n "$SECRET_KEY" ]; then
+              {
+                echo "SCCACHE_BUCKET=$SCCACHE_BUCKET_SECRET"
+                echo "SCCACHE_S3_KEY_PREFIX=sccache/${CACHE_SLUG}/"
+                echo "SCCACHE_S3_RW_MODE=$RW_MODE"
+                echo "AWS_ACCESS_KEY_ID=$KEY_ID"
+                echo "AWS_SECRET_ACCESS_KEY=$SECRET_KEY"
+                if [ -n "$SCCACHE_ENDPOINT_SECRET" ]; then
+                  echo "SCCACHE_ENDPOINT=$SCCACHE_ENDPOINT_SECRET"
+                fi
+                if [ -n "$SCCACHE_REGION_SECRET" ]; then
+                  echo "SCCACHE_REGION=$SCCACHE_REGION_SECRET"
+                fi
+              } >> "$GITHUB_ENV"
+              echo "sccache 已启用 S3/R2 后端（prefix=sccache/${CACHE_SLUG}/, mode=${RW_MODE}）"
+            else
+              echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+              echo "已配置 SCCACHE_BUCKET 但缺少当前分支对应密钥（mode=${RW_MODE}），平滑回退 SCCACHE_GHA_ENABLED=true"
+            fi
+          else
+            echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+            echo "未配置 SCCACHE_BUCKET，启用 SCCACHE_GHA_ENABLED=true"
+          fi
+      - name: 复用第三方依赖 Cargo 缓存（按分区隔离，仅默认分支写回）
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ needs.plan.outputs.cache_slug }}-linux-test-${{ matrix.partition || matrix.name }}
+          save-if: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
+          cache-on-failure: true
+      - name: 执行分区测试（支持分片、PR 极速层与 test_filter 定向过滤）
+        env:
+          RUSTC_WRAPPER: sccache
+          EVENT_NAME: ${{ github.event_name }}
+          TEST_FILTER: ${{ inputs.test_filter }}
+          WITH_DOC: ${{ inputs.with_doc }}
+          PR_FAST_MODE: ${{ inputs.pr_fast_mode }}
+          PARTITION_NAME: ${{ matrix.partition || matrix.name }}
+          SHARD_ARG: ${{ matrix.shard_arg }}
+        run: |
+          set -euo pipefail
+          RUN_ARGS=(test-part run --dir . --partition "$PARTITION_NAME" --profile ci)
+          EXTRA_ARGS=()
           if [ -n "${TEST_FILTER// /}" ]; then
             echo "定向测试过滤模式（跳过 doctest）：-E $TEST_FILTER"
-            pengj-templates-cli test-part run --dir . --partition "${{ matrix.name }}" --profile ci -- -E "$TEST_FILTER" --no-tests=pass
+            EXTRA_ARGS+=(-E "$TEST_FILTER" --no-tests=pass)
           elif [ "$WITH_DOC" = "true" ]; then
-            pengj-templates-cli test-part run --dir . --partition "${{ matrix.name }}" --profile ci --with-doc
+            if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_FAST_MODE" = "true" ]; then
+              echo "PR 极速模式（pr_fast_mode=true）：跳过 doctest"
+            else
+              RUN_ARGS+=(--with-doc)
+            fi
+          fi
+          if [ -n "${SHARD_ARG// /}" ]; then
+            # shellcheck disable=SC2206
+            SHARD_TOKENS=($SHARD_ARG)
+            EXTRA_ARGS+=("${SHARD_TOKENS[@]}")
+          fi
+          if [ "${#EXTRA_ARGS[@]}" -gt 0 ]; then
+            pengj-templates-cli "${RUN_ARGS[@]}" -- "${EXTRA_ARGS[@]}"
           else
-            pengj-templates-cli test-part run --dir . --partition "${{ matrix.name }}" --profile ci
+            pengj-templates-cli "${RUN_ARGS[@]}"
           fi
       - name: 输出 sccache 命中统计
         if: always()
@@ -399,6 +557,10 @@ jobs:
     if: needs.plan.outputs.run_windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
+    env:
+      # Windows CI 构建关闭调试符号，消除 PDB 膨胀与链接 I/O
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -415,6 +577,53 @@ jobs:
           tool: nextest
       - name: 启用 sccache 跨分支编译缓存
         uses: mozilla-actions/sccache-action@v0.0.11
+      - name: 配置 sccache 缓存后端（R2/S3 或 GHA 回退）
+        shell: bash
+        env:
+          IS_DEFAULT_BRANCH: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
+          CACHE_SLUG: ${{ needs.plan.outputs.cache_slug }}
+          SCCACHE_BUCKET_SECRET: ${{ secrets.SCCACHE_BUCKET }}
+          SCCACHE_ENDPOINT_SECRET: ${{ secrets.SCCACHE_ENDPOINT }}
+          SCCACHE_REGION_SECRET: ${{ secrets.SCCACHE_REGION }}
+          SCCACHE_RW_KEY_ID: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          SCCACHE_RW_SECRET: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          SCCACHE_RO_KEY_ID: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          SCCACHE_RO_SECRET: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SCCACHE_BUCKET_SECRET" ]; then
+            if [ "$IS_DEFAULT_BRANCH" = "true" ]; then
+              KEY_ID="$SCCACHE_RW_KEY_ID"
+              SECRET_KEY="$SCCACHE_RW_SECRET"
+              RW_MODE="READ_WRITE"
+            else
+              KEY_ID="$SCCACHE_RO_KEY_ID"
+              SECRET_KEY="$SCCACHE_RO_SECRET"
+              RW_MODE="READ_ONLY"
+            fi
+            if [ -n "$KEY_ID" ] && [ -n "$SECRET_KEY" ]; then
+              {
+                echo "SCCACHE_BUCKET=$SCCACHE_BUCKET_SECRET"
+                echo "SCCACHE_S3_KEY_PREFIX=sccache/${CACHE_SLUG}/"
+                echo "SCCACHE_S3_RW_MODE=$RW_MODE"
+                echo "AWS_ACCESS_KEY_ID=$KEY_ID"
+                echo "AWS_SECRET_ACCESS_KEY=$SECRET_KEY"
+                if [ -n "$SCCACHE_ENDPOINT_SECRET" ]; then
+                  echo "SCCACHE_ENDPOINT=$SCCACHE_ENDPOINT_SECRET"
+                fi
+                if [ -n "$SCCACHE_REGION_SECRET" ]; then
+                  echo "SCCACHE_REGION=$SCCACHE_REGION_SECRET"
+                fi
+              } >> "$GITHUB_ENV"
+              echo "sccache 已启用 S3/R2 后端（prefix=sccache/${CACHE_SLUG}/, mode=${RW_MODE}）"
+            else
+              echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+              echo "已配置 SCCACHE_BUCKET 但缺少当前分支对应密钥（mode=${RW_MODE}），平滑回退 SCCACHE_GHA_ENABLED=true"
+            fi
+          else
+            echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+            echo "未配置 SCCACHE_BUCKET，启用 SCCACHE_GHA_ENABLED=true"
+          fi
       - name: 复用第三方依赖 Cargo 缓存（仅默认分支写回）
         uses: Swatinem/rust-cache@v2
         with:

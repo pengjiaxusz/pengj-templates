@@ -1,6 +1,6 @@
 name: cache-cleanup-reusable
 
-# 可复用工作流：清理过期 PR 缓存并对超过 7 天未访问的废弃前缀缓存执行 TTL 淘汰。
+# 可复用工作流：清理过期 PR 缓存并对超过 7 天未访问的废弃前缀与 sccache 缓存执行 TTL 淘汰。
 #
 # 下游公开仓极简调用示例：
 #   jobs:
@@ -19,12 +19,12 @@ on:
         type: number
         default: 3
       stale_ttl_days:
-        description: "任意分支/废弃前缀缓存的强制 TTL 淘汰天数（默认 7 天）"
+        description: "任意分支/废弃前缀/sccache 缓存的强制 TTL 淘汰天数（默认 7 天）"
         required: false
         type: number
         default: 7
       keep_latest_per_prefix:
-        description: "同一活跃前缀保留的最新缓存份数（0 表示仅按 TTL 清理；超时废弃前缀不受保底保护）"
+        description: "同一活跃前缀保留的最新缓存份数（0 表示仅按 TTL 清理；超时废弃前缀与过期 sccache 不受保底保护）"
         required: false
         type: number
         default: 1
@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: 清理过期 PR 缓存并按 7 天 TTL 淘汰废弃前缀缓存
+      - name: 清理过期 PR 缓存并按 7 天 TTL 淘汰废弃前缀与 sccache 缓存
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -80,6 +80,13 @@ jobs:
                   raw = resp.read().decode()
                   return json.loads(raw) if raw else {}
 
+          def is_sccache_key(key: str) -> bool:
+              # 覆盖 sccache GHA 后端常见前缀（sccache-*、sccache/*）及两级哈希目录对象键
+              low = key.lower()
+              if low.startswith("sccache-") or low.startswith("sccache/"):
+                  return True
+              return bool(re.match(r"^[0-9a-f]/[0-9a-f]/[0-9a-f]{16,}$", low))
+
           def key_prefix(key: str) -> str:
               # 剥离尾部的哈希段（如 -abcdef0123456789），归并同一缓存前缀的多个版本
               return re.sub(r"-[0-9a-fA-F]{8,}$", "", key)
@@ -99,27 +106,37 @@ jobs:
 
           to_delete = {}
           active_groups = collections.defaultdict(list)
+          sccache_deleted = 0
 
           for item in all_items:
               cid = item["id"]
               ref = item.get("ref", "")
               key = item.get("key", "")
+              ts_raw = item.get("last_accessed_at") or item.get("created_at")
               last_used = datetime.datetime.fromisoformat(
-                  item["last_accessed_at"].replace("Z", "+00:00")
+                  ts_raw.replace("Z", "+00:00")
               )
+              is_sccache = is_sccache_key(key)
 
-              # 规则 1：PR 缓存超过 pr_ttl_days 未访问即清理
+              # 规则 1：PR 缓存（含 PR 产生的 sccache 条目）超过 pr_ttl_days 未访问即清理
               if ref.startswith("refs/pull/") and last_used < pr_cutoff:
-                  to_delete[cid] = (item, f"pr-ttl>{pr_ttl_days}d")
+                  reason = f"sccache-pr-ttl>{pr_ttl_days}d" if is_sccache else f"pr-ttl>{pr_ttl_days}d"
+                  to_delete[cid] = (item, reason)
+                  if is_sccache:
+                      sccache_deleted += 1
                   continue
 
-              # 规则 2：任何超过 stale_ttl_days 未访问的缓存（含已改名/废弃前缀）一律强制 TTL 淘汰
+              # 规则 2：任何超过 stale_ttl_days 未访问的缓存（含已改名/废弃前缀与 sccache 前缀）一律强制 TTL 淘汰
               if last_used < stale_cutoff:
-                  to_delete[cid] = (item, f"stale-ttl>{stale_ttl_days}d")
+                  reason = f"sccache-stale-ttl>{stale_ttl_days}d" if is_sccache else f"stale-ttl>{stale_ttl_days}d"
+                  to_delete[cid] = (item, reason)
+                  if is_sccache:
+                      sccache_deleted += 1
                   continue
 
-              # 规则 3：仍在活跃期内的缓存按 (ref, prefix) 分组，仅保留最新 keep_latest 份
-              if keep_latest > 0:
+              # 规则 3：仍在活跃期内的普通缓存按 (ref, prefix) 分组，仅保留最新 keep_latest 份；
+              # 活跃期内的 sccache 编译对象各自对应独立哈希，不做前缀折叠以免误删热编译缓存。
+              if keep_latest > 0 and not is_sccache:
                   active_groups[(ref, key_prefix(key))].append((last_used, item))
 
           if keep_latest > 0:
@@ -143,6 +160,6 @@ jobs:
 
           print(
               f"缓存清理完成（dry_run={dry_run}）：扫描 {len(all_items)} 条，"
-              f"清理 {deleted} 条，释放 {freed / (1024 ** 3):.2f} GiB。"
+              f"清理 {deleted} 条（其中 sccache 过期 {sccache_deleted} 条），释放 {freed / (1024 ** 3):.2f} GiB。"
           )
           EOF
