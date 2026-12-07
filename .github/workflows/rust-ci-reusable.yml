@@ -20,10 +20,10 @@ on:
         type: string
         default: ""
       rust_toolchain:
-        description: "Rust 工具链通道或版本号（如 stable / 1.85.0）"
+        description: "Rust 工具链通道或版本号（留空自动解析 rust-toolchain.toml，无则回退 stable）"
         required: false
         type: string
-        default: "nightly"
+        default: ""
       default_branch:
         description: "主分支名称（仅该分支向 Swatinem/rust-cache 写回基线缓存）"
         required: false
@@ -54,6 +54,16 @@ on:
         required: false
         type: string
         default: "--workspace --all-targets --all-features"
+      windows_commands:
+        description: "可选：Windows 作业自定义执行命令（按行执行；非空时替代默认 cargo check，复用同一 Runner 热 target/）"
+        required: false
+        type: string
+        default: ""
+      windows_nextest:
+        description: "是否在 Windows 作业中安装 cargo-nextest"
+        required: false
+        type: boolean
+        default: false
       extra_apt_packages:
         description: "所有 Linux 作业额外安装的 apt 系统依赖（空格分隔）"
         required: false
@@ -96,6 +106,7 @@ jobs:
       run_clippy: ${{ steps.plan.outputs.run_clippy }}
       run_windows: ${{ steps.plan.outputs.run_windows }}
       cache_slug: ${{ steps.plan.outputs.cache_slug }}
+      resolved_toolchain: ${{ steps.plan.outputs.resolved_toolchain }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -105,13 +116,14 @@ jobs:
         run: |
           curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh
           echo "${XDG_DATA_HOME:-$HOME/.local/share}/pengj-templates/bin" >> "$GITHUB_PATH"
-      - name: 计算受影响的测试分区矩阵与定向调度策略
+      - name: 计算受影响的测试分区矩阵、工具链与定向调度策略
         id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           INPUT_SLUG: ${{ inputs.project_slug }}
           REPO_NAME: ${{ github.event.repository.name }}
+          INPUT_RUST_TOOLCHAIN: ${{ inputs.rust_toolchain }}
           INPUT_JOBS: ${{ inputs.jobs }}
           INPUT_TEST_FILTER: ${{ inputs.test_filter }}
           INPUT_RUN_CLIPPY: ${{ inputs.run_clippy }}
@@ -128,7 +140,7 @@ jobs:
           fi
 
           if [ "$TARGET_MODE" = "true" ]; then
-            # 定向模式下先拉取全量分区定义，再按 jobs 过滤
+            # 定向模式下先拉取全量分区定义，再按 jobs 或 test_filter 精确剪枝
             RAW_MATRIX=$(pengj-templates-cli test-part plan --dir . --force-all --format gha-matrix)
           elif [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then
             RAW_MATRIX=$(pengj-templates-cli test-part plan --dir . --base "$PR_BASE_SHA" --head HEAD --format gha-matrix)
@@ -138,7 +150,66 @@ jobs:
           fi
 
           RAW_MATRIX="$RAW_MATRIX" python3 - << 'PY' >> "$GITHUB_OUTPUT"
-          import json, os, sys
+          import json, os, pathlib, re, sys, tomllib
+
+          # 1. 解析 Rust 工具链：显式入参 > rust-toolchain.toml > stable
+          toolchain = os.environ.get("INPUT_RUST_TOOLCHAIN", "").strip()
+          if not toolchain and pathlib.Path("rust-toolchain.toml").is_file():
+              try:
+                  tc_doc = tomllib.loads(pathlib.Path("rust-toolchain.toml").read_text(encoding="utf-8"))
+                  tc_table = tc_doc.get("toolchain", {})
+                  if isinstance(tc_table, dict):
+                      channel = tc_table.get("channel", "")
+                      if isinstance(channel, str):
+                          toolchain = channel.strip()
+              except Exception as exc:
+                  print(f"::warning::解析 rust-toolchain.toml 失败，将回退 stable：{exc}", file=sys.stderr)
+          if not toolchain:
+              toolchain = "stable"
+
+          def extract_exact_packages_for_pruning(expr: str):
+              """仅在可证明安全无漏测时提取 test_filter 中的精确 package(...) 字面量集合，否则返回 None。"""
+              if not expr:
+                  return None
+              # 含否定或差集语义时无法安全剪枝，直接回退全分区
+              if re.search(r"\bnot\b|!", expr):
+                  return None
+              branches = re.split(r"[|+]", expr)
+              pkgs = set()
+              for branch in branches:
+                  raw_args = re.findall(r"\bpackage\(([^)]*)\)", branch)
+                  if not raw_args:
+                      # 存在不含 package(...) 限定的并集分支，必须回退全分区
+                      return None
+                  for arg in raw_args:
+                      m = re.fullmatch(r"\s*=?([A-Za-z0-9_-]+)\s*", arg)
+                      if not m:
+                          # 含正则/glob/非精确字面量，安全回退全分区
+                          return None
+                      pkgs.add(m.group(1))
+              return pkgs if pkgs else None
+
+          def load_package_to_partitions():
+              """从 .pengj-templates/test-partitions.toml 读取 包名 -> 分区名集合 映射。"""
+              cfg_path = pathlib.Path(".pengj-templates/test-partitions.toml")
+              if not cfg_path.is_file():
+                  return {}
+              try:
+                  doc = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
+              except Exception as exc:
+                  print(f"::warning::解析 test-partitions.toml 失败，跳过 test_filter 剪枝：{exc}", file=sys.stderr)
+                  return {}
+              mapping = {}
+              for part in doc.get("partition", []):
+                  if not isinstance(part, dict):
+                      continue
+                  part_name = part.get("name")
+                  part_pkgs = part.get("packages", [])
+                  if isinstance(part_name, str) and isinstance(part_pkgs, list):
+                      for pkg in part_pkgs:
+                          if isinstance(pkg, str):
+                              mapping.setdefault(pkg, set()).add(part_name)
+              return mapping
 
           raw = json.loads(os.environ["RAW_MATRIX"])
           include = raw.get("include", [])
@@ -159,13 +230,32 @@ jobs:
                   run_windows = want_windows and ("windows-check" in selected_set or "windows" in selected_set)
               if selected_set:
                   include = [item for item in include if item.get("name") in selected_set]
+              elif test_filter:
+                  # 仅传 test_filter 未传 jobs 时，尝试依据精确 package(...) 剪枝无关分区
+                  exact_pkgs = extract_exact_packages_for_pruning(test_filter)
+                  pkg_map = load_package_to_partitions() if exact_pkgs else {}
+                  if exact_pkgs and pkg_map and all(p in pkg_map for p in exact_pkgs):
+                      matched_parts = set()
+                      for p in exact_pkgs:
+                          matched_parts.update(pkg_map[p])
+                      pruned = [item for item in include if item.get("name") in matched_parts]
+                      if pruned:
+                          print(
+                              f"test_filter 精确匹配包 {sorted(exact_pkgs)} -> 剪枝分区 {sorted(matched_parts)}",
+                              file=sys.stderr,
+                          )
+                          include = pruned
+                  else:
+                      print("test_filter 无法精确映射到已知分区，安全回退为全部分区。", file=sys.stderr)
           else:
               run_clippy = want_clippy
               run_windows = want_windows
 
           matrix_str = json.dumps({"include": include}, separators=(",", ":"))
           names = [item.get("name", "") for item in include]
+          print(f"已选工具链: {toolchain}", file=sys.stderr)
           print(f"已选分区: {' '.join(names) if names else '<none>'}", file=sys.stderr)
+          print(f"resolved_toolchain={toolchain}")
           print(f"matrix={matrix_str}")
           print(f"has_partitions={'true' if include else 'false'}")
           print(f"run_clippy={'true' if run_clippy else 'false'}")
@@ -193,7 +283,7 @@ jobs:
       - name: 安装并锁定 Rust 工具链
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: ${{ inputs.rust_toolchain }}
+          toolchain: ${{ needs.plan.outputs.resolved_toolchain }}
           components: rustfmt, clippy
       - name: 启用 sccache 跨分支编译缓存
         uses: mozilla-actions/sccache-action@v0.0.11
@@ -245,7 +335,7 @@ jobs:
       - name: 安装并锁定 Rust 工具链
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: ${{ inputs.rust_toolchain }}
+          toolchain: ${{ needs.plan.outputs.resolved_toolchain }}
           components: rustfmt
       - name: 安装 cargo-nextest
         uses: taiki-e/install-action@v2
@@ -302,7 +392,7 @@ jobs:
             exit 1
           fi
 
-  # 阶段 5：Windows 平台编译检查（定向调试模式下自动跳过）
+  # 阶段 5：Windows 平台编译检查与可选自定义验证（定向调试模式下自动跳过）
   windows-check:
     name: windows-check
     needs: plan
@@ -316,8 +406,13 @@ jobs:
       - name: 安装并锁定 Rust 工具链
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: ${{ inputs.rust_toolchain }}
+          toolchain: ${{ needs.plan.outputs.resolved_toolchain }}
           components: rustfmt, clippy
+      - name: 安装 cargo-nextest（按需）
+        if: inputs.windows_nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
       - name: 启用 sccache 跨分支编译缓存
         uses: mozilla-actions/sccache-action@v0.0.11
       - name: 复用第三方依赖 Cargo 缓存（仅默认分支写回）
@@ -326,14 +421,29 @@ jobs:
           shared-key: ${{ needs.plan.outputs.cache_slug }}-windows
           save-if: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
           cache-on-failure: true
-      - name: Windows 平台全量编译检查
+      - name: Windows 平台编译与自定义验证
         env:
           RUSTC_WRAPPER: sccache
           WINDOWS_CHECK_ARGS: ${{ inputs.windows_check_args }}
+          WINDOWS_COMMANDS: ${{ inputs.windows_commands }}
         shell: bash
         run: |
-          # shellcheck disable=SC2086
-          cargo check $WINDOWS_CHECK_ARGS
+          set -euo pipefail
+          if [ -n "${WINDOWS_COMMANDS// /}" ]; then
+            while IFS= read -r line; do
+              cmd="${line%$'\r'}"
+              trimmed="$(printf '%s' "$cmd" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+              if [ -z "$trimmed" ] || [[ "$trimmed" == \#* ]]; then
+                continue
+              fi
+              echo "::group::$trimmed"
+              bash -eo pipefail -c "$trimmed"
+              echo "::endgroup::"
+            done <<< "$WINDOWS_COMMANDS"
+          else
+            # shellcheck disable=SC2086
+            cargo check $WINDOWS_CHECK_ARGS
+          fi
       - name: 输出 sccache 命中统计
         if: always()
         run: sccache --show-stats
