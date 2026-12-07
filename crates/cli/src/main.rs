@@ -458,6 +458,9 @@ enum TestPartCommand {
         /// 纳入本机工作区未提交变动
         #[arg(long)]
         include_working_tree: bool,
+        /// 从文件逐行读取变更路径计算受影响分区（无需调用 git diff）
+        #[arg(long = "changed-files-file", value_name = "PATH")]
+        changed_files_file: Option<PathBuf>,
         /// 强制选择全部分区
         #[arg(long)]
         force_all: bool,
@@ -2167,16 +2170,21 @@ fn cmd_test_part(cmd: TestPartCommand) -> anyhow::Result<()> {
             base,
             head,
             include_working_tree,
+            changed_files_file,
             force_all,
             format,
         } => {
-            let plan = pengj_core::plan_partitions(
-                &dir,
-                base.as_deref(),
-                &head,
-                include_working_tree,
-                force_all,
-            )?;
+            let plan = if let Some(path) = changed_files_file.as_deref() {
+                pengj_core::plan_partitions_from_changed_files_file(&dir, path, force_all)?
+            } else {
+                pengj_core::plan_partitions(
+                    &dir,
+                    base.as_deref(),
+                    &head,
+                    include_working_tree,
+                    force_all,
+                )?
+            };
             for w in &plan.warnings {
                 eprintln!("警告: {w}");
             }
@@ -2336,5 +2344,38 @@ mod setup_cli_tests {
             conflict.is_err(),
             "--ephemeral 与 --no-ephemeral 同时传入应报错"
         );
+    }
+
+    #[test]
+    fn test_part_plan_支持_changed_files_file参数() {
+        let cli = Cli::try_parse_from([
+            "pengj-templates-cli",
+            "test-part",
+            "plan",
+            "--dir",
+            "/tmp/repo",
+            "--changed-files-file",
+            "/tmp/changed.txt",
+            "--format",
+            "gha-matrix",
+        ])
+        .expect("--changed-files-file 应可解析");
+
+        match cli.command {
+            Command::TestPart {
+                cmd:
+                    TestPartCommand::Plan {
+                        dir,
+                        changed_files_file,
+                        format,
+                        ..
+                    },
+            } => {
+                assert_eq!(dir, PathBuf::from("/tmp/repo"));
+                assert_eq!(changed_files_file, Some(PathBuf::from("/tmp/changed.txt")));
+                assert_eq!(format, "gha-matrix");
+            }
+            _ => panic!("预期解析为 Command::TestPart(Plan)"),
+        }
     }
 }
