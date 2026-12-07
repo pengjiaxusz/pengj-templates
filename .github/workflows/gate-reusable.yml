@@ -1,6 +1,6 @@
 name: gate-reusable
 
-# 可复用工作流：服务端通用提交门禁（提交标题校验、代码语言守卫、文案语言校验与可选 rustfmt 检查）。
+# 可复用工作流：服务端通用提交门禁（提交标题校验、代码语言守卫、文案语言校验与可选 rustfmt / 附加脚本检查）。
 #
 # 下游公开仓极简调用示例：
 #   jobs:
@@ -47,6 +47,11 @@ on:
         required: false
         type: boolean
         default: true
+      extra_check_script:
+        description: "可选：仓库内附加检查脚本的相对路径（仅允许 .py / .sh，禁止绝对路径、.. 与 shell 元字符）"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -66,7 +71,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           submodules: ${{ inputs.submodules }}
 
-      # 保持 gate 每次推送与 PR 均运行，纯文档改动跳过代码语言守卫与 rustfmt
+      # 保持 gate 每次推送与 PR 均运行，纯文档/原型改动跳过代码语言守卫与 rustfmt
       - name: 探测代码变更
         id: changes
         env:
@@ -86,7 +91,7 @@ jobs:
           while IFS= read -r file; do
             [ -z "$file" ] && continue
             case "$file" in
-              docs/*|.agents/*|.github/pull_request_template.md|LICENSE*)
+              docs/*|.agents/*|prototypes/*|.github/pull_request_template.md|LICENSE*)
                 ;;
               */*)
                 code_changed=true
@@ -207,3 +212,57 @@ jobs:
       - name: 检查 Rust 代码格式（cargo fmt --all -- --check）
         if: inputs.check_rust_fmt && steps.changes.outputs.code_changed == 'true'
         run: cargo fmt --all -- --check
+
+      - name: 执行受控附加检查脚本（extra_check_script）
+        if: inputs.extra_check_script != ''
+        env:
+          EXTRA_CHECK_SCRIPT: ${{ inputs.extra_check_script }}
+        run: |
+          set -euo pipefail
+          script_path="$(printf '%s' "$EXTRA_CHECK_SCRIPT" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          if [ -z "$script_path" ]; then
+            exit 0
+          fi
+          # 拒绝绝对路径、父目录穿越与任何 shell 元字符
+          case "$script_path" in
+            /*|\\*|[A-Za-z]:*)
+              echo "::error::extra_check_script 不允许使用绝对路径: $script_path"
+              exit 1
+              ;;
+          esac
+          if ! printf '%s' "$script_path" | grep -qE '^[A-Za-z0-9_./-]+$'; then
+            echo "::error::extra_check_script 包含非法字符或 shell 元字符: $script_path"
+            exit 1
+          fi
+          case "/$script_path/" in
+            */../*)
+              echo "::error::extra_check_script 不允许包含 .. 路径穿越: $script_path"
+              exit 1
+              ;;
+          esac
+          if [ ! -f "$script_path" ] || [ -L "$script_path" ]; then
+            echo "::error::extra_check_script 不存在或为符号链接: $script_path"
+            exit 1
+          fi
+          repo_real="$(realpath .)"
+          script_real="$(realpath "$script_path")"
+          case "$script_real" in
+            "$repo_real"/*)
+              ;;
+            *)
+              echo "::error::extra_check_script 超出仓库根目录范围: $script_path"
+              exit 1
+              ;;
+          esac
+          case "$script_path" in
+            *.py)
+              python3 "$script_path"
+              ;;
+            *.sh)
+              bash "$script_path"
+              ;;
+            *)
+              echo "::error::extra_check_script 仅支持 .py 或 .sh 脚本: $script_path"
+              exit 1
+              ;;
+          esac
