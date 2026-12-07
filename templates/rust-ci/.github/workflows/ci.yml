@@ -7,6 +7,7 @@ on:
       - '*.md'
       - 'docs/**'
       - '.agents/**'
+      - 'prototypes/**'
       - '.github/pull_request_template.md'
       - 'LICENSE*'
   merge_group:
@@ -39,7 +40,7 @@ jobs:
     uses: pengjiaxusz/pengj-templates/.github/workflows/rust-ci-reusable.yml@main
     with:
       project_slug: {{ project_slug }}
-      rust_toolchain: {{ options["channel"] | default("nightly") }}
+      rust_toolchain: ""
       submodules: {% if "subrepo" in layers %}true{% else %}false{% endif %}
       jobs: {% raw %}${{ inputs.jobs || '' }}{% endraw %}
       test_filter: {% raw %}${{ inputs.test_filter || '' }}{% endraw %}
