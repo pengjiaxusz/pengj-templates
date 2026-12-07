@@ -1,0 +1,314 @@
+name: adhoc-run-reusable
+
+# 可复用工作流：公开仓轻量 Ad-hoc / Prototype 临时远程执行（只读复用主干缓存，零凭证落盘，安全产物回传）。
+#
+# 下游公开仓极简调用示例：
+#   jobs:
+#     adhoc:
+#       uses: pengjiaxusz/pengj-templates/.github/workflows/adhoc-run-reusable.yml@main
+#       with:
+#         cmd: ${{ inputs.cmd }}
+#         project_slug: my-project
+
+on:
+  workflow_call:
+    inputs:
+      cmd:
+        description: "待执行的命令内容（通过 env: ADHOC_CMD 传递，禁止直接表达式插值）"
+        required: true
+        type: string
+      runner:
+        description: "GitHub-hosted Runner 标签（如 ubuntu-24.04 / windows-latest / macos-latest）"
+        required: false
+        type: string
+        default: "ubuntu-24.04"
+      project_slug:
+        description: "项目短标识（用于只读复用主干 rust-cache shared-key，缺省取仓库名）"
+        required: false
+        type: string
+        default: ""
+      rust_toolchain:
+        description: "Rust 工具链通道或版本号（留空自动解析 rust-toolchain.toml，无则回退 stable）"
+        required: false
+        type: string
+        default: ""
+      submodules:
+        description: "是否递归检出 Git 子模块"
+        required: false
+        type: boolean
+        default: false
+      setup_rust:
+        description: "是否安装 Rust 工具链与只读缓存（auto / true / false）"
+        required: false
+        type: string
+        default: "auto"
+      extra_apt_packages:
+        description: "Linux Runner 额外安装的 apt 系统依赖（空格分隔）"
+        required: false
+        type: string
+        default: ""
+      upload_paths:
+        description: "可选：待回传产物的仓库内相对路径列表（逗号或换行分隔，拒绝绝对路径/.. /.git/.env/符号链接逃逸）"
+        required: false
+        type: string
+        default: ""
+      timeout_minutes:
+        description: "单次作业超时分钟数"
+        required: false
+        type: number
+        default: 20
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  adhoc:
+    name: adhoc (${{ inputs.runner }})
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout_minutes }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: ${{ inputs.submodules }}
+
+      - name: 解析执行环境与 Rust 工具链
+        id: resolve
+        shell: bash
+        env:
+          INPUT_SLUG: ${{ inputs.project_slug }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          INPUT_SETUP_RUST: ${{ inputs.setup_rust }}
+          INPUT_RUST_TOOLCHAIN: ${{ inputs.rust_toolchain }}
+        run: |
+          set -euo pipefail
+          PYTHON_BIN="python3"
+          if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
+            PYTHON_BIN="python"
+          fi
+          "$PYTHON_BIN" - << 'PY' >> "$GITHUB_OUTPUT"
+          import os, pathlib, sys
+
+          slug = os.environ.get("INPUT_SLUG", "").strip() or os.environ.get("REPO_NAME", "").strip() or "repo"
+          setup_mode = os.environ.get("INPUT_SETUP_RUST", "auto").strip().lower()
+          if setup_mode == "true":
+              need_rust = True
+          elif setup_mode == "false":
+              need_rust = False
+          elif setup_mode == "auto":
+              need_rust = pathlib.Path("Cargo.toml").is_file() or pathlib.Path("rust-toolchain.toml").is_file()
+          else:
+              print(f"::error::无效的 setup_rust 取值 `{setup_mode}`，仅允许 auto / true / false。", file=sys.stderr)
+              sys.exit(1)
+
+          toolchain = os.environ.get("INPUT_RUST_TOOLCHAIN", "").strip()
+          if not toolchain and pathlib.Path("rust-toolchain.toml").is_file():
+              try:
+                  import tomllib
+                  data = tomllib.loads(pathlib.Path("rust-toolchain.toml").read_text(encoding="utf-8"))
+                  tc = data.get("toolchain", {})
+                  if isinstance(tc, dict):
+                      channel = tc.get("channel", "")
+                      if isinstance(channel, str):
+                          toolchain = channel.strip()
+              except Exception as exc:
+                  print(f"::warning::解析 rust-toolchain.toml 失败，将回退 stable：{exc}", file=sys.stderr)
+          if not toolchain:
+              toolchain = "stable"
+
+          print(f"cache_slug={slug}")
+          print(f"need_rust={'true' if need_rust else 'false'}")
+          print(f"resolved_toolchain={toolchain}")
+          PY
+
+      - name: 安装 Linux 额外系统依赖
+        if: runner.os == 'Linux' && inputs.extra_apt_packages != ''
+        env:
+          EXTRA_APT: ${{ inputs.extra_apt_packages }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -o Acquire::Retries=3 -o Acquire::Languages=none
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 $EXTRA_APT
+
+      - name: 安装 Rust 工具链（按需）
+        if: steps.resolve.outputs.need_rust == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.resolve.outputs.resolved_toolchain }}
+
+      - name: 只读复用主干 Rust 缓存（严禁写回）
+        if: steps.resolve.outputs.need_rust == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ steps.resolve.outputs.cache_slug }}-${{ runner.os == 'Windows' && 'windows' || 'linux-test' }}
+          save-if: false
+
+      - name: 执行 Ad-hoc 命令（Unix）
+        id: exec_unix
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          ADHOC_CMD: ${{ inputs.cmd }}
+        run: |
+          set -euo pipefail
+          bash -euo pipefail -c "$ADHOC_CMD"
+
+      - name: 执行 Ad-hoc 命令（Windows）
+        id: exec_windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ADHOC_CMD: ${{ inputs.cmd }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          Invoke-Expression $env:ADHOC_CMD
+          if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: 白名单校验并暂存待上传产物
+        id: stage_artifacts
+        if: always() && inputs.upload_paths != ''
+        shell: bash
+        env:
+          UPLOAD_PATHS: ${{ inputs.upload_paths }}
+          STAGING_ROOT: ${{ runner.temp }}/adhoc-upload
+        run: |
+          set -euo pipefail
+          PYTHON_BIN="python3"
+          if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
+            PYTHON_BIN="python"
+          fi
+          "$PYTHON_BIN" - << 'PY' >> "$GITHUB_OUTPUT"
+          import glob, os, pathlib, re, shutil, sys
+
+          raw = os.environ.get("UPLOAD_PATHS", "")
+          staging_root = pathlib.Path(os.environ["STAGING_ROOT"]).resolve()
+          if staging_root.exists():
+              shutil.rmtree(staging_root)
+          staging_root.mkdir(parents=True, exist_ok=True)
+
+          workspace_real = os.path.realpath(os.getcwd())
+
+          def is_forbidden_name(name: str) -> bool:
+              return name == ".git" or name == ".env" or name.startswith(".env.")
+
+          def validate_relative_token(token: str) -> None:
+              if not token:
+                  raise ValueError("空路径条目")
+              if os.path.isabs(token) or token.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", token):
+                  raise ValueError(f"拒绝绝对路径: {token}")
+              parts = re.split(r"[/\\]+", token)
+              for part in parts:
+                  if part == "..":
+                      raise ValueError(f"拒绝父目录穿越路径: {token}")
+                  if is_forbidden_name(part):
+                      raise ValueError(f"拒绝敏感路径段 `{part}`: {token}")
+
+          def ensure_safe_target(target_path: str) -> str:
+              if os.path.islink(target_path):
+                  raise ValueError(f"拒绝符号链接产物: {target_path}")
+              real = os.path.realpath(target_path)
+              if real != workspace_real and not real.startswith(workspace_real + os.sep):
+                  raise ValueError(f"拒绝仓库外符号链接逃逸: {target_path} -> {real}")
+              rel = os.path.relpath(real, workspace_real)
+              for part in pathlib.Path(rel).parts:
+                  if part == ".." or is_forbidden_name(part):
+                      raise ValueError(f"拒绝敏感或越界路径: {rel}")
+              return rel
+
+          tokens = []
+          for line in raw.splitlines():
+              for item in line.split(","):
+                  t = item.strip()
+                  if t:
+                      tokens.append(t)
+
+          copied = 0
+          for token in tokens:
+              validate_relative_token(token)
+              matches = sorted(glob.glob(token, recursive=True))
+              if not matches:
+                  print(f"::warning::未匹配到待上传路径: {token}", file=sys.stderr)
+                  continue
+              for match in matches:
+                  rel = ensure_safe_target(match)
+                  src = pathlib.Path(match)
+                  if src.is_dir():
+                      for root, dirs, files in os.walk(src, followlinks=False):
+                          # 过滤并拒绝目录内的敏感项与符号链接
+                          safe_dirs = []
+                          for d in dirs:
+                              d_path = os.path.join(root, d)
+                              if is_forbidden_name(d) or os.path.islink(d_path):
+                                  raise ValueError(f"拒绝目录内敏感项或符号链接: {d_path}")
+                              safe_dirs.append(d)
+                          dirs[:] = safe_dirs
+                          for f in files:
+                              f_path = os.path.join(root, f)
+                              if is_forbidden_name(f):
+                                  raise ValueError(f"拒绝敏感文件: {f_path}")
+                              f_rel = ensure_safe_target(f_path)
+                              dst = staging_root / f_rel
+                              dst.parent.mkdir(parents=True, exist_ok=True)
+                              shutil.copy2(f_path, dst)
+                              copied += 1
+                  elif src.is_file():
+                      dst = staging_root / rel
+                      dst.parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(src, dst)
+                      copied += 1
+
+          print(f"已校验并暂存 {copied} 个产物文件。", file=sys.stderr)
+          print(f"staging_dir={staging_root}")
+          print(f"has_files={'true' if copied > 0 else 'false'}")
+          print(f"copied_count={copied}")
+          PY
+
+      - name: 上传受控 Ad-hoc 产物
+        if: always() && steps.stage_artifacts.outputs.has_files == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: adhoc-artifacts-${{ github.run_id }}
+          path: ${{ steps.stage_artifacts.outputs.staging_dir }}
+          include-hidden-files: false
+          retention-days: 1
+          if-no-files-found: warn
+
+      - name: 写入结构化执行摘要
+        if: always()
+        shell: bash
+        env:
+          ADHOC_RUNNER: ${{ inputs.runner }}
+          NEED_RUST: ${{ steps.resolve.outputs.need_rust }}
+          TOOLCHAIN: ${{ steps.resolve.outputs.resolved_toolchain }}
+          UNIX_OUTCOME: ${{ steps.exec_unix.outcome }}
+          WIN_OUTCOME: ${{ steps.exec_windows.outcome }}
+          UPLOAD_PATHS: ${{ inputs.upload_paths }}
+          COPIED_COUNT: ${{ steps.stage_artifacts.outputs.copied_count }}
+        run: |
+          EXEC_OUTCOME="${UNIX_OUTCOME:-}"
+          if [ -z "$EXEC_OUTCOME" ] || [ "$EXEC_OUTCOME" = "skipped" ]; then
+            EXEC_OUTCOME="${WIN_OUTCOME:-unknown}"
+          fi
+          {
+            echo "## Ad-hoc 远程执行摘要"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "| --- | --- |"
+            echo "| Runner | \`${ADHOC_RUNNER}\` |"
+            echo "| Rust 环境 | \`${NEED_RUST:-false}\`（工具链：\`${TOOLCHAIN:-n/a}\`，缓存只读 \`save-if: false\`） |"
+            echo "| 命令结果 | \`${EXEC_OUTCOME}\` |"
+            if [ -n "${UPLOAD_PATHS// /}" ]; then
+              echo "| 产物上传 | \`${COPIED_COUNT:-0}\` 个文件（保留 1 天） |"
+            else
+              echo "| 产物上传 | 未配置 |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
