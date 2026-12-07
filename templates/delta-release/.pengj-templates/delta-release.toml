@@ -1,0 +1,61 @@
+# PENGJ_TEMPLATE_START
+{%- if options["skill_lang"] | default("zh") == "en" %}
+# .pengj-templates/delta-release.toml — incremental release configuration skeleton
+#
+# [template-managed block] `update` replaces only what sits between START and END;
+# the configuration values below belong to this project and are never overwritten.
+#
+# How it works:
+#   - Uses `pengj-updater` to build static, tool-agnostic `update-manifest.json` (Schema v1)
+#     files for GitHub Releases or any static CDN / mirror (plain HTTP GET only).
+#   - Unchanged heavy components listed in `immutable_components` reuse their original
+#     content-addressed release URLs across releases (zero duplicate upload or download).
+#   - Frequently changing binaries in `delta_targets` get single-hop pure-Rust bsdiff
+#     patches against the most recent `window` releases; patches larger than
+#     `patch_threshold` of the compressed target are omitted automatically, falling back
+#     to the full per-file archive.
+#   - Keep this file aligned with `[release.delta]` and `[[release.target]].delta_root`
+#     in `.pengj-templates/ci-worker.toml` when using Cloud Release Runner (`release-run.yml`).
+#
+# Fields:
+#   channel              — release channel written to the manifest (default: "stable")
+#   window               — sliding window size K for historical delta baselines (default: 3, range: 1..=10)
+#   patch_threshold      — max patch-to-archive size ratio before omitting a delta (default: 0.70, range: (0, 1])
+#   compression          — archive/patch compression codec: "lz" (default) | "none"
+#   manifest_prefix      — filename prefix for generated manifests (default: "update-manifest")
+#   immutable_components — component or relative path prefixes reused across releases when unchanged
+#   delta_targets        — optional relative file paths eligible for binary delta patches
+{%- else %}
+# .pengj-templates/delta-release.toml —— 增量更新发布配置骨架
+#
+# 【本块由模板托管】update 只替换 START/END 之间的说明，块以下的配置值归项目所有，永不被覆盖。
+#
+# 工作方式：
+#   - 基于 `pengj-updater` 生成与具体打包工具解耦的静态 `update-manifest.json`（Schema v1），
+#     纯普通 HTTP GET 分发，兼容 GitHub Releases 及任意静态 CDN / 加速镜像。
+#   - 列入 `immutable_components` 的重型组件在内容未变化时跨版本复用首次发布时的不可变 URL，
+#     发布端零重复上传、客户端哈希命中零重复下载。
+#   - 列入 `delta_targets` 的高频变动大二进制文件按最近 `window` 个历史版本生成纯 Rust bsdiff
+#     单跳差分补丁；补丁体积超过目标压缩包 `patch_threshold` 时自动省略并无缝回退单文件完整包。
+#   - 若使用云端发版（`release-run.yml`），请将本文件与 `.pengj-templates/ci-worker.toml`
+#     中的 `[release.delta]` 及 `[[release.target]].delta_root` 保持一致。
+#
+# 字段说明：
+#   channel              —— 写入清单的发布通道（默认 `"stable"`）
+#   window               —— 历史基线滑动窗口大小 K（默认 `3`，范围 `1..=10`）
+#   patch_threshold      —— 差分补丁占压缩目标体积的最大比例阈值，超出则省略（默认 `0.70`，范围 `(0, 1]`）
+#   compression          —— 归档与补丁压缩算法：`"lz"`（默认）| `"none"`
+#   manifest_prefix      —— 生成清单的文件名前缀（默认 `"update-manifest"`）
+#   immutable_components —— 内容不变时跨版本复用不可变 URL 的组件或相对路径前缀列表
+#   delta_targets        —— 可选，参与二进制差分补丁生成的相对文件路径列表
+{%- endif %}
+# PENGJ_TEMPLATE_END
+
+# {% if options["skill_lang"] | default("zh") == "en" %}Project-owned delta release defaults (example paths use a generic `myapp` layout):{% else %}项目专属增量发布默认配置（示例路径使用通用 `myapp` 布局）：{% endif %}
+channel = "stable"
+window = 3
+patch_threshold = 0.70
+compression = "lz"
+manifest_prefix = "update-manifest"
+immutable_components = []
+delta_targets = []

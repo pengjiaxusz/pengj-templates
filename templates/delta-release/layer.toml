@@ -1,0 +1,10 @@
+name = "Delta Release"
+description = "增量更新发布基础设施：声明 .pengj-templates/delta-release.toml（受管说明块 + 冻结项目配置）、本地 delta-pack / delta-verify just 配方与双语 delta-release 技能，基于 pengj-updater 生成不可变组件复用与滑动窗口差分更新清单"
+depends = ["common", "just", "ci-worker"]
+
+# 配套技能：勾选本层即自动带上「增量更新发布」技能，避免「有配方没文档」的半接入。
+skills = ["delta-release"]
+
+# 更新黑名单：`.pengj-templates/delta-release.toml` 的配置值归项目所有，模板不覆盖。
+# 文件头部的受管说明块（PENGJ_TEMPLATE_START/END）仍随模板演进自动刷新。
+update_ignore = [".pengj-templates/delta-release.toml"]

@@ -17,6 +17,8 @@ pub const CI_WORKER_REL: &str = ".pengj-templates/ci-worker.toml";
 
 const VALID_SUBMODULES: &[&str] = &["none", "shallow", "recursive"];
 const VALID_SUITES: &[&str] = &["all", "fast", "linux", "windows"];
+const VALID_DELTA_COMPRESSIONS: &[&str] = &["none", "lz"];
+const MAX_DELTA_WINDOW: u32 = 10;
 
 /// `.pengj-templates/ci-worker.toml` 顶层结构
 #[derive(Debug, Clone, Deserialize)]
@@ -33,6 +35,15 @@ pub struct CiWorkerConfig {
     /// 可选依赖守卫命令
     #[serde(default)]
     pub dep_guard: Option<String>,
+    /// 可选默认分支名覆盖（未填时自动读取 GitHub 仓库默认分支）
+    #[serde(default)]
+    pub default_branch: Option<String>,
+    /// 可选允许写入 CI 缓存的分支名列表（默认仅 `[default_branch]`）
+    #[serde(default)]
+    pub save_cache_branches: Vec<String>,
+    /// 可选强制触发全量 CI（跳过 `job.paths` 过滤）的路径/glob 列表
+    #[serde(default)]
+    pub full_run_paths: Vec<String>,
     /// 门禁作业配置
     #[serde(default)]
     pub gate: CiWorkerGate,
@@ -58,6 +69,22 @@ fn default_true() -> bool {
 
 fn default_timeout_minutes() -> u32 {
     30
+}
+
+fn default_delta_window() -> u32 {
+    3
+}
+
+fn default_delta_patch_threshold() -> f64 {
+    0.70
+}
+
+fn default_delta_compression() -> String {
+    "lz".to_string()
+}
+
+fn default_delta_manifest_prefix() -> String {
+    "update-manifest".to_string()
 }
 
 /// 门禁开关配置
@@ -111,6 +138,12 @@ pub struct CiWorkerJob {
     /// 是否启用 `Swatinem/rust-cache`
     #[serde(default = "default_true")]
     pub rust_cache: bool,
+    /// 可选 `Swatinem/rust-cache` 共享缓存 key 后缀
+    #[serde(default)]
+    pub cache_shared_key: Option<String>,
+    /// 可选单作业缓存写入开关覆盖
+    #[serde(default)]
+    pub save_cache: Option<bool>,
     /// 是否启用 `sccache`
     #[serde(default)]
     pub sccache: bool,
@@ -120,6 +153,9 @@ pub struct CiWorkerJob {
     /// 是否直接展开 `.pengj-templates/test-partitions.toml`
     #[serde(default)]
     pub use_test_partitions: bool,
+    /// 可选非默认分支按路径过滤触发的路径/glob 列表
+    #[serde(default)]
+    pub paths: Vec<String>,
     /// 主命令前的环境准备命令
     #[serde(default)]
     pub setup_commands: Vec<String>,
@@ -158,12 +194,50 @@ pub struct CiWorkerRelease {
     /// 构建前是否同步更新根 `Cargo.toml` 的 `[package].version`（默认 true）
     #[serde(default = "default_true")]
     pub stamp_cargo_version: bool,
+    /// 可选公开镜像发版仓库（`owner/repo`）
+    #[serde(default)]
+    pub public_release_repo: Option<String>,
+    /// 可选增量更新发布配置（`[release.delta]`）
+    #[serde(default)]
+    pub delta: Option<CiWorkerReleaseDelta>,
     /// 发版全局环境变量
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     /// 发版目标矩阵列表
     #[serde(default, rename = "target")]
     pub targets: Vec<CiWorkerReleaseTarget>,
+}
+
+/// `[release.delta]` 增量更新清单与滑动窗口差分配置
+#[derive(Debug, Clone, Deserialize)]
+pub struct CiWorkerReleaseDelta {
+    /// 是否启用增量更新清单与差分补丁生成（默认 false）
+    #[serde(default)]
+    pub enabled: bool,
+    /// 历史基线滑动窗口大小 K（默认 3，合法范围 1..=10）
+    #[serde(default = "default_delta_window")]
+    pub window: u32,
+    /// 差分补丁相对目标压缩包体积的最大比例阈值（默认 0.70，合法范围 `(0.0, 1.0]`）
+    #[serde(default = "default_delta_patch_threshold")]
+    pub patch_threshold: f64,
+    /// 压缩算法：`lz`（默认）| `none`
+    #[serde(default = "default_delta_compression")]
+    pub compression: String,
+    /// 内容未变时跨版本复用历史不可变 URL 的组件或相对路径前缀列表
+    #[serde(default)]
+    pub immutable_components: Vec<String>,
+    /// 可选参与二进制差分补丁生成的相对文件路径列表
+    #[serde(default)]
+    pub delta_targets: Vec<String>,
+    /// 生成清单文件名前缀（默认 `"update-manifest"`）
+    #[serde(default = "default_delta_manifest_prefix")]
+    pub manifest_prefix: String,
+    /// 可选 `pengj-updater` 仓库覆盖（`owner/repo`）
+    #[serde(default)]
+    pub updater_repo: Option<String>,
+    /// 可选 `pengj-updater` Git 提交或标签锁定
+    #[serde(default)]
+    pub updater_rev: Option<String>,
 }
 
 /// 单个 `[[release.target]]` 发布目标定义
@@ -200,6 +274,9 @@ pub struct CiWorkerReleaseTarget {
     /// 待收集并上传至 GitHub Release 的产物 glob 列表
     #[serde(default)]
     pub assets: Vec<String>,
+    /// 可选打包后扁平应用根目录相对路径（供 `[release.delta]` 消费）
+    #[serde(default)]
+    pub delta_root: Option<String>,
     /// 注入的环境变量
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -325,6 +402,48 @@ pub fn validate_ci_worker_config(root: &Path, config: &CiWorkerConfig, lang: Lan
         });
     }
 
+    if let Some(branch) = &config.default_branch
+        && branch.trim().is_empty()
+    {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "default_branch".to_string(),
+            message: match lang {
+                Lang::Zh => "default_branch 不能为空白字符串".to_string(),
+                Lang::En => "default_branch cannot be empty or whitespace".to_string(),
+            },
+            remedy: None,
+        });
+    }
+
+    if config
+        .save_cache_branches
+        .iter()
+        .any(|b| b.trim().is_empty())
+    {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "save_cache_branches".to_string(),
+            message: match lang {
+                Lang::Zh => "save_cache_branches 不能包含空白分支名".to_string(),
+                Lang::En => "save_cache_branches cannot contain empty branch names".to_string(),
+            },
+            remedy: None,
+        });
+    }
+
+    if config.full_run_paths.iter().any(|p| p.trim().is_empty()) {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "full_run_paths".to_string(),
+            message: match lang {
+                Lang::Zh => "full_run_paths 不能包含空白路径模式".to_string(),
+                Lang::En => "full_run_paths cannot contain empty path patterns".to_string(),
+            },
+            remedy: None,
+        });
+    }
+
     if config.jobs.is_empty() {
         details.push(DoctorDetail {
             level: DoctorLevel::Error,
@@ -419,6 +538,32 @@ pub fn validate_ci_worker_config(root: &Path, config: &CiWorkerConfig, lang: Lan
             }
         }
 
+        if let Some(key) = &job.cache_shared_key
+            && key.trim().is_empty()
+        {
+            details.push(DoctorDetail {
+                level: DoctorLevel::Error,
+                name: format!("{label}.cache_shared_key"),
+                message: match lang {
+                    Lang::Zh => "cache_shared_key 不能为空白字符串".to_string(),
+                    Lang::En => "cache_shared_key cannot be empty or whitespace".to_string(),
+                },
+                remedy: None,
+            });
+        }
+
+        if job.paths.iter().any(|p| p.trim().is_empty()) {
+            details.push(DoctorDetail {
+                level: DoctorLevel::Error,
+                name: format!("{label}.paths"),
+                message: match lang {
+                    Lang::Zh => "paths 不能包含空白路径模式".to_string(),
+                    Lang::En => "paths cannot contain empty path patterns".to_string(),
+                },
+                remedy: None,
+            });
+        }
+
         if !job.use_test_partitions && job.commands.is_empty() {
             details.push(DoctorDetail {
                 level: DoctorLevel::Error,
@@ -476,6 +621,30 @@ pub fn validate_ci_worker_config(root: &Path, config: &CiWorkerConfig, lang: Lan
     }
 
     if let Some(release) = &config.release {
+        if let Some(repo) = &release.public_release_repo
+            && !is_valid_repo_slug(repo)
+        {
+            details.push(DoctorDetail {
+                level: DoctorLevel::Error,
+                name: "release.public_release_repo".to_string(),
+                message: match lang {
+                    Lang::Zh => format!(
+                        "无效的 public_release_repo '{}'（格式须为 owner/repo）",
+                        repo
+                    ),
+                    Lang::En => format!(
+                        "invalid public_release_repo '{}' (expected 'owner/repo')",
+                        repo
+                    ),
+                },
+                remedy: None,
+            });
+        }
+
+        if let Some(delta) = &release.delta {
+            validate_release_delta(delta, lang, &mut details);
+        }
+
         if release.targets.is_empty() {
             details.push(DoctorDetail {
                 level: DoctorLevel::Error,
@@ -573,6 +742,36 @@ pub fn validate_ci_worker_config(root: &Path, config: &CiWorkerConfig, lang: Lan
                     remedy: None,
                 });
             }
+
+            if let Some(delta_root) = &target.delta_root {
+                if delta_root.trim().is_empty() {
+                    details.push(DoctorDetail {
+                        level: DoctorLevel::Error,
+                        name: format!("{label}.delta_root"),
+                        message: match lang {
+                            Lang::Zh => "delta_root 不能为空白字符串".to_string(),
+                            Lang::En => "delta_root cannot be empty or whitespace".to_string(),
+                        },
+                        remedy: None,
+                    });
+                } else if !is_safe_relative_path(delta_root) {
+                    details.push(DoctorDetail {
+                        level: DoctorLevel::Error,
+                        name: format!("{label}.delta_root"),
+                        message: match lang {
+                            Lang::Zh => format!(
+                                "delta_root '{}' 必须为不含 '..' 的安全相对路径",
+                                delta_root
+                            ),
+                            Lang::En => format!(
+                                "delta_root '{}' must be a safe relative path without '..'",
+                                delta_root
+                            ),
+                        },
+                        remedy: None,
+                    });
+                }
+            }
         }
     }
 
@@ -620,6 +819,146 @@ pub fn validate_ci_worker_config(root: &Path, config: &CiWorkerConfig, lang: Lan
     }
 }
 
+fn validate_release_delta(
+    delta: &CiWorkerReleaseDelta,
+    lang: Lang,
+    details: &mut Vec<DoctorDetail>,
+) {
+    if delta.window == 0 || delta.window > MAX_DELTA_WINDOW {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "release.delta.window".to_string(),
+            message: match lang {
+                Lang::Zh => format!(
+                    "无效的 window={}（允许范围：1..={MAX_DELTA_WINDOW}）",
+                    delta.window
+                ),
+                Lang::En => format!(
+                    "invalid window={} (allowed range: 1..={MAX_DELTA_WINDOW})",
+                    delta.window
+                ),
+            },
+            remedy: None,
+        });
+    }
+
+    if !delta.patch_threshold.is_finite()
+        || delta.patch_threshold <= 0.0
+        || delta.patch_threshold > 1.0
+    {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "release.delta.patch_threshold".to_string(),
+            message: match lang {
+                Lang::Zh => format!(
+                    "无效的 patch_threshold={}（须满足 0.0 < patch_threshold <= 1.0）",
+                    delta.patch_threshold
+                ),
+                Lang::En => format!(
+                    "invalid patch_threshold={} (must satisfy 0.0 < patch_threshold <= 1.0)",
+                    delta.patch_threshold
+                ),
+            },
+            remedy: None,
+        });
+    }
+
+    if !VALID_DELTA_COMPRESSIONS.contains(&delta.compression.as_str()) {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "release.delta.compression".to_string(),
+            message: match lang {
+                Lang::Zh => format!(
+                    "无效的 compression '{}'（允许：lz / none）",
+                    delta.compression
+                ),
+                Lang::En => format!(
+                    "invalid compression '{}' (allowed: lz / none)",
+                    delta.compression
+                ),
+            },
+            remedy: None,
+        });
+    }
+
+    if delta.manifest_prefix.trim().is_empty()
+        || delta.manifest_prefix.contains('/')
+        || delta.manifest_prefix.contains('\\')
+    {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "release.delta.manifest_prefix".to_string(),
+            message: match lang {
+                Lang::Zh => format!(
+                    "无效的 manifest_prefix '{}'（不能为空且不得包含路径分隔符）",
+                    delta.manifest_prefix
+                ),
+                Lang::En => format!(
+                    "invalid manifest_prefix '{}' (must be non-empty without path separators)",
+                    delta.manifest_prefix
+                ),
+            },
+            remedy: None,
+        });
+    }
+
+    if delta
+        .immutable_components
+        .iter()
+        .any(|c| c.trim().is_empty())
+    {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "release.delta.immutable_components".to_string(),
+            message: match lang {
+                Lang::Zh => "immutable_components 不能包含空白条目".to_string(),
+                Lang::En => "immutable_components cannot contain empty entries".to_string(),
+            },
+            remedy: None,
+        });
+    }
+
+    if delta.delta_targets.iter().any(|t| t.trim().is_empty()) {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "release.delta.delta_targets".to_string(),
+            message: match lang {
+                Lang::Zh => "delta_targets 不能包含空白条目".to_string(),
+                Lang::En => "delta_targets cannot contain empty entries".to_string(),
+            },
+            remedy: None,
+        });
+    }
+
+    if let Some(repo) = &delta.updater_repo
+        && !is_valid_repo_slug(repo)
+    {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "release.delta.updater_repo".to_string(),
+            message: match lang {
+                Lang::Zh => format!("无效的 updater_repo '{}'（格式须为 owner/repo）", repo),
+                Lang::En => format!("invalid updater_repo '{}' (expected 'owner/repo')", repo),
+            },
+            remedy: None,
+        });
+    }
+
+    if let Some(rev) = &delta.updater_rev
+        && rev.trim().is_empty()
+    {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "release.delta.updater_rev".to_string(),
+            message: match lang {
+                Lang::Zh => "updater_rev 不能为空白字符串".to_string(),
+                Lang::En => "updater_rev cannot be empty or whitespace".to_string(),
+            },
+            remedy: None,
+        });
+    }
+}
+
 fn is_valid_job_id(id: &str) -> bool {
     let mut chars = id.chars();
     let Some(first) = chars.next() else {
@@ -629,6 +968,33 @@ fn is_valid_job_id(id: &str) -> bool {
         return false;
     }
     chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+fn is_valid_repo_slug(slug: &str) -> bool {
+    let trimmed = slug.trim();
+    if trimmed.is_empty() || trimmed != slug || trimmed.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let mut parts = trimmed.split('/');
+    let Some(owner) = parts.next() else {
+        return false;
+    };
+    let Some(repo) = parts.next() else {
+        return false;
+    };
+    parts.next().is_none() && !owner.is_empty() && !repo.is_empty()
+}
+
+fn is_safe_relative_path(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.starts_with('\\') {
+        return false;
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return false;
+    }
+    !trimmed.split(['/', '\\']).any(|seg| seg == "..")
 }
 
 #[cfg(test)]
@@ -646,6 +1012,9 @@ mod tests {
         let raw = r#"
 version = 1
 submodules = "shallow"
+default_branch = "main"
+save_cache_branches = ["main", "release"]
+full_run_paths = ["Cargo.toml", "Cargo.lock"]
 
 [gate]
 enabled = true
@@ -655,6 +1024,9 @@ rustfmt = true
 id = "linux-check"
 runs_on = "ubuntu-24.04"
 suite = ["all", "linux"]
+cache_shared_key = "linux-workspace"
+save_cache = true
+paths = ["crates/**", "Cargo.toml"]
 apt_packages = ["lld"]
 commands = ["cargo clippy --workspace --all-targets -- -D warnings"]
 "#;
@@ -713,10 +1085,23 @@ commands = ["cargo check"]
 tag_prefix = "v"
 name_template = "App v{version}"
 stamp_cargo_version = true
+public_release_repo = "example-org/myapp-releases"
+
+[release.delta]
+enabled = true
+window = 3
+patch_threshold = 0.70
+compression = "lz"
+immutable_components = ["runtime", "assets"]
+delta_targets = ["myapp.exe"]
+manifest_prefix = "update-manifest"
+updater_repo = "pengjiaxusz/pengj-updater"
+updater_rev = "ebfbed92023c789fb7eeedf9e9b903766f8e10a3"
 
 [[release.target]]
 id = "windows-x64"
 runs_on = "windows-latest"
+delta_root = "target/packaging/myapp-windows-x64"
 commands = ["cargo build --release"]
 assets = ["target/packaging/*.zip"]
 "#;
@@ -752,5 +1137,120 @@ assets = []
         for d in &en_err.details {
             assert!(!contains_han(&d.message), "unexpected han in {}", d.message);
         }
+    }
+
+    #[test]
+    fn 增量发版与新增字段非法边界均被拦截且英文模式零汉字() {
+        let raw = r#"
+version = 1
+default_branch = "   "
+save_cache_branches = [""]
+full_run_paths = ["  "]
+
+[[job]]
+id = "linux-check"
+runs_on = "ubuntu-24.04"
+cache_shared_key = " "
+paths = [""]
+commands = ["cargo check"]
+
+[release]
+public_release_repo = "invalid-slug"
+
+[release.delta]
+enabled = true
+window = 0
+patch_threshold = 1.25
+compression = "zstd"
+immutable_components = [" "]
+delta_targets = [""]
+manifest_prefix = "bad/prefix"
+updater_repo = "not-a-slug"
+updater_rev = "  "
+
+[[release.target]]
+id = "windows-x64"
+runs_on = "windows-latest"
+delta_root = "   "
+commands = ["cargo build --release"]
+assets = ["dist/*.zip"]
+
+[[release.target]]
+id = "linux-x64"
+runs_on = "ubuntu-24.04"
+delta_root = "../escape"
+commands = ["cargo build --release"]
+assets = ["dist/*.tar.gz"]
+"#;
+        let root = std::env::temp_dir();
+        let zh = parse_and_validate(&root, raw, Lang::Zh);
+        let en = parse_and_validate(&root, raw, Lang::En);
+        assert_eq!(zh.level, DoctorLevel::Error);
+        assert_eq!(en.level, DoctorLevel::Error);
+
+        let names: BTreeSet<&str> = en.details.iter().map(|d| d.name.as_str()).collect();
+        for expected in [
+            "default_branch",
+            "save_cache_branches",
+            "full_run_paths",
+            "job.linux-check.cache_shared_key",
+            "job.linux-check.paths",
+            "release.public_release_repo",
+            "release.delta.window",
+            "release.delta.patch_threshold",
+            "release.delta.compression",
+            "release.delta.immutable_components",
+            "release.delta.delta_targets",
+            "release.delta.manifest_prefix",
+            "release.delta.updater_repo",
+            "release.delta.updater_rev",
+            "release.target.windows-x64.delta_root",
+            "release.target.linux-x64.delta_root",
+        ] {
+            assert!(
+                names.contains(expected),
+                "missing expected validation error '{expected}', got: {names:?}"
+            );
+        }
+
+        assert!(!contains_han(&en.summary));
+        for d in &en.details {
+            assert!(!contains_han(&d.message), "unexpected han in {}", d.message);
+        }
+    }
+
+    #[test]
+    fn 增量发版窗口上限与零阈值边界被拦截() {
+        let raw = r#"
+version = 1
+
+[[job]]
+id = "linux-check"
+runs_on = "ubuntu-24.04"
+commands = ["cargo check"]
+
+[release]
+
+[release.delta]
+enabled = true
+window = 11
+patch_threshold = 0.0
+compression = "none"
+
+[[release.target]]
+id = "linux-x64"
+runs_on = "ubuntu-24.04"
+delta_root = "/abs/path"
+commands = ["cargo build --release"]
+assets = ["dist/*.tar.gz"]
+"#;
+        let root = std::env::temp_dir();
+        let en = parse_and_validate(&root, raw, Lang::En);
+        assert_eq!(en.level, DoctorLevel::Error);
+        let names: BTreeSet<&str> = en.details.iter().map(|d| d.name.as_str()).collect();
+        assert!(names.contains("release.delta.window"));
+        assert!(names.contains("release.delta.patch_threshold"));
+        assert!(names.contains("release.target.linux-x64.delta_root"));
+        assert!(!names.contains("release.delta.compression"));
     }
 }
