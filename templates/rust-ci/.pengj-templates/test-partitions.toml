@@ -23,6 +23,7 @@
 #   probe             — optional `{ package = "...", test = "..." }` probe run before the suite
 #   apt_packages      — optional Linux apt packages installed only for this partition in CI
 #   env               — optional map of environment variables injected when running this partition
+#   shards            — optional parallel shard count (>= 2 expands to `--partition slice:i/N` in `gha-matrix`)
 {%- else %}
 # .pengj-templates/test-partitions.toml —— 声明式测试分区（本机与 CI 唯一事实源）
 #
@@ -44,6 +45,7 @@
 #   probe             —— 可选，前置探针 `{ package = "...", test = "..." }`
 #   apt_packages      —— 可选，Linux CI 仅在本分区按需安装的 apt 系统包（如 Mesa / Vulkan）
 #   env               —— 可选，本分区运行期注入的环境变量表
+#   shards            —— 可选，并发分片数（>= 2 时在 `gha-matrix` 自动展开为 `--partition slice:i/N`）
 {%- endif %}
 # PENGJ_TEMPLATE_END
 

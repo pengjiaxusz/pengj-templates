@@ -12,6 +12,12 @@
 #   - When triggered (`repository_dispatch` `run-ci` or `gh workflow run ci-run.yml`), the
 #     worker reads this file at the target SHA, expands a dynamic GitHub Actions matrix,
 #     runs every selected job, and reports native Commit Statuses (`ci/<job.id>`).
+#   - PR comment shortcut commands (watched by `ci-watch.yml` with write-permission checks):
+#     comment `/ci run [jobs...]`, `/ci task <id> [key=val ...]`, `/ci filter <expr>`,
+#     or `/ci all` on a pull request to trigger targeted CI or on-demand tasks directly.
+#   - For named parameterized on-demand tasks declared in `[[task]]`, trigger `task-run.yml`
+#     (or comment `/ci task <id>`) to reuse an `env_preset` and read-only cache with `params`
+#     JSON injected as environment variables.
 #   - For lightweight prototype or one-off debugging runs, trigger `adhoc-run.yml` on the
 #     worker fork with `-f cmd='...'` and optional `-f env_preset=<job.id>` to reuse that
 #     `[[job]]`'s runner, apt packages, setup commands, env vars, and read-only cache without
@@ -32,24 +38,39 @@
 #   [gate]              — optional `{ enabled = true, rustfmt = true }`
 #
 # Available fields per `[[job]]`:
-#   id                  — unique job identifier (ASCII `[a-z0-9_-]`, reported as `ci/<id>`)
-#   name                — optional display name (defaults to `id`)
-#   runs_on             — GitHub-hosted runner label (e.g. `ubuntu-24.04`, `windows-latest`)
-#   suite               — list of suites that include this job (`all`, `fast`, `linux`, `windows`)
-#   timeout_minutes     — optional timeout in minutes (default: 30)
-#   apt_packages        — optional Linux apt packages installed before running commands
-#   rust_cache          — optional boolean enabling `Swatinem/rust-cache` (default: true)
-#   cache_shared_key    — optional shared cache key suffix for `Swatinem/rust-cache` (defaults to job `id`)
-#   save_cache          — optional boolean overriding whether this job may save CI cache on the current branch
-#   sccache             — optional boolean enabling `sccache` (default: false)
-#   nextest             — optional boolean installing `cargo-nextest` (default: false)
-#   use_test_partitions — optional boolean expanding `.pengj-templates/test-partitions.toml`
-#   paths               — optional path/glob patterns restricting when this job runs on non-default branches
-#   setup_commands      — optional pre-run shell commands (e.g. service/runtime setup)
-#   commands            — list of commands executed in order (required unless `use_test_partitions = true`)
-#   [job.env]           — optional map of environment variables for this job
-#   [[job.extra_cache]] — optional repeatable extra cache entries (multiple blocks allowed per job):
-#                         `{ path = "...", key_prefix = "..." }`
+#   id                   — unique job identifier (ASCII `[a-z0-9_-]`, reported as `ci/<id>`)
+#   name                 — optional display name (defaults to `id`)
+#   runs_on              — GitHub-hosted runner label (e.g. `ubuntu-24.04`, `windows-latest`)
+#   suite                — list of suites that include this job (`all`, `fast`, `linux`, `windows`)
+#   timeout_minutes      — optional timeout in minutes (default: 30)
+#   apt_packages         — optional Linux apt packages installed before running commands
+#   rust_cache           — optional boolean enabling `Swatinem/rust-cache` (default: true)
+#   rust_cache_targets   — optional boolean controlling `Swatinem/rust-cache` `cache-targets` (default: false)
+#   cache_shared_key     — optional shared cache key suffix for `Swatinem/rust-cache` (defaults to job `id`)
+#   save_cache           — optional boolean overriding whether this job may save CI cache on the current branch
+#   sccache              — optional boolean enabling `sccache` (default: false)
+#   nextest              — optional boolean installing `cargo-nextest` (default: false)
+#   use_test_partitions  — optional boolean expanding `.pengj-templates/test-partitions.toml`
+#   paths                — optional path/glob patterns restricting when this job runs on non-default branches
+#   setup_commands       — optional pre-run shell commands (e.g. service/runtime setup)
+#   commands             — list of commands executed in order (required unless `use_test_partitions = true`)
+#   artifacts            — optional glob patterns uploaded securely to the target private repo's draft Release `ci-artifacts`
+#   artifacts_on_failure — optional glob patterns uploaded to `ci-artifacts` only when the job fails
+#   [job.env]            — optional map of environment variables for this job
+#   [[job.extra_cache]]  — optional repeatable extra cache entries (multiple blocks allowed per job):
+#                          `{ path = "...", key_prefix = "..." }`
+#
+# Optional `[[task]]` (named parameterized on-demand tasks for `task-run.yml` and `/ci task`):
+#   id                   — unique task identifier (ASCII `[a-z0-9_-]`)
+#   name                 — optional display name (defaults to `id`)
+#   env_preset           — optional `[[job]]` id to inherit runner, apt packages, setup, env, and read-only cache
+#   runs_on              — GitHub-hosted runner label (required when `env_preset` is omitted)
+#   timeout_minutes      — optional timeout in minutes (default: 30)
+#   commands             — list of commands executed in order
+#   artifacts            — optional glob patterns uploaded to the private repo's draft Release `ci-artifacts`
+#   artifacts_on_failure — optional glob patterns uploaded to `ci-artifacts` only when the task fails
+#   [task.env]           — optional map of environment variables for this task
+#   [task.params]        — optional default parameter values (overridden by workflow `params` JSON or `/ci task`)
 #
 # Optional `[release]` & `[[release.target]]` (for Cloud Release Runner `release-run.yml`):
 #   tag_prefix          — optional Git tag prefix (default: "v")
@@ -83,6 +104,11 @@
 #   - 该 Fork 仓库仅需配置两个 Actions Secrets：`TARGET_REPO` 与 `TARGET_TOKEN`，禁止改代码。
 #   - 触发后（`repository_dispatch` `run-ci` 或 `gh workflow run ci-run.yml`），代理仓按目标
 #     SHA 读取本文件，展开动态 GitHub Actions 矩阵并逐项回写原生 Commit Status（`ci/<job.id>`）。
+#   - PR 评论快捷指令（由 `ci-watch.yml` 监听并严格校验写权限）：在 PR 下评论
+#     `/ci run [jobs...]`、`/ci task <id> [key=val ...]`、`/ci filter <expr>` 或 `/ci all`，
+#     即可直接触发定向 CI 或命名按需任务。
+#   - 在 `[[task]]` 声明命名参数化按需任务后，可触发 `task-run.yml`（或评论 `/ci task <id>`）
+#     通过 `env_preset` 继承对应作业的环境与只读缓存，并将 `params` JSON 注入运行期环境变量。
 #   - 轻量原型验证或临时单点排查可触发代理仓的 `adhoc-run.yml`：传入 `-f cmd='...'` 及可选
 #     `-f env_preset=<job.id>`，自动复用对应 `[[job]]` 的 Runner、apt 依赖、setup 命令、环境
 #     变量与只读缓存，不回写 Commit Status 且不打断常规 CI。
@@ -101,24 +127,39 @@
 #   [gate]              —— 可选，`{ enabled = true, rustfmt = true }`
 #
 # 每个 `[[job]]` 可用字段：
-#   id                  —— 作业唯一标识（ASCII `[a-z0-9_-]`，回写为 `ci/<id>`）
-#   name                —— 可选，显示名称（默认同 `id`）
-#   runs_on             —— GitHub Actions runner 标签（如 `ubuntu-24.04`、`windows-latest`）
-#   suite               —— 归属测试套件列表（`all`、`fast`、`linux`、`windows`）
-#   timeout_minutes     —— 可选，超时分钟数（默认 30）
-#   apt_packages        —— 可选，Linux 作业前置安装的 apt 包列表
-#   rust_cache          —— 可选，是否启用 `Swatinem/rust-cache`（默认 true）
-#   cache_shared_key    —— 可选，`Swatinem/rust-cache` 共享缓存 key 后缀（默认同作业 `id`）
-#   save_cache          —— 可选，覆盖本作业在当前分支是否写入 CI 缓存
-#   sccache             —— 可选，是否启用 `sccache`（默认 false）
-#   nextest             —— 可选，是否安装 `cargo-nextest`（默认 false）
-#   use_test_partitions —— 可选，为 true 时直接展开 `.pengj-templates/test-partitions.toml`
-#   paths               —— 可选，非默认分支按变更路径按需触发本作业的路径/glob 列表
-#   setup_commands      —— 可选，主命令前执行的环境准备命令（如运行时/服务初始化）
-#   commands            —— 按顺序执行的主命令列表（未启用 `use_test_partitions` 时必填）
-#   [job.env]           —— 可选，本作业运行期注入的环境变量表
-#   [[job.extra_cache]] —— 可选，额外缓存目录数组表（同一 job 下可重复声明多条）：
-#                          `{ path = "...", key_prefix = "..." }`
+#   id                   —— 作业唯一标识（ASCII `[a-z0-9_-]`，回写为 `ci/<id>`）
+#   name                 —— 可选，显示名称（默认同 `id`）
+#   runs_on              —— GitHub Actions runner 标签（如 `ubuntu-24.04`、`windows-latest`）
+#   suite                —— 归属测试套件列表（`all`、`fast`、`linux`、`windows`）
+#   timeout_minutes      —— 可选，超时分钟数（默认 30）
+#   apt_packages         —— 可选，Linux 作业前置安装的 apt 包列表
+#   rust_cache           —— 可选，是否启用 `Swatinem/rust-cache`（默认 true）
+#   rust_cache_targets   —— 可选，是否开启 `Swatinem/rust-cache` 的 `cache-targets` 开关（默认 false）
+#   cache_shared_key     —— 可选，`Swatinem/rust-cache` 共享缓存 key 后缀（默认同作业 `id`）
+#   save_cache           —— 可选，覆盖本作业在当前分支是否写入 CI 缓存
+#   sccache              —— 可选，是否启用 `sccache`（默认 false）
+#   nextest              —— 可选，是否安装 `cargo-nextest`（默认 false）
+#   use_test_partitions  —— 可选，为 true 时直接展开 `.pengj-templates/test-partitions.toml`
+#   paths                —— 可选，非默认分支按变更路径按需触发本作业的路径/glob 列表
+#   setup_commands       —— 可选，主命令前执行的环境准备命令（如运行时/服务初始化）
+#   commands             —— 按顺序执行的主命令列表（未启用 `use_test_partitions` 时必填）
+#   artifacts            —— 可选，作业结束后经 `TARGET_TOKEN` 安全回传至目标私有仓草稿 Release `ci-artifacts` 的产物 glob 列表
+#   artifacts_on_failure —— 可选，仅在作业失败时回传至目标私有仓草稿 Release `ci-artifacts` 的诊断产物 glob 列表
+#   [job.env]            —— 可选，本作业运行期注入的环境变量表
+#   [[job.extra_cache]]  —— 可选，额外缓存目录数组表（同一 job 下可重复声明多条）：
+#                           `{ path = "...", key_prefix = "..." }`
+#
+# 可选 `[[task]]`（命名参数化按需任务，供 `task-run.yml` 与 PR 评论 `/ci task` 调用）：
+#   id                   —— 任务唯一标识（ASCII `[a-z0-9_-]`）
+#   name                 —— 可选，显示名称（默认同 `id`）
+#   env_preset           —— 可选，复用的 `[[job]]` id（自动继承 Runner、apt 依赖、setup 命令、环境变量与只读缓存）
+#   runs_on              —— GitHub Actions runner 标签（未设置 `env_preset` 时必填）
+#   timeout_minutes      —— 可选，超时分钟数（默认 30）
+#   commands             —— 按顺序执行的任务命令列表
+#   artifacts            —— 可选，任务结束后回传至目标私有仓草稿 Release `ci-artifacts` 的产物 glob 列表
+#   artifacts_on_failure —— 可选，仅在任务失败时回传至 `ci-artifacts` 的诊断产物 glob 列表
+#   [task.env]           —— 可选，本任务运行期注入的环境变量表
+#   [task.params]        —— 可选，默认参数键值表（触发时可由 `params` JSON 或 `/ci task` 覆盖）
 #
 # 可选 `[release]` 与 `[[release.target]]`（供 Cloud Release Runner `release-run.yml` 使用）：
 #   tag_prefix          —— 可选，Git Tag 前缀（默认 `"v"`）
