@@ -110,12 +110,50 @@ def resolve_branch(explicit: str | None) -> str:
     return "main"
 
 
+_ETAG_CACHE: dict[str, tuple[str, Any]] = {}
+_RATE_LIMIT_STATE: dict[str, int | None] = {"remaining": None, "reset": None, "retry_after": None}
+
+
+def _update_rate_limit(headers: Any) -> None:
+    if not headers:
+        return
+    for hdr, key in (
+        ("X-RateLimit-Remaining", "remaining"),
+        ("X-RateLimit-Reset", "reset"),
+        ("Retry-After", "retry_after"),
+    ):
+        raw = headers.get(hdr)
+        if raw is not None:
+            try:
+                _RATE_LIMIT_STATE[key] = int(str(raw).strip())
+            except ValueError:
+                pass
+
+
+def compute_wait_sleep(base_interval: int, elapsed: float) -> float:
+    """Adaptive poll sleep with rate-limit throttling."""
+    if elapsed >= 120.0:
+        interval = max(base_interval, 30)
+    elif elapsed >= 60.0:
+        interval = max(base_interval, 20)
+    else:
+        interval = base_interval
+    rem = _RATE_LIMIT_STATE.get("remaining")
+    if rem is not None:
+        if rem < 100:
+            interval = max(interval, 60)
+        elif rem < 500:
+            interval = max(interval, 30)
+    return float(interval)
+
+
 def api_request(
     method: str,
     path: str,
     token: str,
     payload: dict[str, Any] | None = None,
     raw_text: bool = False,
+    use_etag: bool = False,
 ) -> tuple[int, Any]:
     url = path if path.startswith("http") else f"{API_BASE}/{path.lstrip('/')}"
     headers = {
@@ -124,6 +162,9 @@ def api_request(
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": USER_AGENT,
     }
+    can_cache = use_etag and method.upper() == "GET" and not raw_text
+    if can_cache and url in _ETAG_CACHE:
+        headers["If-None-Match"] = _ETAG_CACHE[url][0]
     data = None
     if payload is not None:
         headers["Content-Type"] = "application/json"
@@ -131,14 +172,23 @@ def api_request(
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with _OPENER.open(req, timeout=30) as resp:
+            _update_rate_limit(resp.headers)
             status = resp.status
             body_bytes = resp.read()
             if raw_text:
                 return status, body_bytes.decode("utf-8", errors="replace")
             if status == 204 or not body_bytes.strip():
                 return status, None
-            return status, json.loads(body_bytes.decode("utf-8"))
+            parsed = json.loads(body_bytes.decode("utf-8"))
+            if can_cache:
+                etag = resp.headers.get("ETag")
+                if etag:
+                    _ETAG_CACHE[url] = (etag, parsed)
+            return status, parsed
     except urllib.error.HTTPError as err:
+        _update_rate_limit(err.headers)
+        if err.code == 304 and can_cache and url in _ETAG_CACHE:
+            return 304, _ETAG_CACHE[url][1]
         err_body = err.read().decode("utf-8", errors="replace")
         raise RuntimeError(
             f"GitHub API {method} {url} failed (HTTP {err.code}): {err_body or err.reason}"
@@ -226,22 +276,22 @@ def fetch_runs_for_sha(repo: str, sha: str, token: str, branch: str | None) -> l
     query = f"head_sha={urllib.parse.quote(sha)}&per_page=50"
     if branch:
         query += f"&branch={urllib.parse.quote(branch)}"
-    _, data = api_request("GET", f"repos/{repo}/actions/runs?{query}", token)
+    _, data = api_request("GET", f"repos/{repo}/actions/runs?{query}", token, use_etag=True)
     return data.get("workflow_runs", []) if isinstance(data, dict) else []
 
 
 def fetch_check_runs_for_sha(repo: str, sha: str, token: str) -> list[dict[str, Any]]:
-    _, data = api_request("GET", f"repos/{repo}/commits/{sha}/check-runs?per_page=100", token)
+    _, data = api_request("GET", f"repos/{repo}/commits/{sha}/check-runs?per_page=100", token, use_etag=True)
     return data.get("check_runs", []) if isinstance(data, dict) else []
 
 
 def fetch_jobs_for_run(repo: str, run_id: int, token: str) -> list[dict[str, Any]]:
-    _, data = api_request("GET", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100", token)
+    _, data = api_request("GET", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100", token, use_etag=True)
     return data.get("jobs", []) if isinstance(data, dict) else []
 
 
 def fetch_commit_statuses(repo: str, sha: str, token: str) -> list[dict[str, Any]]:
-    _, data = api_request("GET", f"repos/{repo}/commits/{sha}/status", token)
+    _, data = api_request("GET", f"repos/{repo}/commits/{sha}/status", token, use_etag=True)
     return data.get("statuses", []) if isinstance(data, dict) else []
 
 
@@ -256,6 +306,7 @@ def cmd_wait(args: argparse.Namespace) -> int:
 
     start = time.monotonic()
     queued_empty_since: dict[int, float] = {}
+    locked_mode: str = args.mode
 
     while True:
         elapsed = time.monotonic() - start
@@ -264,18 +315,24 @@ def cmd_wait(args: argparse.Namespace) -> int:
         statuses: list[dict[str, Any]] = []
 
         if args.run_id:
-            _, single = api_request("GET", f"repos/{repo}/actions/runs/{args.run_id}", token)
+            _, single = api_request("GET", f"repos/{repo}/actions/runs/{args.run_id}", token, use_etag=True)
             if isinstance(single, dict):
                 runs = [single]
         else:
-            if args.mode in ("auto", "actions"):
+            if locked_mode in ("auto", "actions"):
                 runs = fetch_runs_for_sha(repo, sha, token, args.branch)
                 check_runs = fetch_check_runs_for_sha(repo, sha, token)
-            if args.mode in ("auto", "status"):
+            if locked_mode in ("auto", "status"):
                 statuses = [
                     s for s in fetch_commit_statuses(repo, sha, token)
                     if str(s.get("context", "")).startswith(args.status_prefix)
                 ]
+            # Lock auto mode once a concrete signal source is detected to avoid polling empty endpoints.
+            if locked_mode == "auto":
+                if statuses and not runs and not check_runs:
+                    locked_mode = "status"
+                elif (runs or check_runs) and not statuses:
+                    locked_mode = "actions"
 
         has_any = bool(runs or check_runs or statuses)
         if not has_any:
@@ -470,7 +527,7 @@ def cmd_wait(args: argparse.Namespace) -> int:
             f"[ci-ctl] {int(elapsed)}s/{timeout}s: {summary}",
             file=sys.stderr,
         )
-        time.sleep(min(poll_interval, max(1.0, timeout - elapsed)))
+        time.sleep(min(compute_wait_sleep(poll_interval, elapsed), max(1.0, timeout - elapsed)))
 
 
 def strip_ansi_and_ts(line: str) -> str:
@@ -641,8 +698,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_wait.add_argument(
         "--poll-interval",
         type=int,
-        default=10,
-        help="Polling interval in seconds (default: 10).",
+        default=15,
+        help="Base polling interval in seconds with ETag 304 caching and adaptive backoff (default: 15).",
     )
     p_wait.add_argument(
         "--no-run-timeout",

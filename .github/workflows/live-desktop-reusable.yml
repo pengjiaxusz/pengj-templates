@@ -83,10 +83,10 @@ on:
         type: string
         default: ""
       transport:
-        description: "控制通道：github-relay（默认，零外部依赖）或 cloudflared（临时 HTTPS 隧道）"
+        description: "控制通道：auto（默认，优先 cloudflared 零 API 消耗，失败回退带 ETag 的 github-relay）、cloudflared 或 github-relay"
         required: false
         type: string
-        default: "github-relay"
+        default: "auto"
       idle_timeout_minutes:
         description: "智能空闲自动关机时间（1..120 分钟，默认 20；命令执行期暂停计时）"
         required: false
@@ -210,8 +210,8 @@ jobs:
               idle = max_dur
           job_timeout = min(max_dur + 15, 355)
 
-          transport = (os.environ.get("IN_TRANSPORT") or "github-relay").strip().lower()
-          if transport not in ("github-relay", "cloudflared"):
+          transport = (os.environ.get("IN_TRANSPORT") or "auto").strip().lower()
+          if transport not in ("auto", "github-relay", "cloudflared"):
               raise SystemExit(f"Invalid transport: {transport!r}")
 
           slug = os.environ.get("IN_SLUG", "").strip() or os.environ.get("REPO_NAME", "repo")
