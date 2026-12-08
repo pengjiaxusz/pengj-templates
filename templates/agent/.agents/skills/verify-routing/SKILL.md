@@ -60,11 +60,19 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
 - **Public Repository**: Trigger `gh workflow run adhoc.yml --ref <branch> -f cmd='<command>'` (optional `-f runner=ubuntu-24.04`, `-f setup_rust=auto`, `-f extra_apt_packages='...'`, `-f upload_paths='...'`). It delegates to `adhoc-run-reusable.yml` with read-only `rust-cache` reuse (`save-if: false`), `persist-credentials: false`, an isolated `{% raw %}adhoc-${{ github.run_id }}{% endraw %}` concurrency group, and 1-day validated artifact uploads.
 - **Private Repository**: Trigger `gh workflow run adhoc-run.yml --repo <org>/<worker> -f sha=<sha> -f ref=<branch> -f cmd='<command>'` with optional `-f env_preset=<job.id>` to inherit that `[[job]]`'s runner, apt packages, setup commands, env vars, and read-only cache from `.pengj-templates/ci-worker.toml` without touching the main CI matrix or Commit Statuses.
 
-### D. Live Interactive Windows Desktop (Persistent Dual-Monitor Cloud Debugging)
-- Use only for exploratory GUI, windowing, focus, DPI, or layout debugging where step-by-step visual inspection and incremental rebuilds avoid repeated cold CI starts (~20% of tasks; keep routine regressions in batch CI / `qa-accept`).
-- **Private Repository**: Trigger `live-desktop.yml` on `<org>/<worker>` (`workflow_dispatch` or `repository_dispatch` `run-live-desktop`; supports `env_preset`, `enable_lavapipe=true`, `enable_vdd=true` adding a `1920x1080@60Hz` `\\.\DISPLAY2`, `startup_cmd`, `idle_timeout_minutes=10`, `max_duration_minutes=45`, default `transport=github-relay`).
-- **Public Repository**: Call `pengjiaxusz/pengj-templates/.github/workflows/live-desktop-reusable.yml@main` from a manual `workflow_dispatch` caller workflow.
-- **Agent Control CLI**: Drive the live session with `live_desktop_client.py --repo <owner/repo> --run-id <id> <wait|status|screenshot|window|input|app|exec|git-sync|shutdown>`. Handshakes and screenshots stay strictly inside the target repository's private draft release (`ci-live-sessions`); always invoke `shutdown` immediately when finished.
+### D. Cross-Platform Warm DevBox Pool (Live DevBox & Interactive Desktop)
+- **Preferred cloud execution model** replacing slow cold-start PR/push heavy CI for iterative Rust development, incremental test loops, and Linux/Windows GUI acceptance.
+- **Dual-Platform & Desktop Modes**:
+  - `os_mode=linux`, `enable_desktop=false` (fast headless default, ~25s ready on `ubuntu-24.04`).
+  - `os_mode=linux`, `enable_desktop=true` (`Xvfb` 1920x1080 + `openbox` + Mesa Lavapipe + `xdotool`/`wmctrl`/`scrot`).
+  - `os_mode=windows`, `enable_desktop=true` (Lavapipe Vulkan 1.3 + VDD 1080p secondary monitor on `windows-2025`; set `enable_desktop=false` for build-only).
+  - Always enforces `CARGO_INCREMENTAL=1` and disables `RUSTC_WRAPPER=sccache` during builds so consecutive edits compile incrementally.
+- **Standard Agent Closed Loop** (via `live_desktop_client.py --repo <owner/repo> ...`):
+  1. **Acquire**: Run `pool-list` / `acquire --owner <agent-id> --os <linux|windows> --desktop <true|false>` to atomically lease an `idle` warm worker (0s cold start). If none is idle, dispatch `live-desktop.yml` (public repo) or `<org>/<worker>` `live-desktop.yml` (private repo), respecting an **org-wide soft cap of 8-10 concurrent workers** (leaving headroom under GitHub Free's 20-concurrency limit).
+  2. **Incremental Iterate & Verify**: Sync branch/SHA (`sync git_ref`) or apply unified diffs in-place (`sync apply_patch`), run targeted builds/tests (`exec`, with timeout/kill/pagination), read/write files or fetch artifacts (`fs`), and run unified Linux/Windows GUI checks (`screenshot`, `burst-shot`, `window`, `input`, `app`).
+  3. **In-Place Merge & Final Check**: Before merging to `main`, run `sync merge_main` (enforces `git status --porcelain` cleanliness check) on the live worker and pass final tests there.
+  4. **Release (Not Destroy)**: Run `release --owner <agent-id>` to auto-clean tracked/untracked source changes (`git reset --hard && git clean -fd`) while **preserving `target/`**, returning the worker to `idle` for the next task. Use `shutdown` only when intentionally scaling down.
+- **Lifecycle & Cache Hygiene**: Smart idle auto-shutdown defaults to **20 minutes** (paused during active `exec`, adjustable via `set-idle-timeout`); soft duration limit defaults to **330 minutes (5.5h)** entering `draining` (`max_duration_reached: true`) for clean handoff; exit stage (`if: always()`) writes back only `Cargo.lock`-hashed third-party Cargo dependency caches and never caches workspace `incremental/` directories.
 {% else %}
 # Verify Routing — 环境分级、Dagu 优先与云端 CI 回落路由
 
@@ -114,10 +122,18 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
 - **公开仓库**：通过 `gh workflow run adhoc.yml --ref <branch> -f cmd='<命令>'` 触发（可选 `-f runner=ubuntu-24.04`、`-f setup_rust=auto`、`-f extra_apt_packages='...'`、`-f upload_paths='...'`）。它调用上游 `adhoc-run-reusable.yml`，强制 `persist-credentials: false`、只读复用主干 `rust-cache`（`save-if: false`）、独立并发组 `{% raw %}adhoc-${{ github.run_id }}{% endraw %}` 不打断常规 PR CI，并支持白名单路径校验后的 1 天产物回传。
 - **私有仓库**：通过同组织代理仓触发 `gh workflow run adhoc-run.yml --repo <org>/<worker> -f sha=<sha> -f ref=<branch> -f cmd='<命令>'`，并可传入 `-f env_preset=<job.id>` 直接复用目标仓库 `.pengj-templates/ci-worker.toml` 中对应 `[[job]]` 的 Runner、apt 依赖、setup 命令、环境变量与只读缓存，无需改动正式 CI 矩阵，也不回写 Commit Status。
 
-### D. 云端常驻 Windows 交互桌面调试（Live-Desktop 双屏会话）
-- 仅用于探索性 GUI、窗口协议、焦点、多屏/高分屏布局排障等需要“一步步操作 + 实时看图 + 热工作区增量重编”的场景（常规回归继续走批处理 CI / `qa-accept`，避免重复冷启动编译）。
-- **私有仓库**：通过同组织代理仓按需触发 `live-desktop.yml`（`workflow_dispatch` 或 `repository_dispatch` `run-live-desktop`；支持继承 `env_preset` 缓存、`enable_lavapipe=true`、`enable_vdd=true` 扩展 `1920x1080@60Hz` 副屏 `\\.\DISPLAY2`、`startup_cmd`、`idle_timeout_minutes=10`、`max_duration_minutes=45`，默认零外部依赖的 `transport=github-relay`）。
-- **公开仓库**：通过手动触发的薄调用壳引用 `pengjiaxusz/pengj-templates/.github/workflows/live-desktop-reusable.yml@main`。
-- **Agent 操控客户端**：使用 `live_desktop_client.py --repo <owner/repo> --run-id <id> <wait|status|screenshot|window|input|app|exec|git-sync|shutdown>` 步进操控；所有会话握手与截图仅走目标仓库私有草稿 Release（`ci-live-sessions`），调试完毕务必立即调用 `shutdown` 释放 Runner。
+### D. 跨平台云端热机池（Live DevBox Pool）标准开发与验收流
+- **首选云端迭代模式**：替代传统按 push/PR 冷启动跑全量矩阵的重型 CI，面向高频“改一点 → 增量重编 → 定向测试 / 真窗口验收”的 Agent 研发闭环。
+- **双平台与桌面模式**：
+  - `os_mode=linux`、`enable_desktop=false`（无头快编默认，`ubuntu-24.04` 约 25 秒就绪）。
+  - `os_mode=linux`、`enable_desktop=true`（自动就绪 `Xvfb` 1920x1080 + `openbox` + Mesa Lavapipe 软件 Vulkan + `xdotool`/`wmctrl`/`scrot`）。
+  - `os_mode=windows`、`enable_desktop=true`（`windows-2025` + Lavapipe + VDD 1080p 副屏；`enable_desktop=false` 时跳过桌面驱动仅作纯编译机）。
+  - 会话内强制开启 `CARGO_INCREMENTAL=1` 并在构建期停用 `RUSTC_WRAPPER=sccache`，确保连续修改真正走增量编译。
+- **Agent 标准四步闭环**（统一使用 `live_desktop_client.py --repo <owner/repo> ...`）：
+  1. **租用（`acquire`）**：先执行 `pool-list` / `acquire --owner <agent-id> --os <linux|windows> --desktop <true|false>` 原子抢租匹配的 `idle` 热机（0 秒冷启动直连开干）。池中无空闲机时再触发扩容（公开仓触发 `live-desktop.yml`，私有仓触发同组织 `<org>/<worker>` 的 `live-desktop.yml`），**单组织并发软上限建议控制在 8–10 台**（为 GitHub Free 20 并发留足余量）。
+  2. **增量改错与桌面验收**：用 `sync git_ref` 切分支/SHA 或 `sync apply_patch` 原地打 unified diff（免频繁 push），用 `exec`（支持超时、中断 `exec-kill` 与输出分页 `exec-page`）跑增量编译/定向测试，用 `fs` 读写文件与回传产物，桌面模式下用跨平台一致的 `screenshot` / `burst-shot` / `window` / `input` / `app` 完成真窗口验收。
+  3. **原地洁净合并主干终检**：准备合入 `main` 前，在当前活热机上执行 `sync merge_main`（强制校验 `git status --porcelain` 工作区洁净），原地跑通终检后再推送合并。
+  4. **归还（`release`）而非销毁**：任务结束后执行 `release --owner <agent-id>`，控制桥自动 `git reset --hard && git clean -fd` 洗净源码与未跟踪文件但**完整保留 `target/`** 并切回 `idle`，供下一个任务首轮即命中增量编译；仅在主动缩容时调用 `shutdown`。
+- **生命周期与缓存保鲜**：默认 **20 分钟智能空闲自动关机**（命令执行期间暂停计时，任意控制请求重置计时，支持 `set-idle-timeout` 动态调整）；单机运行至 **330 分钟（5.5 小时）软上限**自动切入 `draining` 等当前命令完成后优雅退场（回执含 `max_duration_reached: true` 供接力）；退出阶段（`if: always()`）仅按 `Cargo.lock` 哈希回写第三方依赖缓存，严禁将工作区 `incremental` 目录写入平台缓存。
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->

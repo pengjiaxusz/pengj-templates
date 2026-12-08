@@ -6,7 +6,7 @@
 //! public entry point of the gate.
 
 use crate::config::Mode;
-use crate::{adr, commit, config, fmt, git, hooks, lang_guard, prepush};
+use crate::{adr, commit, config, fmt, git, hooks, lang_guard, prepush, test_layout};
 
 /// The help text, shown by `pengj-templates-cli gate --help`.
 pub const HELP: &str = "\
@@ -22,6 +22,7 @@ USAGE
   pengj-templates-cli gate hooks install                point core.hooksPath at .githooks
   pengj-templates-cli gate check-commits [--base REF]   validate the commit messages in a range
   pengj-templates-cli gate check-adr                    verify docs/adr/ 4-digit prefix uniqueness
+  pengj-templates-cli gate check-test-layout            verify configured crate tests/ have no scattered top-level files
   pengj-templates-cli gate selftest                     run the built-in rule self-test
 
 FLAGS
@@ -192,6 +193,10 @@ fn audit_command(args: &[String]) -> Result<u8, String> {
                 return Ok(adr_code);
             }
         }
+        let layout_code = test_layout::check(&cwd, &config)?;
+        if layout_code != 0 {
+            return Ok(layout_code);
+        }
     }
     Ok(lang_code)
 }
@@ -205,6 +210,10 @@ fn hook_pre_commit() -> Result<u8, String> {
         if adr_code != 0 {
             return Ok(adr_code);
         }
+    }
+    let layout_code = test_layout::check(&cwd, &config)?;
+    if layout_code != 0 {
+        return Ok(layout_code);
     }
 
     let files = git::staged_rust_files()?;
@@ -242,6 +251,10 @@ fn hook_pre_push() -> Result<u8, String> {
         if adr_code != 0 {
             return Ok(adr_code);
         }
+    }
+    let layout_code = test_layout::check(&cwd, &config)?;
+    if layout_code != 0 {
+        return Ok(layout_code);
     }
 
     // 若本次推送范围内全部为纯文档文件（零代码/构建文件变更），直接放行，避免纯文档推送
@@ -400,6 +413,25 @@ fn check_commits(rest: &[String]) -> Result<u8, String> {
     }
 }
 
+fn check_test_layout_command(rest: &[String]) -> Result<u8, String> {
+    if let Some(extra) = rest.first() {
+        return Err(format!("unknown argument for check-test-layout: {extra}"));
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, _) = config::load(&cwd)?;
+    if config.is_disabled("test-layout") {
+        println!(
+            "[gate] test-layout check is disabled in .pengj-templates/gate.toml; nothing to check"
+        );
+        return Ok(0);
+    }
+    let code = test_layout::check(&cwd, &config)?;
+    if code == 0 {
+        println!("[gate] test-layout check passed");
+    }
+    Ok(code)
+}
+
 fn check_adr_command(rest: &[String]) -> Result<u8, String> {
     if let Some(extra) = rest.first() {
         return Err(format!("unknown argument for check-adr: {extra}"));
@@ -436,6 +468,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         "selftest" | "--self-test" => Ok(self_test()),
         "check-commits" => check_commits(rest),
         "check-adr" => check_adr_command(rest),
+        "check-test-layout" => check_test_layout_command(rest),
         "fmt" => {
             let files = if rest.is_empty() {
                 git::staged_rust_files()?
