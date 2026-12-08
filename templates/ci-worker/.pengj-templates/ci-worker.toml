@@ -8,7 +8,9 @@
 # How it works:
 #   - Pair this private repository with a zero-diff public fork of `pengjiaxusz/ci-worker`
 #     under the same GitHub organization (`<org>/ci-worker-<repo>` or `<org>/ci-worker`).
-#   - Configure only two Actions Secrets in that fork: `TARGET_REPO` and `TARGET_TOKEN`.
+#   - Configure Actions Secrets in that fork: `TARGET_REPO` and `TARGET_APP_ID` +
+#     `TARGET_APP_PRIVATE_KEY` (recommended: isolated 5,000+/h GitHub App quota bucket),
+#     with optional `TARGET_TOKEN` fallback.
 #   - When triggered (`repository_dispatch` `run-ci` or `gh workflow run ci-run.yml`), the
 #     worker reads this file at the target SHA, expands a dynamic GitHub Actions matrix,
 #     runs every selected job, and reports native Commit Statuses (`ci/<job.id>`).
@@ -114,7 +116,8 @@
 # 工作方式：
 #   - 在同 GitHub 组织下从上游 `pengjiaxusz/ci-worker` 创建零差异公开 Fork
 #     （命名优先 `<org>/ci-worker-<repo>`，单主力私有库组织可简称 `<org>/ci-worker`）。
-#   - 该 Fork 仓库仅需配置两个 Actions Secrets：`TARGET_REPO` 与 `TARGET_TOKEN`，禁止改代码。
+#   - 该 Fork 仓库配置 Actions Secrets：`TARGET_REPO` 与推荐的 `TARGET_APP_ID` +
+#     `TARGET_APP_PRIVATE_KEY`（独立 5,000+/h GitHub App 配额桶，可选保留 `TARGET_TOKEN` 回退），禁止改代码。
 #   - 触发后（`repository_dispatch` `run-ci` 或 `gh workflow run ci-run.yml`），代理仓按目标
 #     SHA 读取本文件，展开动态 GitHub Actions 矩阵并逐项回写原生 Commit Status（`ci/<job.id>`）。
 #   - PR 评论快捷指令（由 `ci-watch.yml` 监听并严格校验写权限）：在 PR 下评论

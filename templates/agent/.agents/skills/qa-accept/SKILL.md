@@ -25,7 +25,7 @@ Verify GUI, windowing, installer, and interactive desktop changes end-to-end in 
 
 ## 2. L3.5 Interactive Desktop Verification Protocol (`live-desktop`)
 
-1. **Boot Once, Stay Hot**: Trigger `live-desktop.yml` (`runner=windows-2025`, `enable_lavapipe=true`, `enable_vdd=true` adding `1920x1080@60Hz` `\\.\DISPLAY2`, default `transport=github-relay`, optional `startup_cmd` for initial build).
+1. **Boot Once, Stay Hot**: Trigger `live-desktop.yml` (`runner=windows-2025`, `enable_lavapipe=true`, `enable_vdd=true` adding `1920x1080@60Hz` `\\.\DISPLAY2`, default `transport=auto` (`cloudflared` first with ETag `github-relay` fallback), optional `startup_cmd` for initial build).
 2. **Inspect & Drive Step-by-Step** with `live_desktop_client.py --repo <owner/repo> --run-id <RUN_ID>`:
    - `wait` → `status` (verify dual monitors active) → `app start` to launch the real GUI binary;
    - `window list/focus/maximize/restore/move` to verify real Win32 windowing and cross-monitor 1080p layout;
@@ -70,7 +70,7 @@ Verify GUI, windowing, installer, and interactive desktop changes end-to-end in 
 
 ## 2. L3.5 云端常驻真桌面验收规程（`live-desktop`）
 
-1. **编译一次、热机常驻**：按需触发 `live-desktop.yml`（`runner=windows-2025`、`enable_lavapipe=true`、`enable_vdd=true` 扩展 `1920x1080@60Hz` 副屏 `\\.\DISPLAY2`，默认零外部依赖的 `transport=github-relay`，可用 `startup_cmd` 完成首次构建）。
+1. **编译一次、热机常驻**：按需触发 `live-desktop.yml`（`runner=windows-2025`、`enable_lavapipe=true`、`enable_vdd=true` 扩展 `1920x1080@60Hz` 副屏 `\\.\DISPLAY2`，默认 `transport=auto`（优先 `cloudflared` 零 GitHub API，失败回退带 ETag 的 `github-relay`），可用 `startup_cmd` 完成首次构建）。
 2. **使用 `live_desktop_client.py --repo <owner/repo> --run-id <RUN_ID>` 步进验收与排障**：
    - `wait` → `status`（确认双屏就绪）→ `app start` 拉起真实 GUI 程序；
    - `window list/focus/maximize/restore/move` 实测真实 Win32 窗口协议与跨屏 1080p 布局；
