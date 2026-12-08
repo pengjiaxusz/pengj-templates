@@ -44,7 +44,8 @@ description: 在可联网的云端沙箱环境中接入并操作 GitHub 仓库�
 - **主从协同与写测分离**：主 Agent 仅负责拆解、契约收口与最终汇报；探索、并行纯编码、CI/Dagu 单点验收与独立 diff 审查优先委派子 Agent。严禁多个并行子 Agent 同时编译或并发打 Dagu。
 - **PR 与 Issue 闭环**：若目标仓库已配备 `ship` / `pr` / `git-workflow`，按仓库流程执行；否则按 `references/pr-issue-lifecycle.md` 兜底（开工建 Issue 与 Draft PR，验收通过后转正合并并关闭 Issue；除非用户要求留待人工 Review 或受分支保护限制）。
 - **多仓库/子模块单向隔离**：允许同级联调，但发往框架/子仓库的 Issue、PR 与 Commit 严禁泄漏主仓库信息；涉及 submodule 时先合子仓再更新父仓指针。
-- **动态获取真实 GitHub 作者信息**：提交前通过 GitHub API 动态查询用户真实姓名与主邮箱写入本地 `git config`。
+- **静态优先获取 GitHub 作者信息**：优先读取私有中枢 `config/repos.yaml` 中的 `git_author` 配置写入本地 `git config`（0 API 消耗），仅在缺失时再通过 GitHub API 动态查询。
+- **GitHub API 限流与配额纪律**：同一账号所有 PAT 共享 5,000 次/小时 REST 主配额；能用 `git` 协议（`ls-remote`/`fetch`/`log`）或公开重定向完成的操作严禁调用 REST API；轮询必须走带 `If-None-Match`（ETag 304 零消耗）的 `ci-ctl.py` / `live_desktop_client.py`，热机默认优先 `cloudflared`（`auto`），批量只读查询优先 GraphQL（独立 5,000 点/小时桶），严禁手写无 ETag 的高频 `while` 轮询循环。
 - **链接输出防改写**：向用户交付 PR/Issue/Actions/Settings 等需要直接打开或复制的 URL 时，统一附带 ` ```text ` 代码块输出完整纯文本 URL（避免行内反引号被自动补成 `[url](url)`，也避免可点击外链被客户端套上跳转前缀）。
 
 ## 标准执行流程
