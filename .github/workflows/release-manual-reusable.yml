@@ -135,6 +135,11 @@ permissions:
   contents: write
   pull-requests: write
 
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_TERM_QUIET: "true"
+  CARGO_TERM_PROGRESS_WHEN: never
+
 jobs:
   # 阶段 1：通过 release-please 或显式 tag 确定本次发版标签与预发布标记
   prepare-release:
@@ -257,9 +262,15 @@ jobs:
         env:
           APT_PACKAGES: ${{ inputs.linux_apt_packages }}
         run: |
-          sudo apt-get update -o Acquire::Retries=3 -o Acquire::Languages=none
+          APT_LOG="$(mktemp)"
           # shellcheck disable=SC2086
-          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 $APT_PACKAGES
+          if ! (sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq -o Acquire::Retries=3 -o Acquire::Languages=none && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -o Dpkg::Use-Pty=0 -o Acquire::Retries=3 $APT_PACKAGES) >"$APT_LOG" 2>&1; then
+            cat "$APT_LOG"
+            rm -f "$APT_LOG"
+            exit 1
+          fi
+          rm -f "$APT_LOG"
+          echo "apt 依赖已就绪: $APT_PACKAGES"
       - name: 复用 Rust 发版编译缓存
         uses: Swatinem/rust-cache@v2
         with:

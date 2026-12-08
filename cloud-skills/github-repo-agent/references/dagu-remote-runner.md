@@ -77,6 +77,12 @@ curl -fsS -m 10 -H "Authorization: Bearer $DAGU_TOKEN" "$DAGU_URL/api/v1/dags?pe
 $OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = "Stop"
 $env:GIT_TERMINAL_PROMPT = "0"
+$env:CARGO_TERM_QUIET = "true"
+$env:CARGO_TERM_PROGRESS_WHEN = "never"
+$env:NEXTEST_STATUS_LEVEL = "slow"
+$env:NEXTEST_FINAL_STATUS_LEVEL = "flaky"
+$env:NEXTEST_SHOW_PROGRESS = "none"
+$env:NEXTEST_NO_INPUT_HANDLER = "1"
 
 $repoRoot = "<YOUR_DAGU_REPO_ROOT>"
 $baseRepo = Join-Path $repoRoot "<repo>"
@@ -95,10 +101,10 @@ if (Get-Command sccache -ErrorAction SilentlyContinue) { $env:RUSTC_WRAPPER = "s
 # 1. 就地复用或创建 worktree（禁止每次删掉重建）
 if (-not (Test-Path (Join-Path $wtPath ".git"))) {
     git -C $baseRepo worktree prune
-    git -C $baseRepo worktree add --detach $wtPath $baseSha
+    git -C $baseRepo worktree add --quiet --detach $wtPath $baseSha
 } else {
-    git -C $wtPath reset --hard $baseSha
-    git -C $wtPath clean -fd -e target
+    git -C $wtPath reset --hard --quiet $baseSha
+    git -C $wtPath clean -fdq -e target
 }
 
 # 2. 就地更新 submodule（禁止每次删掉重新 clone）

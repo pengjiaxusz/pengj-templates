@@ -60,6 +60,13 @@ steps:
       $OutputEncoding = [System.Text.Encoding]::UTF8
       $ErrorActionPreference = "Stop"
       $env:GIT_TERMINAL_PROMPT = "0"
+      # Compact build/test output: suppress download/compile/PASS spam while preserving all errors & warnings
+      $env:CARGO_TERM_QUIET = "true"
+      $env:CARGO_TERM_PROGRESS_WHEN = "never"
+      $env:NEXTEST_STATUS_LEVEL = "slow"
+      $env:NEXTEST_FINAL_STATUS_LEVEL = "flaky"
+      $env:NEXTEST_SHOW_PROGRESS = "none"
+      $env:NEXTEST_NO_INPUT_HANDLER = "1"
 
       $baseRepo = "D:\pengj\<repo>"
       $wtPath   = "D:\pengj\.dagu-verify\worktrees\<repo>-pr-<num>"
@@ -79,13 +86,13 @@ steps:
 
       # Reuse worktree in place (keep on failure; clean only after final pass)
       if (-not (Test-Path (Join-Path $wtPath ".git"))) {
-          git -C $baseRepo fetch origin <branch>
+          git -C $baseRepo fetch --quiet origin <branch>
           git -C $baseRepo worktree prune
-          git -C $baseRepo worktree add --detach $wtPath FETCH_HEAD
+          git -C $baseRepo worktree add --quiet --detach $wtPath FETCH_HEAD
       } else {
-          git -C $wtPath fetch origin <branch>
-          git -C $wtPath reset --hard FETCH_HEAD
-          git -C $wtPath clean -fd -e target
+          git -C $wtPath fetch --quiet origin <branch>
+          git -C $wtPath reset --hard --quiet FETCH_HEAD
+          git -C $wtPath clean -fdq -e target
       }
 
       Set-Location $wtPath
@@ -115,6 +122,7 @@ steps:
   - **Protect Shared `target/` Fingerprints & Prevent `.rmeta` Pollution**: Before running builds/tests against a shared `CARGO_TARGET_DIR`, run `cargo clean -p <changed_workspace_crates>` for the crates modified on the branch to avoid stale cross-branch `.rmeta` mismatches. Never override `CARGO_PROFILE_DEV_DEBUG`, `CARGO_PROFILE_TEST_DEBUG`, or force `$env:RUSTC_WRAPPER = ""`.
   - **Host Low-Memory Fast-Fail**: Before compiling, check host available physical RAM; if `< 3 GiB`, fail fast and route verification to cloud CI instead of thrashing the workstation.
   - **Consolidate `bque run` & Handle `exit 137` Properly**: Group sequential `clippy` + `nextest` commands within one `bque run` invocation instead of fragmenting into 3-4 separate queue waits. If `bque` Memory Guard terminates a run with `exit 137`, **never** slash `--build-jobs 1`—check for concurrent DAGs or WSL2 memory pressure and retry with `--weight heavy` (exclusive slot).
+  - **Compact Signal-Only Output (Zero Download/Compile/PASS Noise)**: Always export `CARGO_TERM_QUIET=true`, `CARGO_TERM_PROGRESS_WHEN=never`, `NEXTEST_STATUS_LEVEL=slow`, `NEXTEST_FINAL_STATUS_LEVEL=flaky`, `NEXTEST_SHOW_PROGRESS=none`, `NEXTEST_NO_INPUT_HANDLER=1` (in both Windows `pwsh` and WSL2 `bash`) and pass `--quiet` to `git fetch`/`reset`/`clean`. This suppresses crate download, compile progress, and per-test `PASS` floods while preserving 100% of compiler/clippy/test errors, warnings, slow-test alerts, and the final summary (override ad-hoc with `-v`/`-vv` or `CARGO_TERM_QUIET=false` when debugging).
   - **No Plaintext Secrets in DAG YAML**: Never embed plaintext `GH_TOKEN` or API keys in DAG scripts; reuse the host's authenticated `gh` session or protected local credential files.
 - **In-place Worktree Reuse (Keep on Failure, Clean on Pass)**:
   - Pin one worktree path per PR/Issue (`<ROOT>\.dagu-verify\worktrees\<repo>-pr-<num>`). For repositories with **submodules under Windows drive junctions**, replace `git worktree add` with `git clone --shared --no-checkout` + `--reference` (plus submodule init) to avoid worktree/junction path errors.
@@ -184,6 +192,13 @@ steps:
       $OutputEncoding = [System.Text.Encoding]::UTF8
       $ErrorActionPreference = "Stop"
       $env:GIT_TERMINAL_PROMPT = "0"
+      # 精简构建与测试输出：过滤下载/编译进度与常规 PASS 刷屏，100% 保留错误与警告
+      $env:CARGO_TERM_QUIET = "true"
+      $env:CARGO_TERM_PROGRESS_WHEN = "never"
+      $env:NEXTEST_STATUS_LEVEL = "slow"
+      $env:NEXTEST_FINAL_STATUS_LEVEL = "flaky"
+      $env:NEXTEST_SHOW_PROGRESS = "none"
+      $env:NEXTEST_NO_INPUT_HANDLER = "1"
 
       $baseRepo = "D:\pengj\<repo>"
       $wtPath   = "D:\pengj\.dagu-verify\worktrees\<repo>-pr-<num>"
@@ -203,13 +218,13 @@ steps:
 
       # 就地复用 worktree（失败保留供增量重试，通过交付后再清理）
       if (-not (Test-Path (Join-Path $wtPath ".git"))) {
-          git -C $baseRepo fetch origin <branch>
+          git -C $baseRepo fetch --quiet origin <branch>
           git -C $baseRepo worktree prune
-          git -C $baseRepo worktree add --detach $wtPath FETCH_HEAD
+          git -C $baseRepo worktree add --quiet --detach $wtPath FETCH_HEAD
       } else {
-          git -C $wtPath fetch origin <branch>
-          git -C $wtPath reset --hard FETCH_HEAD
-          git -C $wtPath clean -fd -e target
+          git -C $wtPath fetch --quiet origin <branch>
+          git -C $wtPath reset --hard --quiet FETCH_HEAD
+          git -C $wtPath clean -fdq -e target
       }
 
       Set-Location $wtPath
@@ -239,6 +254,7 @@ steps:
   - **保护共享 `target/` 编译指纹与防 `.rmeta` 污染**：在共享 `CARGO_TARGET_DIR` 验证段前，先对本次变更的 workspace crate 执行 `cargo clean -p <crates>`（避免跨分支 `.rmeta` 污染）；严禁私自覆写 `CARGO_PROFILE_DEV_DEBUG`、`CARGO_PROFILE_TEST_DEBUG` 或强制清空 `$env:RUSTC_WRAPPER = ""`。
   - **主机低内存快速失败**：编译前探测主机物理可用内存，若 `< 3 GiB` 立即快速失败并切回云端 CI，避免打垮主机。
   - **合并 `bque run` 与规范 `exit 137` 处置**：单步内连续的 `clippy` + `nextest` 应合并进单次 `bque run`，避免拆成 3~4 次独立排队。遇到 `bque` Memory Guard `exit 137` 强杀时，**严禁**靠砍 `--build-jobs 1` 绕过，应排查主机并发 DAG 或 WSL2 内存占用并改用 `--weight heavy` 独占重试。
+  - **高信噪比精简输出（过滤下载/编译/`PASS` 刷屏，不丢错误与警告）**：在 Windows `pwsh` 与 WSL2 `bash` 步骤统一注入 `CARGO_TERM_QUIET=true`、`CARGO_TERM_PROGRESS_WHEN=never`、`NEXTEST_STATUS_LEVEL=slow`、`NEXTEST_FINAL_STATUS_LEVEL=flaky`、`NEXTEST_SHOW_PROGRESS=none`、`NEXTEST_NO_INPUT_HANDLER=1`，并对 `git fetch`/`reset`/`clean` 传递 `--quiet`；仅屏蔽依赖下载、编译进度与逐条 `PASS` 刷屏，100% 保留编译器/Clippy/测试错误、告警、慢测提示与汇总（排查构建脚本时可临时加 `-v`/`-vv` 或 `CARGO_TERM_QUIET=false` 覆盖）。
   - **严禁在 DAG YAML 写入明文凭证**：禁止在脚本中硬编码明文 `GH_TOKEN` 或 API Key，统一复用本机已登录的 `gh` 会话或受保护凭证文件。
 - **就地 Worktree 复用（失败保留，通过再清）**：
   - 同一 PR/Issue 固定使用 `<ROOT>\.dagu-verify\worktrees\<repo>-pr-<num>`，禁止每次删除重建；含 **submodule** 的仓库在 Windows 盘符联接下改用 `git clone --shared --no-checkout` + `--reference`（配合子模块检出）避开 worktree 联接路径冲突。

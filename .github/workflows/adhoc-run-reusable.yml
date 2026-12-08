@@ -64,6 +64,12 @@ permissions:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
+  CARGO_TERM_QUIET: "true"
+  CARGO_TERM_PROGRESS_WHEN: never
+  NEXTEST_STATUS_LEVEL: slow
+  NEXTEST_FINAL_STATUS_LEVEL: flaky
+  NEXTEST_SHOW_PROGRESS: none
+  NEXTEST_NO_INPUT_HANDLER: "1"
   RUST_BACKTRACE: 1
 
 jobs:
@@ -132,9 +138,15 @@ jobs:
           EXTRA_APT: ${{ inputs.extra_apt_packages }}
         run: |
           set -euo pipefail
-          sudo apt-get update -o Acquire::Retries=3 -o Acquire::Languages=none
+          APT_LOG="$(mktemp)"
           # shellcheck disable=SC2086
-          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 $EXTRA_APT
+          if ! (sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq -o Acquire::Retries=3 -o Acquire::Languages=none && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -o Dpkg::Use-Pty=0 -o Acquire::Retries=3 $EXTRA_APT) >"$APT_LOG" 2>&1; then
+            cat "$APT_LOG"
+            rm -f "$APT_LOG"
+            exit 1
+          fi
+          rm -f "$APT_LOG"
+          echo "apt 依赖已就绪: $EXTRA_APT"
 
       - name: 安装 Rust 工具链（按需）
         if: steps.resolve.outputs.need_rust == 'true'
