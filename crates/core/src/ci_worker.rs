@@ -18,6 +18,8 @@ pub const CI_WORKER_REL: &str = ".pengj-templates/ci-worker.toml";
 const VALID_SUBMODULES: &[&str] = &["none", "shallow", "recursive"];
 const VALID_SUITES: &[&str] = &["all", "fast", "linux", "windows"];
 const VALID_DELTA_COMPRESSIONS: &[&str] = &["none", "lz"];
+const VALID_PUBLIC_NOTES_MODES: &[&str] =
+    &["curated_or_sanitized", "curated_only", "sanitized_auto"];
 const MAX_DELTA_WINDOW: u32 = 10;
 
 /// `.pengj-templates/ci-worker.toml` 顶层结构
@@ -85,6 +87,18 @@ fn default_delta_compression() -> String {
 
 fn default_delta_manifest_prefix() -> String {
     "update-manifest".to_string()
+}
+
+fn default_notes_curated_dir() -> String {
+    "docs/release-notes".to_string()
+}
+
+fn default_notes_filename_template() -> String {
+    "v{version}.md".to_string()
+}
+
+fn default_notes_public_mode() -> String {
+    "curated_or_sanitized".to_string()
 }
 
 /// 门禁开关配置
@@ -200,6 +214,9 @@ pub struct CiWorkerRelease {
     /// 可选增量更新发布配置（`[release.delta]`）
     #[serde(default)]
     pub delta: Option<CiWorkerReleaseDelta>,
+    /// 可选更新日志策展与公开镜像硬脱敏门禁配置（`[release.notes]`）
+    #[serde(default)]
+    pub notes: Option<CiWorkerReleaseNotes>,
     /// 发版全局环境变量
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -238,6 +255,44 @@ pub struct CiWorkerReleaseDelta {
     /// 可选 `pengj-updater` Git 提交或标签锁定
     #[serde(default)]
     pub updater_rev: Option<String>,
+}
+
+/// `[release.notes]` 更新日志策展与公开镜像硬脱敏门禁配置
+#[derive(Debug, Clone, Deserialize)]
+pub struct CiWorkerReleaseNotes {
+    /// 策展更新日志相对目录（默认 `"docs/release-notes"`）
+    #[serde(default = "default_notes_curated_dir")]
+    pub curated_dir: String,
+    /// 策展文件名模板，支持 `{version}` 与 `{tag}`（默认 `"v{version}.md"`）
+    #[serde(default = "default_notes_filename_template")]
+    pub filename_template: String,
+    /// 公开镜像仓正文策略：`curated_or_sanitized`（默认）| `curated_only` | `sanitized_auto`
+    #[serde(default = "default_notes_public_mode")]
+    pub public_mode: String,
+    /// 可选布尔简写，为 true 时等同 `public_mode = "curated_only"`
+    #[serde(default)]
+    pub require_curated: Option<bool>,
+    /// 是否对公开镜像仓启用自动清洗归类（默认 true）
+    #[serde(default = "default_true")]
+    pub sanitize_public: bool,
+    /// 是否剥离 `by @<handle>` 与独立 `@<handle>`（默认 true）
+    #[serde(default = "default_true")]
+    pub strip_authors: bool,
+    /// 是否剥离私有仓 URL 与 `<owner>/<private_repo>` 引用（默认 true）
+    #[serde(default = "default_true")]
+    pub strip_private_urls: bool,
+    /// 是否剥离 `**Full Changelog**: ...` 整行（默认 true）
+    #[serde(default = "default_true")]
+    pub strip_full_changelog: bool,
+    /// 是否剥离内部 PR/Issue 单号（默认 true）
+    #[serde(default = "default_true")]
+    pub strip_issue_refs: bool,
+    /// 项目自定义禁用正则列表（命中即触发硬门禁阻断）
+    #[serde(default)]
+    pub forbidden_patterns: Vec<String>,
+    /// 硬门禁总开关（默认 true，命中未消除敏感模式时直接中止公开 Release）
+    #[serde(default = "default_true")]
+    pub fail_on_leak: bool,
 }
 
 /// 单个 `[[release.target]]` 发布目标定义
@@ -645,6 +700,10 @@ pub fn validate_ci_worker_config(root: &Path, config: &CiWorkerConfig, lang: Lan
             validate_release_delta(delta, lang, &mut details);
         }
 
+        if let Some(notes) = &release.notes {
+            validate_release_notes(notes, lang, &mut details);
+        }
+
         if release.targets.is_empty() {
             details.push(DoctorDetail {
                 level: DoctorLevel::Error,
@@ -959,6 +1018,158 @@ fn validate_release_delta(
     }
 }
 
+fn validate_release_notes(
+    notes: &CiWorkerReleaseNotes,
+    lang: Lang,
+    details: &mut Vec<DoctorDetail>,
+) {
+    if !is_safe_relative_path(&notes.curated_dir) {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "release.notes.curated_dir".to_string(),
+            message: match lang {
+                Lang::Zh => format!(
+                    "无效的 curated_dir '{}'（必须为不含 '..' 的安全相对路径）",
+                    notes.curated_dir
+                ),
+                Lang::En => format!(
+                    "invalid curated_dir '{}' (must be a safe relative path without '..')",
+                    notes.curated_dir
+                ),
+            },
+            remedy: None,
+        });
+    }
+
+    if !is_safe_relative_path(&notes.filename_template) {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "release.notes.filename_template".to_string(),
+            message: match lang {
+                Lang::Zh => format!(
+                    "无效的 filename_template '{}'（必须为不含 '..' 的安全相对路径）",
+                    notes.filename_template
+                ),
+                Lang::En => format!(
+                    "invalid filename_template '{}' (must be a safe relative path without '..')",
+                    notes.filename_template
+                ),
+            },
+            remedy: None,
+        });
+    }
+
+    if !VALID_PUBLIC_NOTES_MODES.contains(&notes.public_mode.as_str()) {
+        details.push(DoctorDetail {
+            level: DoctorLevel::Error,
+            name: "release.notes.public_mode".to_string(),
+            message: match lang {
+                Lang::Zh => format!(
+                    "无效的 public_mode '{}'（允许：curated_or_sanitized / curated_only / sanitized_auto）",
+                    notes.public_mode
+                ),
+                Lang::En => format!(
+                    "invalid public_mode '{}' (allowed: curated_or_sanitized / curated_only / sanitized_auto)",
+                    notes.public_mode
+                ),
+            },
+            remedy: None,
+        });
+    }
+
+    for (idx, pattern) in notes.forbidden_patterns.iter().enumerate() {
+        if !is_valid_regex_pattern(pattern) {
+            details.push(DoctorDetail {
+                level: DoctorLevel::Error,
+                name: format!("release.notes.forbidden_patterns[{idx}]"),
+                message: match lang {
+                    Lang::Zh => format!("无效的 forbidden_patterns[{idx}] 正则表达式 '{pattern}'"),
+                    Lang::En => {
+                        format!("invalid regex pattern in forbidden_patterns[{idx}]: '{pattern}'")
+                    }
+                },
+                remedy: None,
+            });
+        }
+    }
+}
+
+/// 零第三方依赖的轻量正则表达式结构校验（拦截空串、未闭合分组/字符类、悬空转义与非法前导量词）。
+fn is_valid_regex_pattern(pattern: &str) -> bool {
+    if pattern.trim().is_empty() {
+        return false;
+    }
+    let mut escaped = false;
+    let mut in_char_class = false;
+    let mut paren_depth: i32 = 0;
+    let mut prev_can_quantify = false;
+    let mut after_open_paren = false;
+
+    for ch in pattern.chars() {
+        if escaped {
+            escaped = false;
+            prev_can_quantify = true;
+            after_open_paren = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+            after_open_paren = false;
+            continue;
+        }
+        if in_char_class {
+            if ch == ']' {
+                in_char_class = false;
+                prev_can_quantify = true;
+            }
+            continue;
+        }
+        match ch {
+            '[' => {
+                in_char_class = true;
+                prev_can_quantify = false;
+                after_open_paren = false;
+            }
+            '(' => {
+                paren_depth += 1;
+                prev_can_quantify = false;
+                after_open_paren = true;
+            }
+            ')' => {
+                if paren_depth == 0 {
+                    return false;
+                }
+                paren_depth -= 1;
+                prev_can_quantify = true;
+                after_open_paren = false;
+            }
+            '?' if after_open_paren => {
+                // 允许正则扩展分组前缀（如 `(?:...)`、`(?i)`、`(?=...)`）
+                prev_can_quantify = false;
+                after_open_paren = false;
+            }
+            '*' | '+' | '?' => {
+                if !prev_can_quantify {
+                    return false;
+                }
+                // 允许非贪婪后缀（如 `*?`、`+?`、`??`）
+                prev_can_quantify = ch != '?';
+                after_open_paren = false;
+            }
+            '|' => {
+                prev_can_quantify = false;
+                after_open_paren = false;
+            }
+            _ => {
+                prev_can_quantify = true;
+                after_open_paren = false;
+            }
+        }
+    }
+
+    !escaped && !in_char_class && paren_depth == 0
+}
+
 fn is_valid_job_id(id: &str) -> bool {
     let mut chars = id.chars();
     let Some(first) = chars.next() else {
@@ -1252,5 +1463,91 @@ assets = ["dist/*.tar.gz"]
         assert!(names.contains("release.delta.patch_threshold"));
         assert!(names.contains("release.target.linux-x64.delta_root"));
         assert!(!names.contains("release.delta.compression"));
+    }
+
+    #[test]
+    fn 合法与非法发版更新日志策展与脱敏配置校验均生效且英文模式零汉字() {
+        let valid = r#"
+version = 1
+
+[[job]]
+id = "linux-check"
+runs_on = "ubuntu-24.04"
+commands = ["cargo check"]
+
+[release]
+public_release_repo = "example-org/myapp-releases"
+
+[release.notes]
+curated_dir = "docs/release-notes"
+filename_template = "v{version}.md"
+public_mode = "curated_or_sanitized"
+require_curated = false
+sanitize_public = true
+strip_authors = true
+strip_private_urls = true
+strip_full_changelog = true
+strip_issue_refs = true
+forbidden_patterns = ["qa-accept", "(?i)internal-[0-9]+"]
+fail_on_leak = true
+
+[[release.target]]
+id = "linux-x64"
+runs_on = "ubuntu-24.04"
+commands = ["cargo build --release"]
+assets = ["dist/*.tar.gz"]
+"#;
+        let root = std::env::temp_dir();
+        let zh_ok = parse_and_validate(&root, valid, Lang::Zh);
+        let en_ok = parse_and_validate(&root, valid, Lang::En);
+        assert_eq!(zh_ok.level, DoctorLevel::Ok);
+        assert_eq!(en_ok.level, DoctorLevel::Ok);
+        assert!(!contains_han(&en_ok.summary));
+
+        let invalid = r#"
+version = 1
+
+[[job]]
+id = "linux-check"
+runs_on = "ubuntu-24.04"
+commands = ["cargo check"]
+
+[release]
+public_release_repo = "example-org/myapp-releases"
+
+[release.notes]
+curated_dir = "../escape"
+filename_template = "/abs/v{version}.md"
+public_mode = "raw_passthrough"
+forbidden_patterns = ["", "[unclosed", "trailing\\"]
+
+[[release.target]]
+id = "linux-x64"
+runs_on = "ubuntu-24.04"
+commands = ["cargo build --release"]
+assets = ["dist/*.tar.gz"]
+"#;
+        let zh_err = parse_and_validate(&root, invalid, Lang::Zh);
+        let en_err = parse_and_validate(&root, invalid, Lang::En);
+        assert_eq!(zh_err.level, DoctorLevel::Error);
+        assert_eq!(en_err.level, DoctorLevel::Error);
+        let names: BTreeSet<&str> = en_err.details.iter().map(|d| d.name.as_str()).collect();
+        for expected in [
+            "release.notes.curated_dir",
+            "release.notes.filename_template",
+            "release.notes.public_mode",
+            "release.notes.forbidden_patterns[0]",
+            "release.notes.forbidden_patterns[1]",
+            "release.notes.forbidden_patterns[2]",
+        ] {
+            assert!(
+                names.contains(expected),
+                "missing expected validation error '{expected}', got: {names:?}"
+            );
+        }
+        assert!(!contains_han(&en_err.summary));
+        for d in &en_err.details {
+            assert!(!contains_han(&d.message), "unexpected han in {}", d.message);
+        }
     }
 }

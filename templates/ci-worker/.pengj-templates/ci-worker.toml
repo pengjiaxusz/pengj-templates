@@ -93,6 +93,19 @@
 #   manifest_prefix      — optional filename prefix for generated manifests (default: "update-manifest")
 #   updater_repo         — optional `pengj-updater` repository override (`owner/repo`)
 #   updater_rev          — optional `pengj-updater` Git revision/tag pin
+#
+# Optional `[release.notes]` (release notes curation & public mirror sanitization gate):
+#   curated_dir          — relative directory for curated release notes (default: "docs/release-notes")
+#   filename_template    — curated filename template supporting `{version}` and `{tag}` (default: "v{version}.md")
+#   public_mode          — public mirror notes mode: "curated_or_sanitized" (default) | "curated_only" | "sanitized_auto"
+#   require_curated      — optional boolean shorthand equivalent to `public_mode = "curated_only"` when true
+#   sanitize_public      — boolean enabling automatic sanitization for public mirror releases (default: true)
+#   strip_authors        — boolean stripping `by @<handle>` and standalone `@<handle>` (default: true)
+#   strip_private_urls   — boolean stripping private repo URLs and `<owner>/<private_repo>` references (default: true)
+#   strip_full_changelog — boolean stripping `**Full Changelog**: ...` lines (default: true)
+#   strip_issue_refs     — boolean stripping internal PR/issue references like `(#1234)` (default: true)
+#   forbidden_patterns   — optional list of custom regex patterns that block public release when matched
+#   fail_on_leak         — boolean blocking public release creation if any sensitive pattern remains (default: true)
 {%- else %}
 # .pengj-templates/ci-worker.toml —— 私有仓库公开代理 CI 与云端发版作业清单（Worker Manifest）
 #
@@ -182,6 +195,19 @@
 #   manifest_prefix      —— 可选，生成清单的文件名前缀（默认 `"update-manifest"`）
 #   updater_repo         —— 可选，`pengj-updater` 仓库覆盖（`owner/repo`）
 #   updater_rev          —— 可选，`pengj-updater` Git 提交或标签锁定
+#
+# 可选 `[release.notes]`（发版更新日志策展与公开镜像硬脱敏门禁配置）：
+#   curated_dir          —— 策展更新日志相对目录（默认 `"docs/release-notes"`，禁止绝对路径或 `..` 穿越）
+#   filename_template    —— 策展文件名模板，支持 `{version}` 与 `{tag}` 占位符（默认 `"v{version}.md"`）
+#   public_mode          —— 公开镜像仓正文策略：`"curated_or_sanitized"`（默认）| `"curated_only"` | `"sanitized_auto"`
+#   require_curated      —— 可选布尔简写，为 true 时等同 `public_mode = "curated_only"`
+#   sanitize_public      —— 是否对公开镜像仓启用自动清洗归类（默认 true）
+#   strip_authors        —— 是否剥离 `by @<handle>` 与独立 `@<handle>`（默认 true）
+#   strip_private_urls   —— 是否剥离私有仓 URL 与 `<owner>/<private_repo>` 引用（默认 true）
+#   strip_full_changelog —— 是否剥离 `**Full Changelog**: ...` 整行（默认 true）
+#   strip_issue_refs     —— 是否剥离内部 PR/Issue 单号如 `(#1234)`（默认 true）
+#   forbidden_patterns   —— 可选，项目自定义禁用正则列表，命中即触发硬门禁阻断公开 Release
+#   fail_on_leak         —— 硬门禁总开关，命中未消除敏感模式时直接中止公开 Release（默认 true）
 {%- endif %}
 # PENGJ_TEMPLATE_END
 
