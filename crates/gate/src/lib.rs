@@ -26,3 +26,4 @@ pub mod hooks;
 pub mod lang_guard;
 pub mod prepush;
 pub mod scanner;
+pub mod test_layout;

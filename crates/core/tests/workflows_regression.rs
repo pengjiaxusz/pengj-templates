@@ -177,6 +177,18 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(release.contains("tools/install.sh"));
     assert!(release.contains("prerelease"));
     assert!(release.contains("Cargo.lock"));
+
+    let live_devbox = std::fs::read_to_string(wf_dir.join("live-desktop-reusable.yml"))
+        .expect("缺少 live-desktop-reusable.yml");
+    assert!(live_devbox.contains("workflow_call:"));
+    assert!(live_devbox.contains("os_mode:"));
+    assert!(live_devbox.contains("enable_desktop:"));
+    assert!(live_devbox.contains("CARGO_INCREMENTAL: 1"));
+    assert!(live_devbox.contains("setup_linux_desktop.sh"));
+    assert!(live_devbox.contains("setup_win_desktop.ps1"));
+    assert!(live_devbox.contains("actions/cache/save@v6"));
+    assert!(live_devbox.contains("if: always()"));
+    assert!(live_devbox.contains("hashFiles('target/Cargo.lock')"));
 }
 
 #[test]
@@ -226,6 +238,18 @@ fn rust_ci_template_renders_reusable_callers_in_both_languages() {
             ),
             "rust-ci 模板 cache-cleanup.yml 应引用上游 cache-cleanup-reusable.yml"
         );
+
+        let live_yml = std::fs::read_to_string(proj.join(".github/workflows/live-desktop.yml"))
+            .expect("应生成 .github/workflows/live-desktop.yml");
+        assert!(
+            live_yml.contains(
+                "pengjiaxusz/pengj-templates/.github/workflows/live-desktop-reusable.yml@main"
+            ),
+            "rust-ci 模板 live-desktop.yml 应引用上游 live-desktop-reusable.yml"
+        );
+        assert!(live_yml.contains("os_mode:"));
+        assert!(live_yml.contains("enable_desktop:"));
+        assert!(live_yml.contains("cargo_incremental:"));
 
         let audit = audit_generated(&proj, lang_enum);
         assert!(

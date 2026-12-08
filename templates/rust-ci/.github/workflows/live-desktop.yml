@@ -1,21 +1,34 @@
-name: {% if options["skill_lang"] | default("zh") == "en" %}Live Windows Desktop{% else %}云端常驻 Windows 桌面{% endif %}
+name: {% if options["skill_lang"] | default("zh") == "en" %}Live DevBox Pool & Desktop{% else %}云端热机池与交互桌面{% endif %}
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Thin caller for on-demand persistent Windows 2025 interactive desktop debugging (Lavapipe Vulkan 1.3 + VDD 1080p dual monitor).{% else %}薄调用壳：按需启动云端常驻 Windows 2025 双屏交互桌面调试会话（Lavapipe Vulkan 1.3 + VDD 1080p 副屏）。{% endif %}
+# {% if options["skill_lang"] | default("zh") == "en" %}Thin caller for cross-platform Warm DevBox Pool sessions (Linux headless/Xvfb desktop & Windows build/dual-monitor desktop) with CARGO_INCREMENTAL=1 and exit Cargo.lock dependency cache writeback.{% else %}薄调用壳：按需启动跨平台云端热机池会话（Linux 无头快编 / Xvfb 交互桌面、Windows 纯编译 / 双屏交互桌面），默认开启 CARGO_INCREMENTAL=1 并在退出阶段按 Cargo.lock 回写第三方依赖缓存。{% endif %}
 on:
   workflow_dispatch:
     inputs:
-      runner:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Windows runner label (default: windows-2025){% else %}Windows Runner 标签（默认 windows-2025）{% endif %}"
+      os_mode:
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Target OS mode: linux (fast headless default) or windows (interactive desktop){% else %}目标系统模式：linux（默认无头快编）或 windows（默认交互桌面）{% endif %}"
+        required: false
+        type: choice
+        default: "linux"
+        options:
+          - linux
+          - windows
+      enable_desktop:
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Enable interactive desktop (empty = auto: false on linux, true on windows; or true/false){% else %}是否启用交互桌面（留空自动：linux=false，windows=true；可填 true/false）{% endif %}"
         required: false
         type: string
-        default: "windows-2025"
+        default: ""
+      runner:
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Optional runner label override (empty = ubuntu-24.04 for linux, windows-2025 for windows){% else %}可选 Runner 标签覆盖（留空自动：linux=ubuntu-24.04，windows=windows-2025）{% endif %}"
+        required: false
+        type: string
+        default: ""
       rust_toolchain:
         description: "{% if options["skill_lang"] | default("zh") == "en" %}Rust toolchain override (empty = auto){% else %}Rust 工具链覆盖（留空自动解析）{% endif %}"
         required: false
         type: string
         default: ""
       setup_rust:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Install Rust toolchain and read-only cache{% else %}是否准备 Rust 工具链与只读缓存{% endif %}"
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Install Rust toolchain and dependency cache{% else %}是否准备 Rust 工具链与依赖缓存{% endif %}"
         required: false
         type: choice
         default: "auto"
@@ -23,18 +36,23 @@ on:
           - auto
           - "true"
           - "false"
+      cargo_incremental:
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Enforce CARGO_INCREMENTAL=1 and disable sccache during builds{% else %}强制开启 CARGO_INCREMENTAL=1 并在构建期停用 sccache{% endif %}"
+        required: false
+        type: boolean
+        default: true
       enable_lavapipe:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Install Mesa3D Windows Lavapipe Vulkan 1.3 ICD{% else %}安装并注册 Mesa3D Windows Lavapipe Vulkan 1.3 驱动{% endif %}"
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Enable Mesa Lavapipe software Vulkan 1.3 ICD when desktop is enabled{% else %}桌面开启时启用 Mesa Lavapipe 软件 Vulkan 1.3 驱动{% endif %}"
         required: false
         type: boolean
         default: true
       enable_vdd:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Install Virtual Display Driver (1920x1080@60Hz secondary monitor){% else %}安装虚拟显示器驱动（扩展 1920x1080@60Hz 副屏）{% endif %}"
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Windows desktop only: install Virtual Display Driver (1920x1080@60Hz secondary monitor){% else %}仅 Windows 桌面生效：安装虚拟显示器驱动（扩展 1920x1080@60Hz 副屏）{% endif %}"
         required: false
         type: boolean
         default: true
       startup_cmd:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Optional one-time PowerShell command before opening bridge{% else %}可选：开启控制桥前执行的一次性 PowerShell 命令{% endif %}"
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Optional one-time command before opening bridge{% else %}可选：开启控制桥前执行的一次性预热命令{% endif %}"
         required: false
         type: string
         default: ""
@@ -47,15 +65,15 @@ on:
           - github-relay
           - cloudflared
       idle_timeout_minutes:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Auto-shutdown after N idle minutes (1..30, default 10){% else %}无指令空闲自动关机时间（1..30 分钟，默认 10）{% endif %}"
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Smart idle auto-shutdown minutes (1..120, default 20){% else %}智能空闲自动关机时间（1..120 分钟，默认 20）{% endif %}"
         required: false
         type: string
-        default: "10"
+        default: "20"
       max_duration_minutes:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Hard session limit in minutes (5..90, default 45){% else %}单次会话硬上限时间（5..90 分钟，默认 45）{% endif %}"
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Soft session limit before draining in minutes (5..345, default 330){% else %}单次会话软上限时间（5..345 分钟，默认 330，到点优雅退场）{% endif %}"
         required: false
         type: string
-        default: "45"
+        default: "330"
 
 concurrency:
   group: {% raw %}live-desktop-${{ github.run_id }}{% endraw %}
@@ -68,14 +86,17 @@ jobs:
   desktop:
     uses: pengjiaxusz/pengj-templates/.github/workflows/live-desktop-reusable.yml@main
     with:
-      runner: {% raw %}${{ inputs.runner || 'windows-2025' }}{% endraw %}
+      os_mode: {% raw %}${{ inputs.os_mode || 'linux' }}{% endraw %}
+      enable_desktop: {% raw %}${{ inputs.enable_desktop || '' }}{% endraw %}
+      runner: {% raw %}${{ inputs.runner || '' }}{% endraw %}
       project_slug: {{ project_slug }}
       rust_toolchain: {% raw %}${{ inputs.rust_toolchain || '' }}{% endraw %}
       submodules: "{% if "subrepo" in layers %}true{% else %}false{% endif %}"
       setup_rust: {% raw %}${{ inputs.setup_rust || 'auto' }}{% endraw %}
+      cargo_incremental: {% raw %}${{ inputs.cargo_incremental }}{% endraw %}
       enable_lavapipe: {% raw %}${{ inputs.enable_lavapipe }}{% endraw %}
       enable_vdd: {% raw %}${{ inputs.enable_vdd }}{% endraw %}
       startup_cmd: {% raw %}${{ inputs.startup_cmd || '' }}{% endraw %}
       transport: {% raw %}${{ inputs.transport || 'github-relay' }}{% endraw %}
-      idle_timeout_minutes: {% raw %}${{ inputs.idle_timeout_minutes || '10' }}{% endraw %}
-      max_duration_minutes: {% raw %}${{ inputs.max_duration_minutes || '45' }}{% endraw %}
+      idle_timeout_minutes: {% raw %}${{ inputs.idle_timeout_minutes || '20' }}{% endraw %}
+      max_duration_minutes: {% raw %}${{ inputs.max_duration_minutes || '330' }}{% endraw %}

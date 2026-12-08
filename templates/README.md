@@ -66,3 +66,12 @@
 ## `.githooks/` 的语言写法
 
 `.githooks/` 下的脚本（`commit-msg`、`pre-commit`、`pre-push`）用**行内双语分支**而不是 `<stem>.<lang>.<ext>` 拆文件：它们是一套钩子的三个入口，拆成两份完整副本会让修复只落到一半。渲染结果仍然满足「英文项目零汉字」——每个中文字符串都在 `{% if %}` 分支里。
+
+## 跨平台云端热机池（Live DevBox Pool）与传统冷启动 CI 裁撤指引
+
+- **热机池替代传统重型冷启动 CI**：`rust-ci` 层提供薄调用壳 `.github/workflows/live-desktop.yml`（委托上游 `pengjiaxusz/pengj-templates/.github/workflows/live-desktop-reusable.yml@main` 与 `pengjiaxusz/ci-worker@main` 控制桥），统一支持 Linux（`ubuntu-24.04`：默认无头快编、可选 `Xvfb` + `openbox` + Mesa Lavapipe 真实图形桌面）与 Windows（`windows-2025`：纯编译或 Lavapipe + VDD 双屏桌面）。
+- **核心默认行为**：会话内强制开启 `CARGO_INCREMENTAL=1` 并停用 `RUSTC_WRAPPER=sccache`，通过租约制状态机（`idle` / `leased` / `draining`）在多任务间复用已预热的本地 `target/`；支持 20 分钟智能空闲自动关机（命令执行期暂停计时）、330 分钟（5.5 小时）软上限优雅轮换（`max_duration_reached`），并在 `if: always()` 退出阶段仅按 `Cargo.lock` 哈希回写第三方依赖缓存（严禁缓存工作区 `incremental` 目录）。
+- **传统冷启动 CI（`ci.yml`）裁撤步骤**：
+  1. 在下游仓库接入或刷新 `live-desktop.yml`（公开仓）或同步 `ci-worker`（私有仓）并验证热机池 `acquire` → 增量改错/桌面验收 → 原地 `merge_main` 终检 → `release` 闭环。
+  2. 保留轻量的 `.github/workflows/gate.yml`（提交信息、格式化、语言守卫、ADR 唯一性与可选 `test-layout` 静态门禁），在 GitHub Ruleset 中移除对重型冷启动 `ci/*` 作业的强依赖。
+  3. 归档或删除旧 `.github/workflows/ci.yml`（或仅保留 `workflow_dispatch` 按需触发），同时在 `.pengj-templates/gate.toml` 中按需启用 `test_layout.forbid_scattered_dirs` 防止集成测试根目录再次散落大量独立测试二进制。

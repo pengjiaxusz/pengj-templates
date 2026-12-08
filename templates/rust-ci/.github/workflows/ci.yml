@@ -1,3 +1,4 @@
+# {% if options["skill_lang"] | default("zh") == "en" %}[LEGACY / RETIREMENT NOTICE] Cold-start PR/push heavy CI is kept only for repositories that still require branch-protection status checks. For AI Agent iterative development, migrate to the Warm DevBox Pool (`live-desktop.yml`, CARGO_INCREMENTAL=1, in-place merge_main verification) + lightweight `gate.yml`, then remove or archive this file.{% else %}【传统冷启动 CI 裁撤指引】按 push/PR 冷启动跑全量矩阵的重型 CI 仅作历史兼容保留。以 AI Agent 为主力研发的仓库推荐切换至「跨平台云端热机池（`live-desktop.yml`，默认 CARGO_INCREMENTAL=1、原地 merge_main 终检）」+ 轻量 `gate.yml`，完成切换后可归档或删除本文件。{% endif %}
 name: {% if options["skill_lang"] | default("zh") == "en" %}Rust Workspace CI{% else %}Rust 工作区 CI{% endif %}
 
 # {% if options["skill_lang"] | default("zh") == "en" %}Thin caller delegating partitioned Rust CI, dual-layer caching and targeted reruns to the upstream reusable workflow.{% else %}薄调用壳：将声明式测试分区、双层缓存与定向调试重跑委托给上游可复用工作流统一维护。{% endif %}

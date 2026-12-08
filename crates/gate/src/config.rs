@@ -292,9 +292,13 @@ fn expected_kind(key: &str) -> Option<ValueKind> {
         | "commit.subject_min_han"
         | "commit.max_header"
         | "commit.max_footer_line" => Some(ValueKind::Num),
-        "commit.types" | "commit.scopes" | "project.disabled" | "disabled" | "prepush.commands" => {
-            Some(ValueKind::List)
-        }
+        "commit.types"
+        | "commit.scopes"
+        | "project.disabled"
+        | "disabled"
+        | "prepush.commands"
+        | "test_layout.forbid_scattered_dirs"
+        | "test_layout.allowed_top_level_files" => Some(ValueKind::List),
         _ => None,
     }
 }
