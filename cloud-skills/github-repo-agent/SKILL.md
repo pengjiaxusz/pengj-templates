@@ -1,0 +1,55 @@
+---
+name: github-repo-agent
+description: 在可联网的云端沙箱环境中接入并操作 GitHub 仓库，作为通用云端进场壳完成凭证落盘、工作目录定位、多仓主从编排、可选本机 Dagu 远程算力调用与无模板仓库的 PR/Issue 闭环；进仓后验证路由与免编译环境红线一律服从目标仓库内 `AGENTS.md` 与 `verify-routing` 技能。
+---
+# github-repo-agent
+
+用于在具备联网能力的云端环境中接入并操作 GitHub 仓库。本技能定位为**通用云端进场壳**：负责进仓前的凭证持久化、工作目录定位、多仓主从编排与可选本机 Dagu 协议；**进仓后一律优先服从目标仓库自身的 `AGENTS.md`、`.agents/skills/verify-routing/`、`git-workflow` 与 `ship`/`pr` 规范**。
+
+若当前会话挂载了个人私有云端中枢仓库，进场后同时读取其中的 `config/` 与 `overrides/` 以叠加个人环境配置与偏好。
+
+## 渐进式参考文档（按需读取）
+
+- **工作目录定位、多仓库布局与 `git worktree` 规范**：`references/directory-and-worktree.md`
+- **PR 与 Issue 全生命周期（无模板仓库兜底与多仓单向隔离）**：`references/pr-issue-lifecycle.md`
+- **本机 Dagu 远程算力节点调用、缓存复用与排障**：`references/dagu-remote-runner.md`
+
+## 凭证存储与安全规范（GitHub + Dagu 统一先存再用）
+
+- **占位配置（严禁在公开或共享仓库正文写入真实密钥或私密地址）**：
+  - GitHub Token：`<YOUR_GITHUB_TOKEN>`（优先读取环境变量 `$GH_TOKEN` / `$GITHUB_TOKEN` 或本地薄壳落盘的 `~/.config/gh_token`）
+  - Dagu Funnel HTTPS 地址（可选）：`<YOUR_DAGU_FUNNEL_URL>`
+  - Dagu API Key（可选）：`<YOUR_DAGU_API_KEY>`
+  - Dagu 本机常用仓库根目录（可选）：`<YOUR_DAGU_REPO_ROOT>`
+- **首次一次性落盘，后续命令零明文**：
+  - **GitHub 凭证**：以 `umask 077`（`chmod 600`）写入 `~/.git-credentials`（启用 `git config --global credential.helper store`，内容 `https://x-access-token:<TOKEN>@github.com`）；API 优先 `gh auth login --with-token`，无 `gh` 时写入 `~/.config/gh_token`（`chmod 600`）。
+  - **Dagu 凭证**：拿到 Funnel URL 与 API Key 后以 `chmod 600` 写入 `~/.config/dagu_url` 与 `~/.config/dagu_token`（多台 PC 按 `dagu_pc1_*` 区分）。
+- **防泄漏红线**：严禁在回复、日志、Commit、PR/Issue、代码、`.git/config` 或非初始化命令行中出现明文 Token/Key；沙盒为一次性隔离环境，任务结束无需额外注销凭证。
+
+## 工作目录定位路由表
+
+| 执行环境 | 用户明确指定了目标目录 | 用户未指定目录（默认） |
+| :--- | :--- | :--- |
+| **云端沙箱** | 直接定位该路径（已是目标仓则复用切分支；不存在则克隆；为父目录则定位 `<指定目录>/<repo>`）。 | 统一收口到 `~/workspace/<repo>`（多仓平行放置，禁止散落在 `~` 根目录）。 |
+| **本机 Dagu** | 严禁污染主工作区：以指定仓为基底派生隔离 `git worktree`；父目录先扫描一层匹配 `origin`，未命中则克隆至 `<父目录>/.dagu-verify/repos/<repo>` 再建 `worktree`。 | 优先扫描 `<YOUR_DAGU_REPO_ROOT>` 复用已有克隆，未命中则落入 `.dagu-verify/repos/<repo>` 并派生命名规范的隔离 `worktree`。 |
+
+## 核心原则
+
+- **进仓服从仓库规范（验证路由与免编译红线已收编至项目模板）**：
+  - 克隆仓库后，第一时间读取仓库的 `AGENTS.md` 与 `.agents/skills/verify-routing/SKILL.md`（若存在）并严格执行。
+  - **无模板仓库兜底规则**：
+    - **免编译环境红线**：非 CI 虚拟机且总物理内存 `<= 4 GiB`（或可用内存 `< 3 GiB`）时，**严禁**本地执行任何触发编译的命令（`cargo check`/`clippy`/`test`/`nextest`/`build`），仅允许本地跑秒级非编译门禁（`fmt --check`、`gate-check`），全部编译与测试改由远程 CI 代替。
+    - **按可见性路由 CI**：**公开仓库**推送后直接走自身 GitHub Actions CI；**私有仓库**自动按 `<org>/ci-worker-<repo>` → `<org>/ci-worker` 查找同组织零差异公开代理仓触发验证并轮询原生 Commit Status（`ci/*`）。
+    - **按需升级本机 Dagu**：远程 CI 为默认路由；仅当需要 GPU/Vulkan/Win11 真机视觉、Benchmark 或用户明确指定本机时，才经 `references/dagu-remote-runner.md` 调用 Dagu（写代码留云端、共享 `target/`、worktree 失败保留就地复用、串行排队）。
+- **主从协同与写测分离**：主 Agent 仅负责拆解、契约收口与最终汇报；探索、并行纯编码、CI/Dagu 单点验收与独立 diff 审查优先委派子 Agent。严禁多个并行子 Agent 同时编译或并发打 Dagu。
+- **PR 与 Issue 闭环**：若目标仓库已配备 `ship` / `pr` / `git-workflow`，按仓库流程执行；否则按 `references/pr-issue-lifecycle.md` 兜底（开工建 Issue 与 Draft PR，验收通过后转正合并并关闭 Issue；除非用户要求留待人工 Review 或受分支保护限制）。
+- **多仓库/子模块单向隔离**：允许同级联调，但发往框架/子仓库的 Issue、PR 与 Commit 严禁泄漏主仓库信息；涉及 submodule 时先合子仓再更新父仓指针。
+- **动态获取真实 GitHub 作者信息**：提交前通过 GitHub API 动态查询用户真实姓名与主邮箱写入本地 `git config`。
+- **链接输出防改写**：向用户交付 PR/Issue/Actions/Settings 等需要直接打开或复制的 URL 时，统一附带 ` ```text ` 代码块输出完整纯文本 URL（避免行内反引号被自动补成 `[url](url)`，也避免可点击外链被客户端套上跳转前缀）。
+
+## 标准执行流程
+
+1. **初始化**：落盘 GitHub（与可选 Dagu）凭证、查询 GitHub 作者信息、按路由表定位或克隆仓库，并执行资源探针（优先 `pengj-templates-cli doctor` / `setup --dry-run`，回退 `free -m` + `df -h .`）。
+2. **进仓读规与追踪**：阅读仓库 `AGENTS.md`、`verify-routing` 及相关技能；非只读任务按仓库规范（或兜底规范）建立 Issue 与工作分支。
+3. **开发与远程验证**：在云端沙箱完成修改与秒级非编译门禁；推送并创建 Draft PR，按 `verify-routing` 交由原生 CI / 同组织 `ci-worker`（或按需 Dagu）完成验收（拉取 GitHub Actions 日志遇 302 重定向务必去掉 `Authorization` 头）。
+4. **独立审查与交付闭环**：核查 `git diff` 无逻辑漏洞与敏感信息泄漏，按规范 commit & push、清理沙盒构建产物、完成 PR 转正合并与 Issue 关闭（涉及 Dagu 时清理临时 worktree 与临时 DAG），最后精炼汇报交付链接与验证结果。
