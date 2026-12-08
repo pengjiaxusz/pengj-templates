@@ -27,7 +27,7 @@ Always start each subagent in a **fresh context window** with pointer-based prom
 Never let a single subagent drag on until its context bloats. Enforce **pre-sizing**, **quota planning**, and **mid-flight forced handoff**:
 
 - **Pre-sizing rule**: 1 subagent = 1 atomic phase, OR 1 vertical ticket, OR 1 downstream repo. Never bundle exploration + implementation + review + downstream propagation into the same subagent.
-- **Quota planning & batching strategy**: Batch same-phase, same-domain read-only reconnaissance or closely related minor fixes into shared subagent dispatches instead of spending separate slots on trivial items, reserving ample subagent quota for late-stage independent code review, remote CI verification, and merge-conflict resolution (without hardcoding any host-specific numeric cap).
+- **Quota planning, batching & same-role reuse**: Batch same-phase, same-domain read-only reconnaissance or closely related minor fixes into shared subagent dispatches, and prefer reusing an existing subagent via `send_message` for consecutive same-role iterations (e.g., CI verification monitoring, Fixer follow-up passes) instead of spawning fresh slots until a forced handoff trigger fires—avoiding parallel slot exhaustion while reserving quota for late-stage independent review and conflict resolution (without hardcoding any host-specific numeric cap).
 - **Mid-flight Forced Handoff triggers** (stop immediately, write handoff note, terminate subagent, spawn a fresh successor):
   1. **Retry Cap**: Fixing the same test/CI/build failure reaches **3 consecutive attempts** without converging.
   2. **Scope Expansion**: Mid-task discovery reveals an extra prefactor or larger refactor than originally budgeted.
@@ -91,7 +91,7 @@ The main orchestrator passes **only the handoff file path** plus the concise goa
 严禁让单个子 Agent 硬撑到上下文臃肿失焦，必须同时执行**事前控粒度**、**配额规划**与**事中强制接力**：
 
 - **事前切分铁律**：1 个子 Agent = 1 个原子阶段，或 1 张切片工单，或 1 个下游仓库。严禁把「调研 + 编码 + 审查 + 下游同步」塞进同一个子 Agent。
-- **子 Agent 配额规划与批处理策略**：优先将同阶段、同域的只读侦察或关联批量小修合并派发，避免为琐碎单项零散消耗配额，为末期独立代码评审、远程 CI 验收与合并冲突处理预留充足子 Agent 额度（不写死特定宿主的硬数字上限）。
+- **子 Agent 配额规划、批处理与同角色复用**：优先将同阶段、同域的只读侦察或关联批量小修合并派发；对同角色连续迭代（如验证监控、Fixer 连续修复）优先通过 `send_message` 复用既有子 Agent，避免反复新开触及并行上限（仅在命中强制接力阈值时换新上下文），为末期独立评审与冲突处理预留充足额度（不写死特定宿主的硬数字上限）。
 - **事中强制接力触发条件**（命中任意一条立即停手、落盘交接文件、结束当前子 Agent 并拉起全新继任者）：
   1. **重试封顶**：同一个构建/测试/CI 报错连续修复达 **3 轮**仍未收敛；
   2. **任务膨胀**：做到一半发现需要额外前置重构或改动面明显超出单窗口预算；

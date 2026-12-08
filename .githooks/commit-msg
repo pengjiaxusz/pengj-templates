@@ -8,6 +8,7 @@
 # 本仓库（模板自身）尚未安装发行版时，退回 cargo run 走工作区源码。
 
 set -e
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"

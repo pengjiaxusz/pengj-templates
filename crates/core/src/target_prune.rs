@@ -1235,11 +1235,39 @@ fn push_unique_target(
     }
 }
 
+fn collect_dagu_target_root(
+    dagu_target_root: &Path,
+    follow_links: bool,
+    seen: &mut std::collections::BTreeSet<PathBuf>,
+    targets: &mut Vec<PathBuf>,
+) {
+    if !dagu_target_root.is_dir() || (!follow_links && is_symlink_entry(dagu_target_root)) {
+        return;
+    }
+    if looks_like_cargo_target_dir(dagu_target_root) {
+        push_unique_target(seen, targets, dagu_target_root.to_path_buf());
+        return;
+    }
+    if let Ok(sub_entries) = fs::read_dir(dagu_target_root) {
+        let mut sub_dirs: Vec<PathBuf> = sub_entries.flatten().map(|e| e.path()).collect();
+        sub_dirs.sort();
+        for sub in sub_dirs {
+            if !follow_links && is_symlink_entry(&sub) {
+                continue;
+            }
+            if sub.is_dir() {
+                push_unique_target(seen, targets, sub);
+            }
+        }
+    }
+}
+
 /// 从一个或多个根目录自动发现全部待清扫的 Cargo `target/` 目录：
 /// 1. 若根目录本身就是 Cargo `target/`，直接收录；
-/// 2. 扫描一级子目录：收录 `<repo>/target`、直接是 Cargo `target/` 的子目录（如 `~/dagu-verify/target/<repo>`）；
-/// 3. 自动深入 `<root>/.dagu-verify/target/*` 与 `<root>/dagu-verify/target/*` 收录独立共享构建缓存；
-/// 4. 默认跳过符号链接目录（除非 `follow_links == true`），避免跨盘重复扫描或误判卷盘压。
+/// 2. 若根目录本身是 `.dagu-verify` 或 `dagu-verify` 容器，直接深入其 `target/*` 收录；
+/// 3. 扫描一级子目录：收录 `<repo>/target`、直接是 Cargo `target/` 的子目录（如 `~/dagu-verify/target/<repo>`）；
+/// 4. 自动深入 `<root>/.dagu-verify/target/*` 与 `<root>/dagu-verify/target/*` 收录独立共享构建缓存；
+/// 5. 默认跳过符号链接目录（除非 `follow_links == true`），避免跨盘重复扫描或误判卷盘压。
 pub fn discover_sweep_targets(roots: &[PathBuf], follow_links: bool) -> Vec<PathBuf> {
     let mut seen = std::collections::BTreeSet::new();
     let mut targets = Vec::new();
@@ -1250,6 +1278,13 @@ pub fn discover_sweep_targets(roots: &[PathBuf], follow_links: bool) -> Vec<Path
         }
         if looks_like_cargo_target_dir(root) {
             push_unique_target(&mut seen, &mut targets, root.clone());
+            continue;
+        }
+
+        // 若直接传入 ~/dagu-verify 或 <ROOT>/.dagu-verify，直接深入其 target/* 子目录
+        let root_name = root.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if root_name == ".dagu-verify" || root_name == "dagu-verify" {
+            collect_dagu_target_root(&root.join("target"), follow_links, &mut seen, &mut targets);
             continue;
         }
 
@@ -1270,26 +1305,12 @@ pub fn discover_sweep_targets(roots: &[PathBuf], follow_links: bool) -> Vec<Path
 
             // 识别 Dagu 独立缓存容器：.dagu-verify/target/* 或 dagu-verify/target/*
             if name == ".dagu-verify" || name == "dagu-verify" {
-                let dagu_target_root = child.join("target");
-                if dagu_target_root.is_dir()
-                    && (follow_links || !is_symlink_entry(&dagu_target_root))
-                {
-                    if looks_like_cargo_target_dir(&dagu_target_root) {
-                        push_unique_target(&mut seen, &mut targets, dagu_target_root);
-                    } else if let Ok(sub_entries) = fs::read_dir(&dagu_target_root) {
-                        let mut sub_dirs: Vec<PathBuf> =
-                            sub_entries.flatten().map(|e| e.path()).collect();
-                        sub_dirs.sort();
-                        for sub in sub_dirs {
-                            if !follow_links && is_symlink_entry(&sub) {
-                                continue;
-                            }
-                            if sub.is_dir() {
-                                push_unique_target(&mut seen, &mut targets, sub);
-                            }
-                        }
-                    }
-                }
+                collect_dagu_target_root(
+                    &child.join("target"),
+                    follow_links,
+                    &mut seen,
+                    &mut targets,
+                );
                 continue;
             }
 
@@ -2009,5 +2030,40 @@ mod tests {
         assert!(zh_text.contains("共扫描 2 个 target 目录"));
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn discover_sweep_targets_handles_direct_dagu_verify_root() {
+        let base = std::env::temp_dir().join(format!(
+            "pengj-sweep-direct-dagu-{}",
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dagu_root = base.join("dagu-verify");
+        let alpha = dagu_root.join("target").join("alpha");
+        let beta = dagu_root.join("target").join("beta");
+        let old = SystemTime::now() - Duration::from_secs(20 * 86_400);
+
+        write_aged_file(
+            &alpha.join("debug/incremental/alpha-1/s-old/a.bin"),
+            &vec![b'a'; 1024],
+            old,
+        );
+        write_aged_file(
+            &beta.join("debug/incremental/beta-1/s-old/b.bin"),
+            &vec![b'b'; 1024],
+            old,
+        );
+
+        let discovered = discover_sweep_targets(std::slice::from_ref(&dagu_root), false);
+        assert_eq!(
+            discovered.len(),
+            2,
+            "直接传入 dagu-verify 根目录应发现其 target/* 下全部仓库缓存: {discovered:?}"
+        );
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

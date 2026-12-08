@@ -17,7 +17,7 @@ disable-model-invocation: true
 4. **极薄指挥官 + 有界上下文接力**：主 Agent 仅维护精简状态面板与文件/Issue 指针，严禁在主上下文里读大段源码、跑长日志或亲自写业务代码。将重型阶段、代码切片、独立审查与下游仓委派给全新上下文子 Agent，触及阈值立即强制 `handoff` 交棒给新子 Agent。
 5. **极窄熔断红线**：日常技术选型、架构重构、接口破坏性变更一律自主拍板，**绝不打断用户提问**；仅在触发硬熔断红线（生产数据库/持久化不可逆丢失、外部付费/账号凭据授权、用户明确叫停，或连续多轮排错死循环无法收敛）时暂停上报。
 6. **强制 Issue 原地规范化门禁（全档位含已有想法 Issue）**：动工建分支前，无论 A/B/C 档，主 Issue（特别是用户传入的随手想法 Issue）必须**原地规范化**（或新建规范 Issue）——重写约定式标题（A 档 `<type>(<scope>): <简明标题>`；B/C 档 `spec(<scope>): <简明标题>`）、结构化正文并在文末 `## 原始想法` 原样保留原话、贴受管标签（`ticket:<type>` / `bug` / `spec`）、指派 `--assignee @me` 并切至 `In progress`，同时通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"` 校验（创建、认领、推进 Issue 均必须指派 `@me`）。
-7. **强制直合默认分支门禁（严禁止步于未合 PR）**：创建 PR、转为 Ready for Review、甚至 CI 跑绿都**不算完工**。主仓库 PR 及所有未受硬保护阻断的下游 PR **必须实际合并进各自默认分支**，并经二次核验确认 `merged == true`、主 Issue 已 `CLOSED` 且原生状态为 `Done`、且通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done`（或 `verify-spec`）；仅当遇到需要外部人工审批的 GitHub 硬分支保护或触发硬熔断时，才允许保留未合并 PR 并上报。
+7. **强制直合默认分支门禁（严禁止步于未合 PR）**：创建 PR、转为 Ready for Review、甚至 CI 跑绿都**不算完工**。主仓库 PR 及所有未受硬保护阻断的下游 PR **必须实际合并进各自默认分支**，并经二次核验确认 `gh pr view <N> --json state,mergedAt -q '.state == "MERGED"'`（或 REST API `.merged == true`）、主 Issue 已 `CLOSED` 且原生状态为 `Done`、且通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done`（或 `verify-spec`）；仅当遇到需要外部人工审批的 GitHub 硬分支保护或触发硬熔断时，才允许保留未合并 PR 并上报。
 8. **既有问题与非目标缺陷直接根治（严禁只报不修）**：排查、测试或巡检过程中顺路发现的**任何既有缺陷、基线测试红灯、工具链/IPC 阻断或上游子仓库问题，一律直接根治并验绿合入**，绝不允许只汇报不修复：
    - **严禁借口搁置**：**严禁以“属于 `main` 既有问题 / 与本次改动无关 / 留待后续工单”为由只汇报不修复**或推给 Backlog 吃灰。
    - **简单/局部问题**：直接在当前分支顺手一并根治并验绿。
@@ -69,8 +69,8 @@ disable-model-invocation: true
 ### 阶段 3：强制直合默认分支与联邦下游级联
 - **主仓库硬性合入门禁**：
   1. 将 PR 转为 Ready for Review，按目标仓库允许的线性合并方式（优先 `rebase` / `squash`，仅仓库限制时回退 `merge`）**实际执行合并进默认分支**。
-  2. **合后强制核验与合并关单防呆**：**严禁将 `gh pr merge` 与 `gh issue close` / `set-status Done` 拼在同一条未设 `set -e`（或等价错误中止）的命令链中**；必须先执行合并并经 GitHub API / `gh` 确认主 PR 的 `merged == true`（默认分支 HEAD 已推进）后，才允许执行 Issue 关闭与 `set-status Done`，杜绝“PR 合并冲突失败却误关 Issue”的中间态。随后确认主 Issue 状态为 `CLOSED`（若关闭关键词未自动关闭则显式关闭）、原生 Status 已切为 `Done`，并运行 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done`（B/C 档运行 `verify-spec`）通过。**主 PR 仍处于 OPEN 或 `verify-issue` 未通过时严禁进入阶段 4 汇报**（除非命中需要外部人工审批的硬分支保护）。
-- **联邦下游级联**：若本次合入涉及 `pengj-templates` 或任意上游库/子仓库，立即触发**联邦下游级联**（见 `references/cross-repo-topology.md`）：动态扫描可访问账号/组织下的受影响仓库，按拓扑序逐仓拉起独立子 Agent 执行同步/破坏性适配/审查/CI 验收，并**逐仓执行合并 + 核验 `merged == true`** 进各自默认分支。
+  2. **合后强制核验与合并关单防呆**：**严禁将 `gh pr merge` 与 `gh issue close` / `set-status Done` 拼在同一条未设 `set -e`（或等价错误中止）的命令链中**；必须先执行合并并经 `gh pr view <N> --json state,mergedAt -q '.state == "MERGED"'`（或 REST API `.merged == true`；注意 `gh pr view --json` 不含 `merged` 字段）确认默认分支 HEAD 已推进后，才允许执行 Issue 关闭与 `set-status Done`，杜绝“PR 合并冲突失败却误关 Issue”的中间态。随后确认主 Issue 状态为 `CLOSED`（若关闭关键词未自动关闭则显式关闭）、原生 Status 已切为 `Done`，并运行 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done`（B/C 档运行 `verify-spec`）通过。**主 PR 仍处于 OPEN 或 `verify-issue` 未通过时严禁进入阶段 4 汇报**（除非命中需要外部人工审批的硬分支保护）。
+- **联邦下游级联**：若本次合入涉及 `pengj-templates` 或任意上游库/子仓库，立即触发**联邦下游级联**（见 `references/cross-repo-topology.md`）：动态扫描可访问账号/组织下的受影响仓库，按拓扑序逐仓拉起独立子 Agent 执行同步/破坏性适配/审查/CI 验收，并**逐仓执行合并 + 核验 `state == "MERGED"`（或 REST `.merged == true`）** 进各自默认分支。
 
 ### 阶段 4：最终交付总结（`wait-what` 风格）
 严格按照 **`wait-what` 技能风格**撰写收尾总结：先给清晰上下文、使用简明受控技术语言（ASD-STE100 风格）并统一使用仓库 `GLOSSARY.md` 中的通用术语。必须满足以下 3 条硬要求：

@@ -1,3 +1,4 @@
+#![allow(unknown_lints)]
 #![allow(clippy::large_unopt_stack_frames)]
 use std::path::Path;
 use std::path::PathBuf;

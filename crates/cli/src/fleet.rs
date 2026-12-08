@@ -23,6 +23,7 @@ const MANAGED_LABELS: &[&str] = &[
     "ticket:feat",
     "ticket:fix",
     "ticket:refactor",
+    "ticket:perf",
     "ticket:test",
     "ticket:docs",
     "ticket:chore",

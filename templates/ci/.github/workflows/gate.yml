@@ -168,6 +168,10 @@ jobs:
       {%- if "rust" in layers or "rust-workspace" in layers %}
 
       # {% if options["skill_lang"] | default("zh") == "en" %}The local pre-commit hook formats the staged Rust files; without the CLI that never happens, so the server checks it.{% else %}本地 pre-commit 钩子会格式化暂存的 Rust 文件；没装 CLI 时这一步不会发生，所以由服务端补上。{% endif %}
+      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check Cargo.lock consistency{% else %}校验 Cargo.lock 一致性{% endif %}
+        if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
+        run: cargo metadata --locked --format-version 1 >/dev/null
+
       - name: {% if options["skill_lang"] | default("zh") == "en" %}Check the formatting{% else %}检查代码格式{% endif %}
         if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
         run: cargo fmt --all -- --check
