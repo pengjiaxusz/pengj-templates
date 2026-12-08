@@ -73,6 +73,10 @@ steps:
       $env:CARGO_TARGET_DIR = $sharedTarget
       if (Get-Command sccache -ErrorAction SilentlyContinue) { $env:RUSTC_WRAPPER = "sccache" }
 
+      # Fast-fail to cloud CI if host physical available RAM < 3 GiB
+      $availKb = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory
+      if ($availKb -lt 3145728) { Write-Error "Host available RAM < 3 GiB; aborting Dagu run and falling back to cloud CI."; exit 2 }
+
       # Reuse worktree in place (keep on failure; clean only after final pass)
       if (-not (Test-Path (Join-Path $wtPath ".git"))) {
           git -C $baseRepo fetch origin <branch>
@@ -85,6 +89,8 @@ steps:
       }
 
       Set-Location $wtPath
+      # Clean modified workspace crates before building with shared CARGO_TARGET_DIR to prevent cross-branch .rmeta pollution
+      # cargo clean -p <changed_crate_1> -p <changed_crate_2>
       if (Get-Command bque -ErrorAction SilentlyContinue) {
           bque run -- cargo nextest run --workspace
       } else {
@@ -106,11 +112,12 @@ steps:
   - **Self-Pruning & Host OS Schedule**: Always run `pengj-templates-cli target prune --auto --target-dir <sharedTarget>` at the end of both Windows and WSL2 verification steps (even on test failure, while respecting `.cargo-lock` and the 24h hot-protect window so retries stay incremental). Install the OS-level periodic sweep on the workstation (`pengj-templates-cli target schedule install --root <ROOT>`) so dormant repos and `.dagu-verify/target/*` never silently fill the disk.
   - Enable `$env:RUSTC_WRAPPER = "sccache"` when installed, and serialize heavy Rust builds through `bque run --` to prevent starving the host workstation.
   - **Full-Throttle Concurrency (No Defensive Throttling)**: **Strictly FORBID** hardcoding `CARGO_BUILD_JOBS=1/2/4`, `--build-jobs 1/2`, `-j 4/6`, or `--test-threads=2/4` in Dagu scripts. Leave concurrency unset so Cargo and `cargo-nextest` saturate all host threads; isolate GPU/wall-clock-sensitive tests strictly via `.config/nextest.toml` `test-groups` (`max-threads = 1`), never by throttling the entire build.
-  - **Protect Shared `target/` Fingerprints**: Never override `CARGO_PROFILE_DEV_DEBUG`, `CARGO_PROFILE_TEST_DEBUG`, or force `$env:RUSTC_WRAPPER = ""` when sharing `CARGO_TARGET_DIR`; inconsistent profile/wrapper overrides invalidate cached fingerprints for every other task sharing that `target/`.
+  - **Protect Shared `target/` Fingerprints & Prevent `.rmeta` Pollution**: Before running builds/tests against a shared `CARGO_TARGET_DIR`, run `cargo clean -p <changed_workspace_crates>` for the crates modified on the branch to avoid stale cross-branch `.rmeta` mismatches. Never override `CARGO_PROFILE_DEV_DEBUG`, `CARGO_PROFILE_TEST_DEBUG`, or force `$env:RUSTC_WRAPPER = ""`.
+  - **Host Low-Memory Fast-Fail**: Before compiling, check host available physical RAM; if `< 3 GiB`, fail fast and route verification to cloud CI instead of thrashing the workstation.
   - **Consolidate `bque run` & Handle `exit 137` Properly**: Group sequential `clippy` + `nextest` commands within one `bque run` invocation instead of fragmenting into 3-4 separate queue waits. If `bque` Memory Guard terminates a run with `exit 137`, **never** slash `--build-jobs 1`—check for concurrent DAGs or WSL2 memory pressure and retry with `--weight heavy` (exclusive slot).
   - **No Plaintext Secrets in DAG YAML**: Never embed plaintext `GH_TOKEN` or API keys in DAG scripts; reuse the host's authenticated `gh` session or protected local credential files.
 - **In-place Worktree Reuse (Keep on Failure, Clean on Pass)**:
-  - Pin one worktree path per PR/Issue (`<ROOT>\.dagu-verify\worktrees\<repo>-pr-<num>`).
+  - Pin one worktree path per PR/Issue (`<ROOT>\.dagu-verify\worktrees\<repo>-pr-<num>`). For repositories with **submodules under Windows drive junctions**, replace `git worktree add` with `git clone --shared --no-checkout` + `--reference` (plus submodule init) to avoid worktree/junction path errors.
   - On failure, keep the worktree intact so retries run incremental rebuilds in seconds.
   - Only after all checks pass and the change is delivered, remove the worktree (`git worktree remove --force` + `git worktree prune`).
 - **Fixed DAG Name Reuse & Cleanup**:
@@ -190,6 +197,10 @@ steps:
       $env:CARGO_TARGET_DIR = $sharedTarget
       if (Get-Command sccache -ErrorAction SilentlyContinue) { $env:RUSTC_WRAPPER = "sccache" }
 
+      # 主机物理可用内存 < 3 GiB 时快速失败并切换云端 CI
+      $availKb = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory
+      if ($availKb -lt 3145728) { Write-Error "主机物理可用内存 < 3 GiB，快速中止 Dagu 验证并切换云端 CI。"; exit 2 }
+
       # 就地复用 worktree（失败保留供增量重试，通过交付后再清理）
       if (-not (Test-Path (Join-Path $wtPath ".git"))) {
           git -C $baseRepo fetch origin <branch>
@@ -202,6 +213,8 @@ steps:
       }
 
       Set-Location $wtPath
+      # 共享 CARGO_TARGET_DIR 验证前对变更 workspace crate 执行 cargo clean -p，避免跨分支 .rmeta 污染
+      # cargo clean -p <changed_crate_1> -p <changed_crate_2>
       if (Get-Command bque -ErrorAction SilentlyContinue) {
           bque run -- cargo nextest run --workspace
       } else {
@@ -223,11 +236,12 @@ steps:
   - **验证收尾自清理 + 本机 OS 定时防线**：Windows 与 WSL2 验证步骤结束前（含失败路径）统一执行 `pengj-templates-cli target prune --auto --target-dir <sharedTarget>`（遵守 `.cargo-lock` 非阻塞避让与 24h 热保护窗，不影响下一轮秒级增量重试）；并在物理机 Windows 与 WSL2 内分别执行 `pengj-templates-cli target schedule install --root <ROOT>` 建立 OS 级无人值守定时清扫，彻底防止沉睡仓库与 `.dagu-verify/target/*` 静默撑爆磁盘。
   - 若本机已安装 `sccache`，自动启用 `$env:RUSTC_WRAPPER = "sccache"`；重型构建统一通过 `bque run --` 排队调度，避免打爆物理机。
   - **满血并发红线（严禁防御性砍线程）**：**严禁**在 Dagu 脚本中硬编码 `CARGO_BUILD_JOBS=1/2/4`、`--build-jobs 1/2`、`-j 4/6` 或 `--test-threads=2/4`。默认不设并发上限，让 Cargo 与 `cargo-nextest` 吃满主机全部线程；GPU/壁钟敏感用例一律通过仓库 `.config/nextest.toml` 的 `test-groups`（`max-threads = 1`）精确串行，绝不允许全局砍线程。
-  - **保护共享 `target/` 编译指纹**：共用 `CARGO_TARGET_DIR` 时严禁私自覆写 `CARGO_PROFILE_DEV_DEBUG`、`CARGO_PROFILE_TEST_DEBUG` 或强制清空 `$env:RUSTC_WRAPPER = ""`，避免反复击穿同仓所有任务的增量缓存指纹。
+  - **保护共享 `target/` 编译指纹与防 `.rmeta` 污染**：在共享 `CARGO_TARGET_DIR` 验证段前，先对本次变更的 workspace crate 执行 `cargo clean -p <crates>`（避免跨分支 `.rmeta` 污染）；严禁私自覆写 `CARGO_PROFILE_DEV_DEBUG`、`CARGO_PROFILE_TEST_DEBUG` 或强制清空 `$env:RUSTC_WRAPPER = ""`。
+  - **主机低内存快速失败**：编译前探测主机物理可用内存，若 `< 3 GiB` 立即快速失败并切回云端 CI，避免打垮主机。
   - **合并 `bque run` 与规范 `exit 137` 处置**：单步内连续的 `clippy` + `nextest` 应合并进单次 `bque run`，避免拆成 3~4 次独立排队。遇到 `bque` Memory Guard `exit 137` 强杀时，**严禁**靠砍 `--build-jobs 1` 绕过，应排查主机并发 DAG 或 WSL2 内存占用并改用 `--weight heavy` 独占重试。
   - **严禁在 DAG YAML 写入明文凭证**：禁止在脚本中硬编码明文 `GH_TOKEN` 或 API Key，统一复用本机已登录的 `gh` 会话或受保护凭证文件。
 - **就地 Worktree 复用（失败保留，通过再清）**：
-  - 同一 PR/Issue 固定使用 `<ROOT>\.dagu-verify\worktrees\<repo>-pr-<num>`，禁止每次删除重建。
+  - 同一 PR/Issue 固定使用 `<ROOT>\.dagu-verify\worktrees\<repo>-pr-<num>`，禁止每次删除重建；含 **submodule** 的仓库在 Windows 盘符联接下改用 `git clone --shared --no-checkout` + `--reference`（配合子模块检出）避开 worktree 联接路径冲突。
   - 验证失败时保留 worktree 以复用增量指纹；仅在全部验证通过并完成交付后执行 `git worktree remove --force` 与 `git worktree prune`。
 - **固定 DAG 名复用与收尾清理**：
   - 同一 PR/Issue 固定复用单个 DAG 名称（如 `verify-<repo>-pr-<num>`），重试时直接更新并再次触发，禁止生成时间戳僵尸 DAG。
