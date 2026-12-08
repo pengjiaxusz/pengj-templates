@@ -44,4 +44,10 @@ description: >-
 - **按改动类型触发**：仅当 PR 包含 UI、布局、窗口或交互改动时，使用 `gh pr comment <PR> --attach <文件>` 附带 **1–4 个精选成品视觉文件**（改前/改后对比图、1080p 真桌面截图或 `<= 10s` H.264 MP4/GIF，单文件 `< 10 MB`），方便在手机 GitHub App 直接看图验收；纯后端/重构/文档 PR 跳过。
 - **过程帧与成品分离、禁止盖楼**：高频调试帧（`burst-shot` 原始帧、日志包）继续走私有草稿 Release（`ci-artifacts` / `ci-live-sessions`）自动清理；同一 PR 多轮迭代时编辑更新同一条视觉验收评论（`--edit-last`），不重复盖楼。
 - **私有仓零泄漏**：私有项目的截图与录屏只允许贴在目标私有仓 PR 下，严禁贴到公开 `ci-worker` 代理仓或公开仓库。
+
+- **云端实操避坑铁律（源自真机替代实测）**：
+  1. **分段短步执行，禁单条长阻塞**：不要把 `live-desktop` 派发 + 等待握手 + 启动程序 + 截屏 + 关机塞进一条 3 分钟同步命令（易触发云端沙盒超时停机），拆成“派发 → 握手启动 → 抓图关机”短步执行。
+  2. **`gh --attach` 视频严禁带 `#alt`**：图片支持 `--attach a.png#说明`，但视频（`.mp4`/`.mov`/`.webm`）带 `#alt` 会报错 `cannot set alt text on video`；视频须裸传 `--attach demo.mp4` 且正文不用 `![...](demo.mp4)` 图片语法。
+  3. **Lavapipe 软光栅收敛等待**：在 Windows Lavapipe 下启动程序或缩放窗口后，预留 3–6 秒（或配合 `focus` + `burst-shot` 观察 `changed_from_prev`）再抓成品图，避免截到未绘制完的深灰过渡帧。
+  4. **`shutdown` 幂等容忍 `404`**：若会话已因空闲超时自动退出并清理握手文件，`shutdown` 返回 `404` 视为已安全关闭，不判失败。
 <!-- PENGJ_TEMPLATE_END -->
