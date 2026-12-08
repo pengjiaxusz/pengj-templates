@@ -246,9 +246,13 @@ fn hook_pre_push() -> Result<u8, String> {
 
     // 若本次推送范围内全部为纯文档文件（零代码/构建文件变更），直接放行，避免纯文档推送
     // 触发无关的 `cargo fmt --check`、代码语言守卫或重型自定义命令。
-    if !refs.is_empty()
-        && let Some(files) = prepush::changed_files_for_refs(&cwd, &refs)
-        && !prepush::has_code_changes(&files)
+    let changed_files = if !refs.is_empty() {
+        prepush::changed_files_for_refs(&cwd, &refs)
+    } else {
+        None
+    };
+    if let Some(files) = &changed_files
+        && !prepush::has_code_changes(files)
     {
         println!(
             "[gate] pre-push: docs-only changes ({} file(s)), skipping fmt, lang-guard and custom commands",
@@ -257,18 +261,40 @@ fn hook_pre_push() -> Result<u8, String> {
         return Ok(0);
     }
 
-    // 内置两项与 `gate.toml` 的开关一一对应，关掉的方式和 pre-commit 一致。
-    if !config.is_disabled("fmt") {
-        prepush::check_fmt()?;
+    // 内置两项与 `gate.toml` 的开关一一对应且彼此解耦：
+    // `cargo fmt --check` 与增量 `lang-guard` 独立运行，避免单文件存量债倒逼 `--no-verify` 跳过格式化。
+    let mut fmt_err: Option<String> = None;
+    if !config.is_disabled("fmt")
+        && let Err(err) = prepush::check_fmt()
+    {
+        fmt_err = Some(err);
     }
+    let mut lang_failed = false;
     if !config.is_disabled("lang-guard") {
         let settings = resolve(None, None, None)?;
-        // 空文件列表 = 整个工作树；推送覆盖整个仓，不是几个暂存文件。
-        let options = options_for(Vec::new(), &settings, false, false);
-        let code = lang_guard::audit(&options);
-        if code != 0 {
-            return Ok(code as u8);
+        match changed_files.as_deref().map(prepush::changed_rust_files) {
+            Some(rs_files) if rs_files.is_empty() => {
+                println!("[gate] pre-push: no changed Rust files, skipping lang-guard");
+            }
+            Some(rs_files) => {
+                let options = options_for(rs_files, &settings, false, false);
+                if lang_guard::audit(&options) != 0 {
+                    lang_failed = true;
+                }
+            }
+            None => {
+                let options = options_for(Vec::new(), &settings, false, false);
+                if lang_guard::audit(&options) != 0 {
+                    lang_failed = true;
+                }
+            }
         }
+    }
+    if let Some(err) = fmt_err {
+        return Err(err);
+    }
+    if lang_failed {
+        return Ok(1);
     }
 
     let commands = config

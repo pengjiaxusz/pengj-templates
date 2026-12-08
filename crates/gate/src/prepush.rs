@@ -123,6 +123,19 @@ pub fn has_code_changes(files: &[String]) -> bool {
     files.iter().any(|f| !is_doc_only_path(f))
 }
 
+/// 从增量变更文件清单中筛选去重后的 Rust 源码文件（`.rs`）。
+pub fn changed_rust_files(files: &[String]) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for file in files {
+        let normalized = file.replace('\\', "/");
+        if normalized.ends_with(".rs") && seen.insert(normalized.clone()) {
+            out.push(normalized);
+        }
+    }
+    out
+}
+
 /// 收集本次 `git push` 引用范围内的全部变更文件路径。
 ///
 /// 任何无法安全确定范围的情况（无引用传入、强推后远端 sha 在本地不存在、git 命令失败）
@@ -323,6 +336,18 @@ refs/heads/b\t2222\trefs/heads/b\t3333
             "README.md".to_string(),
             "src/lib.rs".to_string(),
         ]));
+        assert_eq!(
+            changed_rust_files(&[
+                "README.md".to_string(),
+                "src/lib.rs".to_string(),
+                "src\\lib.rs".to_string(),
+                "crates/a/src/main.rs".to_string(),
+            ]),
+            vec![
+                "src/lib.rs".to_string(),
+                "crates/a/src/main.rs".to_string()
+            ]
+        );
     }
 
     #[test]
