@@ -44,6 +44,12 @@ Verify GUI, windowing, installer, and interactive desktop changes end-to-end in 
   1. Never treat `exit_code == 0` alone as visual pass—verify actual rendered pixels (`screenshot`/`burst-shot`) and non-empty UIA/window state.
   2. Never silently skip missing target windows or controls—missing expected UI is an `S1` failure.
   3. Always verify both positive triggers and negative/cleanup states (e.g., close/restore/hover-out/uninstall cleanup).
+
+## 4. PR Visual Delivery (`gh pr comment --attach`)
+
+- **UI / Interactive PRs Only**: When a PR touches UI, layout, windowing, or user interaction, attach **1–4 curated final visuals** (before/after comparison PNGs, 1080p desktop screenshots, or a short `<= 10s` H.264 MP4/GIF; each file `< 10 MB`) to the PR using `gh pr comment <PR> --attach <file>` so reviewers can inspect directly in the GitHub mobile/web app. Skip for pure backend, refactor, or docs PRs.
+- **No Comment Spam & Ephemeral Separation**: Keep raw debug frames (`burst-shot` series, logs) inside private draft releases (`ci-artifacts` / `ci-live-sessions`). On repeated iterations of the same PR, update the existing visual review comment (`--edit-last`) instead of posting duplicate comments.
+- **Private Repo Isolation**: Never attach private repository screenshots or recordings to public proxy workers (`ci-worker`) or public repositories.
 {% else %}
 # QA Accept — 通用四级云端验收与现场自愈工作流
 
@@ -77,5 +83,11 @@ Verify GUI, windowing, installer, and interactive desktop changes end-to-end in 
   1. 严禁只凭进程 `exit_code == 0` 判绿——必须结合真实像素截图（`screenshot`/`burst-shot`）与非空窗口/UIA 状态核验；
   2. 严禁静默跳过找不到的窗口或控件——预期元素缺失一律判 `S1` 阻断；
   3. 正反例双验：除验证正向交互生效外，必须验证关闭、还原、移出悬停或卸载清理后的状态回收。
+
+## 4. PR 视觉交付规范（`gh pr comment --attach`）
+
+- **按改动类型触发**：仅当 PR 包含 UI、布局、窗口或交互改动时，使用 `gh pr comment <PR> --attach <文件>` 附带 **1–4 个精选成品视觉文件**（改前/改后对比图、1080p 真桌面截图或 `<= 10s` H.264 MP4/GIF，单文件 `< 10 MB`），方便在手机 GitHub App 直接看图验收；纯后端/重构/文档 PR 跳过。
+- **过程帧与成品分离、禁止盖楼**：高频调试帧（`burst-shot` 原始帧、日志包）继续走私有草稿 Release（`ci-artifacts` / `ci-live-sessions`）自动清理；同一 PR 多轮迭代时编辑更新同一条视觉验收评论（`--edit-last`），不重复盖楼。
+- **私有仓零泄漏**：私有项目的截图与录屏只允许贴在目标私有仓 PR 下，严禁贴到公开 `ci-worker` 代理仓或公开仓库。
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
