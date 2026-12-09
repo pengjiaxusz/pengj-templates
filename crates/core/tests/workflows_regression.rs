@@ -198,8 +198,9 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(live_devbox.contains("actions/cache/save@v6"));
     assert!(live_devbox.contains("if: always()"));
     assert!(live_devbox.contains("hashFiles('target/Cargo.lock')"));
-    assert!(!live_devbox.contains("startup_cmd"));
-    assert!(!live_devbox.contains("STARTUP_CMD"));
+    assert!(!live_devbox.contains("Optional one-time startup command"));
+    assert!(!live_devbox.contains("  STARTUP_CMD:"));
+    assert!(live_devbox.contains("IN_STARTUP_CMD"));
 }
 
 #[test]

@@ -77,6 +77,11 @@ on:
         required: false
         type: boolean
         default: true
+      startup_cmd:
+        description: "已废弃：仅为兼容尚未 rebase 的旧特性分支空值透传；传入非空值将在 resolve 阶段硬拦截报错"
+        required: false
+        type: string
+        default: ""
       transport:
         description: "控制通道：auto（默认，优先 cloudflared 零 API 消耗，失败回退带 ETag 的 github-relay）、cloudflared 或 github-relay"
         required: false
@@ -150,6 +155,7 @@ jobs:
           IN_IDLE: ${{ inputs.idle_timeout_minutes }}
           IN_MAX: ${{ inputs.max_duration_minutes }}
           IN_TRANSPORT: ${{ inputs.transport }}
+          IN_STARTUP_CMD: ${{ inputs.startup_cmd }}
           REPO_NAME: ${{ github.event.repository.name }}
         run: |
           python3 - << 'PY'
@@ -172,6 +178,14 @@ jobs:
               if low.startswith("windows"):
                   return "windows"
               raise SystemExit(f"Unsupported runner OS: {runner!r}")
+
+          in_startup_cmd = os.environ.get("IN_STARTUP_CMD", "").strip()
+          if in_startup_cmd:
+              raise SystemExit(
+                  "startup_cmd has been removed from Live DevBox boot. "
+                  "Start the warm worker without build/test commands, then run all builds and tests "
+                  "inside the session via live_desktop_client.py (acquire -> git-sync -> exec -> release)."
+              )
 
           raw_os = os.environ.get("IN_OS_MODE", "").strip().lower()
           if raw_os not in ("", "linux", "windows"):
