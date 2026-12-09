@@ -41,6 +41,8 @@ Break the work into **tracer bullet** tickets.
 
 </vertical-slice-rules>
 
+**Same-Boundary Bundling (`autopilot` mode)**: When running under `/autopilot` (or multi-subagent parallel execution), if multiple small defects or edits live inside the **same crate**, share the **same `giant_file_locks` write lock**, or touch the **same configuration file family**—and their combined scope fits comfortably inside a single subagent context window—you MUST bundle them into **1 ticket**. Never split them into fragmented micro-tickets that multiply orchestrator wakeups, PR rebases, and merge step overhead.
+
 Give each ticket its **blocking edges**: the other tickets that must complete before it can start. A ticket with no blockers can start immediately.
 
 **Title convention**: every ticket MUST use `<type>(<scope>): [i/N] <end-to-end behavior>` where `<type>` is one of `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore` and `<scope>` follows the whitelist in `.pengj-templates/gate.toml` (`[commit].scopes`). Never leak internal grilling question numbers (e.g., `Q1, Q2`) into titles.
@@ -144,6 +146,8 @@ issue tracker 与标签词汇表应当已经提供给你；如果没有，请提
 - 任何前置重构（prefactoring）应放在最前面
 
 </vertical-slice-rules>
+
+**`autopilot` 模式下的同边界合包规则**：在 `/autopilot`（或多子代理并发编排）模式下，当**同一个 crate**、**同一把巨型文件写锁（`giant_file_locks`）**或**同一类配置文件**中存在多个小缺陷/小改动，且合计体量可轻松装入单个子代理上下文窗口时，**必须合包为 1 张工单**。严禁拆成零碎微工单，避免放大主代理唤醒、冲突变基与合 PR 的步数开销。
 
 为每张工单标出其**阻塞边（blocking edges）**：在它开工前必须先完成的其他工单。没有阻塞项的工单可以立即开工。
 
