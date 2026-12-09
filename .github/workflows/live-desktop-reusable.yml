@@ -328,6 +328,7 @@ jobs:
 
       - name: Optional one-time startup command (Linux)
         if: needs.resolve.outputs.os_mode == 'linux' && inputs.startup_cmd != ''
+        continue-on-error: true
         working-directory: target
         shell: bash
         env:
@@ -339,6 +340,7 @@ jobs:
 
       - name: Optional one-time startup command (Windows)
         if: needs.resolve.outputs.os_mode == 'windows' && inputs.startup_cmd != ''
+        continue-on-error: true
         working-directory: target
         shell: pwsh
         env:
@@ -392,6 +394,24 @@ jobs:
           CARGO_INCREMENTAL: ${{ needs.resolve.outputs.cargo_incremental == 'true' && '1' || '0' }}
           RUSTC_WRAPPER: ""
         run: python ..\worker\scripts\live_desktop_bridge.py
+
+      - name: Cleanup ephemeral session assets on exit (Linux)
+        if: always() && needs.resolve.outputs.os_mode == 'linux'
+        working-directory: target
+        shell: bash
+        env:
+          TARGET_REPO: ${{ github.repository }}
+          TARGET_TOKEN: ${{ github.token }}
+        run: python3 ../worker/scripts/live_desktop_bridge.py --cleanup-only
+
+      - name: Cleanup ephemeral session assets on exit (Windows)
+        if: always() && needs.resolve.outputs.os_mode == 'windows'
+        working-directory: target
+        shell: pwsh
+        env:
+          TARGET_REPO: ${{ github.repository }}
+          TARGET_TOKEN: ${{ github.token }}
+        run: python ..\worker\scripts\live_desktop_bridge.py --cleanup-only
 
       - name: Save third-party Cargo dependency cache on exit (never caches workspace incremental)
         if: always() && needs.resolve.outputs.setup_rust == 'true' && hashFiles('target/Cargo.lock') != '' && steps.cargo-deps-cache.outputs.cache-hit != 'true'
