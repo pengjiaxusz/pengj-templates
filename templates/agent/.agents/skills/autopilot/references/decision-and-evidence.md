@@ -8,7 +8,17 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
 - **External facts**: Consult primary documentation, specs, or upstream source code via a fresh **Researcher subagent** (following `research` conventions).
 - **Comparative tradeoffs**: Whenever ≥2 viable designs compete on performance, memory footprint, compile time, API ergonomics, or edge-case behavior, **do not pick by gut feel**—run an executable prototype or benchmark first.
 
-## 2. Autonomous Prototype & Benchmark Rules
+## 2. Adversarial Dual-Agent Grill & Single-Pipeline Issue Discipline
+
+1. **Adversarial Dual-Agent Grill (`Griller Subagent ↔ Commander`)**:
+   - In Tier B / C / Q—and whenever a design or QA fix plan has unresolved tradeoffs—spawn a fresh-context **Griller subagent** (`grilling` / `grill-with-docs`) rather than self-approving in one context.
+   - Griller acts as a skeptical Staff Engineer and sends **3–5 sharpest unresolved decisions per round** (with code evidence + recommended option); Commander answers decisively from global context, Research/Prototype evidence, and ADR/GLOSSARY constraints via `send_message` to the same Griller.
+   - Converge within **2–3 rounds** to `GRILL_CONVERGED` and emit a structured **Grill Decision Record** that feeds directly into `to-spec`.
+2. **Single-Pipeline Issue Creation Iron Rule**:
+   - Outside trivial one-line typos, **all** requirements and QA defects MUST pass through `to-spec` → `to-tickets` → `implement-spec`—never scatter bare `bug` / `feat` issues per QA batch.
+   - During sharded QA sweeps, create exactly **1** `Backlog` draft `spec` Issue on the first defect, append all subsequent batch findings in place, finalize via Adversarial Grill, and only then run `to-tickets`.
+
+## 3. Autonomous Prototype & Benchmark Rules
 
 1. **Trigger**: Mandatory whenever a decision hinges on unverified runtime/performance/behavioral tradeoffs.
 2. **Environment Routing (`verify-routing`)**:
@@ -17,7 +27,7 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
    - Keep throwaway spike/benchmark code in a scratch directory or an unmerged `prototype/<slug>` branch; **never** merge prototype scaffolding into the default branch.
    - Record the quantitative results (numbers, environment, winning option, rejected options) directly inside the Spec, ADR, or resolution comment as permanent evidence.
 
-## 3. Long-Term Optimal Architecture, Zero-Compat Policy & Direct Fixing of Pre-Existing Issues
+## 4. Long-Term Optimal Architecture, Zero-Compat Policy & Direct Fixing of Pre-Existing Issues
 
 - **Ignore Code Volume as an Excuse**: Agents produce and refactor code rapidly. Choose the cleanest long-term architecture even if it touches many files or requires rewriting a subsystem.
 - **Architecture Health Gate (Fix Rot On Contact)**: During both design and independent `code-review`, explicitly test: *"Does this change leave behind special cases, duct tape, or awkward abstractions?"* If yes, expand the plan to refactor the root cause cleanly instead of patching around it.
@@ -29,16 +39,17 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
   - **Hard Mandate**: Any pre-existing defect, baseline test failure, toolchain/IPC blocker, or upstream/subrepo issue uncovered during investigation, testing, review, or inspection **must be root-caused, fixed, verified green, and merged into its default branch**.
   - **Zero Excuses for Skipping**: It is strictly forbidden to report a discovered problem without fixing it under excuses such as *"pre-existing on `main`"*, *"unrelated to this change"*, or *"deferred to a follow-up ticket"*.
   1. **Simple / Local Issues**: Fix them directly in-flight (in the current branch or a clean companion commit) and verify green rather than deferring to backlog.
-  2. **Complex, Multi-Slice, or Upstream/Subrepo Issues**: Open a compliant child or upstream issue (`<type>(<scope>): <concise title>`, label `ticket:<type>`, verified via `gh-issue-ops.mjs verify-issue`) and dispatch a fresh bounded subagent to root-cause, fix, verify green, merge into the default branch, and close as `Done`. When the root cause lives in an upstream/subrepo, follow strict one-way isolation (fix and merge the upstream repo without leaking downstream context, then sync the parent repo pointer).
-  3. **Only Allowed Pause & Non-Defect Vision Proposals**: Pause and escalate **only** if fixing the issue triggers a hard circuit breaker (irreversible production/persistent-data loss, external billing/credentials authorization, or explicit user stop). Only non-defect long-term architectural vision improvements may be recorded as proposal issues (`spec(<scope>): <concise title>`, label `spec`, status `Backlog`, verified via `gh-issue-ops.mjs verify-issue`) and surfaced in Phase 4.
+  2. **Complex, Multi-Slice, or Upstream/Subrepo Issues**: Fold into the active Spec (or open a compliant upstream Spec + Ticket via `to-spec` → `to-tickets`, verified via `gh-issue-ops.mjs verify-issue` / `verify-spec`) and dispatch a fresh bounded subagent to root-cause, fix, verify green, merge into the default branch, and close as `Done`. When the root cause lives in an upstream/subrepo, follow strict one-way isolation (fix and merge the upstream repo without leaking downstream context, then sync the parent repo pointer).
+  3. **Only Allowed Pause & Non-Defect Vision Proposals**: Pause and escalate **only** if fixing the issue triggers a hard circuit breaker. Only non-defect long-term architectural vision improvements may be recorded as proposal issues (`spec(<scope>): <concise title>`, label `spec`, status `Backlog`, verified via `gh-issue-ops.mjs verify-issue`) and surfaced in Phase 4.
 
-## 4. Hard Circuit-Breaker Boundaries (Only Allowed Pauses)
+## 5. Hard Circuit-Breaker Boundaries (Only Allowed Pauses)
 
 `autopilot` must resolve 99% of decisions and discovered defects autonomously. Pause and ask the user **only** when one of these hard circuit breakers triggers:
 1. **Irreversible Persistent/Database Data Risk**: Dropping production tables/columns, destructive schema migrations without verified data preservation, or irreversible deletion of persistent user data.
 2. **External Billing, Credentials, or Account Permissions**: Paid services, missing tokens/secrets, OAuth consent, or org-level repository permissions the current token lacks.
-3. **Explicit User Stop Order**: The user explicitly instructs stopping or pausing execution.
-4. **Unrecoverable Convergence Loop**: After exhausting bounded retries and fresh-context handoff relays (e.g., ≥2 full relay cycles / 6 failed attempts on the same blocker), the root cause still cannot be resolved autonomously.
+3. **Pure Subjective `S3` Aesthetic Decisions**: Unconstrained visual taste calls (e.g., artistic palette/branding preference with no objective UX/accessibility criterion) that cannot be settled from existing design tokens or ADRs.
+4. **Explicit User Stop Order**: The user explicitly instructs stopping or pausing execution.
+5. **Unrecoverable Convergence Loop**: After exhausting bounded retries and fresh-context handoff relays (e.g., ≥2 full relay cycles / 6 failed attempts on the same blocker), the root cause still cannot be resolved autonomously.
 
 When a circuit breaker triggers, stop immediately and report: (a) what was already completed/merged, (b) the exact blocker and evidence collected, and (c) 1–2 concrete recommended resolutions for the user to approve.
 {%- else -%}
@@ -51,7 +62,17 @@ When a circuit breaker triggers, stop immediately and report: (a) what was alrea
 - **外部事实**：涉及第三方库、编译器、系统 API 或协议规范时，派全新 **调研子 Agent（Researcher）** 查阅一手官方文档或源码并留存来源指针。
 - **方案博弈**：凡存在 ≥2 个可行方案且涉及性能、内存、编译耗时、接口演进或边界行为优劣对比时，**严禁纸上谈兵**，必须先做可执行原型或基准测试拿数据。
 
-## 2. 自主原型与性能基准规范
+## 2. 对抗式双代理 Grill 与唯一出单铁律
+
+1. **对抗式双代理 Grill（`Griller Subagent ↔ Commander`）**：
+   - 在 B / C / Q 档以及任何存在未决权衡的方案或 QA 修复计划中，必须拉起全新上下文的 **Griller 子代理**（加载 `grilling` / `grill-with-docs`）进行对抗式拷打，杜绝单上下文确认偏误。
+   - Griller 以严苛 Staff Engineer 视角每轮向 Commander 批量抛出 **3–5 个最尖锐未决问题**（附代码实证与推荐选项）；Commander 基于全局上下文、Research/Prototype 实证与 ADR/GLOSSARY 约束逐条果断作答，经 `send_message` 回传同一 Griller。
+   - 最多 **2–3 轮**收敛至 `GRILL_CONVERGED` 并产出结构化**《拷打裁决纪要》**，直接喂给 `to-spec` 定稿。
+2. **全链路唯一出单铁律**：
+   - 除极小单行 typo/笔误外，全部需求与 QA 缺陷一律走 `to-spec` → `to-tickets` → `implement-spec`，严禁在巡检或排查中零散建裸 `bug` / `feat` Issue。
+   - 在 QA 分片巡检期间，首次发现缺陷即建立**唯一 1 份 `Backlog` 草稿 `spec` Issue**，后续每批结论原地追加至该草稿 `spec`，全批测完经对抗式 Grill 定稿后再执行 `to-tickets`。
+
+## 3. 自主原型与性能基准规范
 
 1. **强制触发**：只要关键架构/算法选型存在未实测的假设，即派发 **原型子 Agent（Prototyper）** 进行 Spike 或 Benchmark 验证。
 2. **严格遵守 `verify-routing` 环境路由**：
@@ -60,7 +81,7 @@ When a circuit breaker triggers, stop immediately and report: (a) what was alrea
    - 一次性原型代码只放临时目录或永不合并的 `prototype/<slug>` 分支，**绝不**把原型脚手架带入主分支；
    - 将量化数据（指标、硬件/环境、胜出方案、淘汰理由）直接沉淀进 Spec、ADR 或工单结论评论，作为永久一手依据。
 
-## 3. 长期最优架构、零兼容层与既有问题直接根治
+## 4. 长期最优架构、零兼容层与既有问题直接根治
 
 - **不因代码量大而妥协**：当前是 Agent 编码时代，重构工作量不再是妥协理由；面对“省事的补丁”与“长期更干净的架构”，一律选后者。
 - **架构健康度门禁（触及即根治）**：在设计阶段与独立 `code-review` 阶段都必须拷问——“这么改完之后，模块里是不是多了特判、补丁或别扭的胶水？”只要答案是“是”，就**不妥协，直接把根因重构纳入本次任务**。
@@ -72,16 +93,17 @@ When a circuit breaker triggers, stop immediately and report: (a) what was alrea
   - **硬性铁律**：排查、测试、审查或巡检过程中顺路发现的**任何既有缺陷、基线测试红灯、工具链/IPC 阻断或上游子仓库问题，一律直接根治并验绿合入默认分支**。
   - **严禁借口搁置**：**严禁以“属于 `main` 既有问题 / 与本次改动无关 / 留待后续工单”为由只汇报不修复**或推入 Backlog 吃灰。
   1. **简单/局部问题**：顺路发现的非目标小缺陷、过时配置或明显错误，**直接一并顺手修掉并验绿**，不推给 Backlog。
-  2. **复杂/跨模块或上游子仓库问题**：超出单步顺手修复范围的既有缺陷、基线红灯、工具链/IPC 阻断或上游子仓库问题，**主动开规范子 Issue 或上游 Issue（`<type>(<scope>): <简明标题>` + `ticket:<type>`，通过 `gh-issue-ops.mjs verify-issue` 校验）并派发全新有界子 Agent 彻底根治、验绿、合并进默认分支并关闭为 `Done`**；涉及上游子仓库时严格按单向隔离先修合子仓（不泄漏父仓信息），再同步更新父仓指针。
-  3. **唯一允许暂停边界与非缺陷架构提案**：仅当修复过程命中硬熔断红线（不可逆生产数据丢失、外部付费/凭据授权、用户明确叫停）时才允许暂停上报。仅针对非缺陷类的纯粹远期重大架构演进方向，可记录规范提案 Issue（`spec(<scope>): <简明标题>` + `spec` + `Backlog`，通过 `gh-issue-ops.mjs verify-issue` 校验），并在**阶段 4 最终总结中一并带出**。
+  2. **复杂/跨模块或上游子仓库问题**：超出单步顺手修复范围的既有缺陷、基线红灯、工具链/IPC 阻断或上游子仓库问题，归集进当前主 Spec（或在上游仓按 `to-spec` → `to-tickets` 建规范 Spec/工单，经 `gh-issue-ops.mjs verify-issue` / `verify-spec` 校验）并派发全新有界子 Agent 彻底根治、验绿、合并进默认分支并关闭为 `Done`；涉及上游子仓库时严格按单向隔离先修合子仓（不泄漏父仓信息），再同步更新父仓指针。
+  3. **唯一允许暂停边界与非缺陷架构提案**：仅当修复过程命中硬熔断红线时才允许暂停上报。仅针对非缺陷类的纯粹远期重大架构演进方向，可记录规范提案 Issue（`spec(<scope>): <简明标题>` + `spec` + `Backlog`，通过 `gh-issue-ops.mjs verify-issue` 校验），并在**阶段 4 最终总结中一并带出**。
 
-## 4. 硬熔断红线（唯一允许暂停问人的边界）
+## 5. 硬熔断红线（唯一允许暂停问人的边界）
 
 `autopilot` 默认全程零打断自决并直接根治已发现问题；**仅**在命中以下硬熔断红线之一时才允许暂停上报：
 1. **生产数据库 / 持久化数据不可逆风险**：删库、破坏性 schema 变更且无可靠数据迁移方案、或不可逆删除用户持久化数据。
 2. **外部付费、缺失凭据或权限不足**：需要开通付费服务、补充新 Token/密钥，或当前 Token 缺乏目标组织/仓库写权限。
-3. **用户明确叫停**：用户显式指示暂停或中止当前执行。
-4. **验证死循环无法收敛**：同一阻塞点经过完整有界接力重试（如 ≥2 轮跨子 Agent 交接 / 累计 6 次修复尝试）仍无法跑通。
+3. **纯主观 `S3` 审美拍板**：无既有设计 Token/ADR 或客观 UX/无障碍标准可裁决的纯视觉品味取舍。
+4. **用户明确叫停**：用户显式指示暂停或中止当前执行。
+5. **验证死循环无法收敛**：同一阻塞点经过完整有界接力重试（如 ≥2 轮跨子 Agent 交接 / 累计 6 次修复尝试）仍无法跑通。
 
 触发熔断时立刻止损并向用户清晰汇报：（1）已完成/已合入的部分；（2）精确阻塞点与已采集日志证据；（3）1–2 个可直接拍板的推荐处置方案。
 {%- endif %}
