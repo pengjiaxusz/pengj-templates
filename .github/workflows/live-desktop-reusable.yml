@@ -88,10 +88,10 @@ on:
         type: string
         default: "auto"
       idle_timeout_minutes:
-        description: "智能空闲自动关机时间（15..120 分钟，默认 20；低于 15 自动抬升至 15；命令执行期暂停计时）"
+        description: "智能空闲自动关机时间（15..180 分钟，默认 45；低于 15 自动抬升至 15；命令执行期暂停计时）"
         required: false
         type: string
-        default: "20"
+        default: "45"
       max_duration_minutes:
         description: "软上限时间（5..345 分钟，默认 330；到点切入 draining 优雅退出）"
         required: false
@@ -105,6 +105,7 @@ env:
   PYTHONUTF8: "1"
   CARGO_INCREMENTAL: 1
   CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_TERM_COLOR: always
   CARGO_TERM_QUIET: "true"
   CARGO_TERM_PROGRESS_WHEN: never
@@ -215,10 +216,10 @@ jobs:
           enable_desktop = parse_bool(os.environ.get("IN_ENABLE_DESKTOP", ""), os_mode == "windows")
           cargo_incremental = parse_bool(os.environ.get("IN_INCREMENTAL", "true"), True)
 
-          idle = int((os.environ.get("IN_IDLE") or "20").strip())
+          idle = int((os.environ.get("IN_IDLE") or "45").strip())
           max_dur = int((os.environ.get("IN_MAX") or "330").strip())
-          if not (1 <= idle <= 120):
-              raise SystemExit(f"idle_timeout_minutes must be 1..120, got {idle}")
+          if not (1 <= idle <= 180):
+              raise SystemExit(f"idle_timeout_minutes must be 1..180, got {idle}")
           if not (5 <= max_dur <= 345):
               raise SystemExit(f"max_duration_minutes must be 5..345, got {max_dur}")
           effective_min_idle = min(15, max_dur)
@@ -285,6 +286,29 @@ jobs:
           path: target
           submodules: ${{ inputs.submodules }}
           persist-credentials: false
+
+      - name: Configure Linux swap & memory-safe Cargo concurrency
+        if: needs.resolve.outputs.os_mode == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          MEM_KB="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+          SWAP_KB="$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+          if [ "$SWAP_KB" -lt 8000000 ]; then
+            SWAP_FILE=""
+            if [ -d /mnt ] && [ "$(df -BG --output=avail /mnt 2>/dev/null | tail -n1 | tr -dc '0-9')" -ge 12 ]; then
+              SWAP_FILE="/mnt/ci-swapfile"
+            elif [ "$(df -BG --output=avail / 2>/dev/null | tail -n1 | tr -dc '0-9')" -ge 14 ]; then
+              SWAP_FILE="/swapfile-ci"
+            fi
+            if [ -n "$SWAP_FILE" ] && [ ! -f "$SWAP_FILE" ]; then
+              sudo fallocate -l 8G "$SWAP_FILE" && sudo chmod 600 "$SWAP_FILE" && sudo mkswap "$SWAP_FILE" >/dev/null && sudo swapon "$SWAP_FILE" || true
+            fi
+          fi
+          if [ "$MEM_KB" -gt 0 ] && [ "$MEM_KB" -le 20971520 ]; then
+            echo "CARGO_BUILD_JOBS=2" >> "$GITHUB_ENV"
+          fi
+          free -h || true
 
       - name: Provision Linux interactive desktop (Xvfb + openbox + Lavapipe)
         if: needs.resolve.outputs.os_mode == 'linux' && needs.resolve.outputs.enable_desktop == 'true'
