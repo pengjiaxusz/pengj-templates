@@ -132,6 +132,20 @@ User invokes with a map (URL or number). A ticket is **optional**: without one, 
 5. Add newly-surfaced tickets (create-then-wire); graduate any fog the answer has made specifiable, clearing each graduated patch from **Not yet specified** so it lives only as its new ticket. If the answer reveals that a ticket (this one or another) sits beyond the destination, **rule it out of scope** rather than resolving it on the route. If the decision invalidates other parts of the map, update or delete those tickets.
 
 The user may run unblocked tickets in parallel, so expect other sessions to be editing the tracker concurrently.
+
+## Autopilot Non-Stop Relay Override Contract
+
+All HITL, charting-stop, and one-ticket-per-session rules above remain strictly active for manual `/wayfinder` invocations. When invoked under **`autopilot` (Tier C)**, the following **4 stop points are automatically lifted**:
+1. **"Plan, don't do"** — Once fog clears, immediately continue into execution instead of stopping at the edge of the map.
+2. **"Stop after charting"** — After creating the `wayfinder:map` and initial tickets, immediately loop through the frontier without stopping.
+3. **"Never resolve more than one ticket per session"** — Commander continuously dispatches bounded subagents across successive frontier waves until all fog in `Not yet specified` graduates and all child tickets close.
+4. **`grilling` / `prototype` HITL pauses** — Resolved autonomously via dedicated subagent relays (escalating to a human only on `autopilot` hard circuit breakers):
+   - `wayfinder:research` → Concurrent **Researcher subagents** (bundled by module into 2–3 batches).
+   - `wayfinder:prototype` → **Prototyper subagent** (quantitative spike/benchmark routed per `verify-routing`).
+   - `wayfinder:grilling` → **Adversarial Dual-Agent Grill (`Griller Subagent ↔ Commander`)** (never self-interview in one context).
+   - `wayfinder:task` → **AFK Task subagent** executing the unblocking prerequisite.
+
+Once the map's fog reaches zero and every child ticket is closed, seamlessly hand off all `Decisions so far` into `to-spec` → `to-tickets` → `implement-spec`.
 {%- else -%}
 一个庞大的想法摆在眼前：大到单次 Agent 会话装不下，而且笼罩在迷雾中——从这里通往**终点（destination）**的路还看不清。Wayfinding（寻路）的任务就是找到那条路，而不是盲目朝终点猛冲。本技能在仓库的 issue tracker 上绘制一张**共享地图（shared map）**，然后每次推进一个**决策工单（decision tickets）**（解决后产出的是一个决策，而不是待执行的代码切片），直到路线彻底清晰。
 
@@ -255,4 +269,18 @@ Wayfinder 默认是**规划**：每张工单解决一个决策；当道路彻底
 5. 补建新浮现的工单（先建工单再连阻塞边）；把因为这次答案而变得清晰可拆的迷雾毕业成工单，并从 **Not yet specified** 中清掉已毕业的区块，使其只作为新工单存在。如果答案揭示某张工单（本张或另一张）已经超出终点，**将它划出范围**，不要在路线上硬解。如果该决策使地图的其他部分失效，同步更新或删除对应工单。
 
 用户可能会并行推进互不阻塞的工单，因此要预料到同一时间可能有其他会话也在并发修改 tracker。
+
+## Autopilot 全自动接力覆写契约
+
+手动调用 `/wayfinder` 时，上文全部 HITL、制图后停下与单会话限解一单规则保持原样生效。当由 **`autopilot`（C 档）**调用时，以下 **4 处停步点自动解除**：
+1. **“只做规划，不直接施工”**——迷雾清零后立即转入实现，不停在地图边缘；
+2. **“制图后停下”**——创建 `wayfinder:map` 与首批子工单后不停步，立即进入前沿循环；
+3. **“每次会话绝不解决超过一张工单”**——由主代理（Commander）通过有界子代理接力持续推进每一波前沿并毕业迷雾，直至 `Not yet specified` 清空且所有子工单关闭；
+4. **`grilling` / `prototype` HITL 停步**——全部映射为对应子代理接力自主收敛（仅命中 `autopilot` 硬熔断红线时暂停问人）：
+   - `wayfinder:research` → 并发 **Researcher 子代理**（按模块打包为 2–3 个研究包）；
+   - `wayfinder:prototype` → **Prototyper 子代理**（按 `verify-routing` 路由执行一次性 Spike/Benchmark 并沉淀量化数据）；
+   - `wayfinder:grilling` → **对抗式双代理 Grill（`Griller Subagent ↔ Commander`）**（严禁在单上下文内自问自答）；
+   - `wayfinder:task` → **AFK Task 子代理**独立完成前置解锁工作。
+
+迷雾清零且全部决策工单关闭后，立即携带 `Decisions so far` 无缝交接至 `to-spec` → `to-tickets` → `implement-spec`。
 {%- endif %}
