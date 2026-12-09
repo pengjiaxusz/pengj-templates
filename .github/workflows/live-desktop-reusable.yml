@@ -77,18 +77,13 @@ on:
         required: false
         type: boolean
         default: true
-      startup_cmd:
-        description: "可选：开启控制桥前执行的一次性命令（例如首次 cargo build 预热）"
-        required: false
-        type: string
-        default: ""
       transport:
         description: "控制通道：auto（默认，优先 cloudflared 零 API 消耗，失败回退带 ETag 的 github-relay）、cloudflared 或 github-relay"
         required: false
         type: string
         default: "auto"
       idle_timeout_minutes:
-        description: "智能空闲自动关机时间（1..120 分钟，默认 20；命令执行期暂停计时）"
+        description: "智能空闲自动关机时间（15..120 分钟，默认 20；低于 15 自动抬升至 15；命令执行期暂停计时）"
         required: false
         type: string
         default: "20"
@@ -212,6 +207,10 @@ jobs:
               raise SystemExit(f"idle_timeout_minutes must be 1..120, got {idle}")
           if not (5 <= max_dur <= 345):
               raise SystemExit(f"max_duration_minutes must be 5..345, got {max_dur}")
+          effective_min_idle = min(15, max_dur)
+          if idle < effective_min_idle:
+              print(f"::warning::idle_timeout_minutes={idle} is below warm-pool floor ({effective_min_idle}m); clamping to {effective_min_idle}m.")
+              idle = effective_min_idle
           if idle > max_dur:
               idle = max_dur
           job_timeout = min(max_dur + 15, 355)
@@ -325,32 +324,6 @@ jobs:
           workspaces: target
           shared-key: ${{ needs.resolve.outputs.slug }}-${{ needs.resolve.outputs.os_mode }}
           save-if: false
-
-      - name: Optional one-time startup command (Linux)
-        if: needs.resolve.outputs.os_mode == 'linux' && inputs.startup_cmd != ''
-        continue-on-error: true
-        working-directory: target
-        shell: bash
-        env:
-          STARTUP_CMD: ${{ inputs.startup_cmd }}
-          RUSTUP_TOOLCHAIN: ${{ needs.resolve.outputs.toolchain }}
-          CARGO_INCREMENTAL: ${{ needs.resolve.outputs.cargo_incremental == 'true' && '1' || '0' }}
-          RUSTC_WRAPPER: ""
-        run: bash -lc "$STARTUP_CMD"
-
-      - name: Optional one-time startup command (Windows)
-        if: needs.resolve.outputs.os_mode == 'windows' && inputs.startup_cmd != ''
-        continue-on-error: true
-        working-directory: target
-        shell: pwsh
-        env:
-          STARTUP_CMD: ${{ inputs.startup_cmd }}
-          RUSTUP_TOOLCHAIN: ${{ needs.resolve.outputs.toolchain }}
-          CARGO_INCREMENTAL: ${{ needs.resolve.outputs.cargo_incremental == 'true' && '1' || '0' }}
-          RUSTC_WRAPPER: ""
-        run: |
-          $ErrorActionPreference = "Stop"
-          Invoke-Expression $env:STARTUP_CMD
 
       - name: Run live-devbox control bridge (Linux)
         if: needs.resolve.outputs.os_mode == 'linux'

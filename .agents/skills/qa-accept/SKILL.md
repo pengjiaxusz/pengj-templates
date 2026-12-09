@@ -44,7 +44,7 @@ description: >-
 
 ## 5. L3.5 云端常驻真桌面验收规程（`live-desktop`）
 
-1. **编译一次、热机常驻**：按需触发 `live-desktop.yml`（`runner=windows-2025`、`enable_lavapipe=true`、`enable_vdd=true` 扩展 `1920x1080@60Hz` 副屏 `\\.\DISPLAY2`，默认 `transport=auto`（优先 `cloudflared` 零 GitHub API，失败回退带 ETag 的 `github-relay`），可用 `startup_cmd` 完成首次构建）。
+1. **薄入口秒启、热机常驻**：按需以薄入口触发 `live-desktop.yml`（`runner=windows-2025`、`enable_lavapipe=true`、`enable_vdd=true` 扩展 `1920x1080@60Hz` 副屏 `\\.\DISPLAY2`，默认 `transport=auto`（优先 `cloudflared` 零 GitHub API，失败回退带 ETag 的 `github-relay`））；热机启动期不跑编译，待 `Session READY` 后通过控制桥 `acquire` + `exec` 在热机内部完成首次构建与后续增量重编。
 2. **使用 `live_desktop_client.py --repo <owner/repo> --run-id <RUN_ID>` 步进验收与排障**：
    - `wait` → `status`（确认双屏就绪）→ `app start` 拉起真实 GUI 程序；
    - `window list/focus/maximize/restore/move` 实测真实 Win32 窗口协议与跨屏 1080p 布局；
@@ -52,7 +52,7 @@ description: >-
    - 使用 `input click/double_click/right_click/wheel/keys` 驱动真实交互；
    - 使用 `screenshot --mode display2|window` 抓单帧 PNG 视觉验收，或 `burst-shot --count 5 --interval-ms 250` 连续抓帧检测闪烁、动画卡顿与大分辨率重绘收敛；
    - **热工作区增量重编**：推送修复提交后，直接执行 `git-sync --ref <branch>` + `exec "<增量构建命令>"` 原地复验，避免反复冷启动 Runner。
-3. **归还优先退场**：验收完毕优先调用 `release --owner <agent-id>` 归还热机复用（仅在主动缩容时调用 `shutdown` 优雅退出并自动销毁 `ci-live-sessions` 握手资产）；**严禁**直接 `gh run cancel` 强杀工作流或将迭代 `clippy`/`nextest` 塞进 `startup_cmd`。
+3. **归还优先退场**：验收完毕优先调用 `release --owner <agent-id>` 归还热机复用（仅在主动缩容时调用 `shutdown` 优雅退出并自动销毁 `ci-live-sessions` 握手资产）；**严禁**直接 `gh run cancel` 强杀工作流。
 
 ## 6. 缺陷分级（S0–S3）与防假绿铁律
 
