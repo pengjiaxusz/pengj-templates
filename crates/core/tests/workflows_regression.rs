@@ -135,6 +135,10 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(rust_ci.contains("SCCACHE_S3_RW_MODE="));
     assert!(rust_ci.contains("CARGO_PROFILE_DEV_DEBUG:"));
     assert!(rust_ci.contains("CARGO_PROFILE_TEST_DEBUG:"));
+    assert!(rust_ci.contains("CARGO_TERM_QUIET:"));
+    assert!(rust_ci.contains("CARGO_TERM_PROGRESS_WHEN:"));
+    assert!(rust_ci.contains("NEXTEST_STATUS_LEVEL:"));
+    assert!(rust_ci.contains("NEXTEST_SHOW_PROGRESS:"));
     assert!(rust_ci.contains("linux-test-${{ matrix.partition || matrix.name }}"));
     assert!(rust_ci.contains("matrix.shard_arg"));
 
@@ -147,6 +151,8 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(adhoc.contains("actions/upload-artifact@v7"));
     assert!(adhoc.contains("include-hidden-files: false"));
     assert!(adhoc.contains("retention-days: 1"));
+    assert!(adhoc.contains("CARGO_TERM_QUIET:"));
+    assert!(adhoc.contains("NEXTEST_STATUS_LEVEL:"));
 
     let gate =
         std::fs::read_to_string(wf_dir.join("gate-reusable.yml")).expect("缺少 gate-reusable.yml");
@@ -177,6 +183,7 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(release.contains("tools/install.sh"));
     assert!(release.contains("prerelease"));
     assert!(release.contains("Cargo.lock"));
+    assert!(release.contains("CARGO_TERM_QUIET:"));
 
     let live_devbox = std::fs::read_to_string(wf_dir.join("live-desktop-reusable.yml"))
         .expect("缺少 live-desktop-reusable.yml");
@@ -184,6 +191,8 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(live_devbox.contains("os_mode:"));
     assert!(live_devbox.contains("enable_desktop:"));
     assert!(live_devbox.contains("CARGO_INCREMENTAL: 1"));
+    assert!(live_devbox.contains("CARGO_TERM_QUIET:"));
+    assert!(live_devbox.contains("NEXTEST_STATUS_LEVEL:"));
     assert!(live_devbox.contains("setup_linux_desktop.sh"));
     assert!(live_devbox.contains("setup_win_desktop.ps1"));
     assert!(live_devbox.contains("actions/cache/save@v6"));
