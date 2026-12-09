@@ -51,11 +51,6 @@ on:
         required: false
         type: boolean
         default: true
-      startup_cmd:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Optional one-time command before opening bridge{% else %}可选：开启控制桥前执行的一次性预热命令{% endif %}"
-        required: false
-        type: string
-        default: ""
       transport:
         description: "{% if options["skill_lang"] | default("zh") == "en" %}Control transport: auto (default, cloudflared with ETag github-relay fallback), cloudflared, or github-relay{% else %}控制通道：auto（默认，优先 cloudflared 零 API 消耗，失败回退带 ETag 的 github-relay）、cloudflared 或 github-relay{% endif %}"
         required: false
@@ -66,7 +61,7 @@ on:
           - cloudflared
           - github-relay
       idle_timeout_minutes:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Smart idle auto-shutdown minutes (1..120, default 20){% else %}智能空闲自动关机时间（1..120 分钟，默认 20）{% endif %}"
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Smart idle auto-shutdown minutes (15..120, default 20){% else %}智能空闲自动关机时间（15..120 分钟，默认 20）{% endif %}"
         required: false
         type: string
         default: "20"
@@ -97,7 +92,6 @@ jobs:
       cargo_incremental: {% raw %}${{ inputs.cargo_incremental }}{% endraw %}
       enable_lavapipe: {% raw %}${{ inputs.enable_lavapipe }}{% endraw %}
       enable_vdd: {% raw %}${{ inputs.enable_vdd }}{% endraw %}
-      startup_cmd: {% raw %}${{ inputs.startup_cmd || '' }}{% endraw %}
       transport: {% raw %}${{ inputs.transport || 'auto' }}{% endraw %}
       idle_timeout_minutes: {% raw %}${{ inputs.idle_timeout_minutes || '20' }}{% endraw %}
       max_duration_minutes: {% raw %}${{ inputs.max_duration_minutes || '330' }}{% endraw %}
