@@ -72,6 +72,7 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
   2. **Incremental Iterate & Verify**: Sync branch/SHA (`sync git_ref`) or apply unified diffs in-place (`sync apply_patch`), run targeted builds/tests (`exec`, with timeout/kill/pagination), read/write files or fetch artifacts (`fs`), and run unified Linux/Windows GUI checks (`screenshot`, `burst-shot`, `window`, `input`, `app`).
   3. **In-Place Merge & Final Check**: Before merging to `main`, run `sync merge_main` (enforces `git status --porcelain` cleanliness check) on the live worker and pass final tests there.
   4. **Release (Not Destroy)**: Run `release --owner <agent-id>` to auto-clean tracked/untracked source changes (`git reset --hard && git clean -fd`) while **preserving `target/`**, returning the worker to `idle` for the next task. Use `shutdown` only when intentionally scaling down.
+  5. **Anti-Misuse Red Line**: **Never** stuff iterative `cargo clippy` / `cargo nextest` commands into `startup_cmd`, never shrink `idle_timeout_minutes` to run one-shot and raw-`cancel` the workflow (which turns the warm pool back into cold-start CI and leaks stale handshakes); `startup_cmd` is strictly optional non-fatal warm-up, all builds/tests must execute via bridge `exec`, and `transport=auto` keeps ETag `github-relay` active as seamless fallback whenever `cloudflared` is unreachable.
 - **Lifecycle & Cache Hygiene**: Smart idle auto-shutdown defaults to **20 minutes** (paused during active `exec`, adjustable via `set-idle-timeout`); soft duration limit defaults to **330 minutes (5.5h)** entering `draining` (`max_duration_reached: true`) for clean handoff; exit stage (`if: always()`) writes back only `Cargo.lock`-hashed third-party Cargo dependency caches and never caches workspace `incremental/` directories.
 {% else %}
 # Verify Routing — 环境分级、Dagu 优先与云端 CI 回落路由
@@ -134,6 +135,7 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
   2. **增量改错与桌面验收**：用 `sync git_ref` 切分支/SHA 或 `sync apply_patch` 原地打 unified diff（免频繁 push），用 `exec`（支持超时、中断 `exec-kill` 与输出分页 `exec-page`）跑增量编译/定向测试，用 `fs` 读写文件与回传产物，桌面模式下用跨平台一致的 `screenshot` / `burst-shot` / `window` / `input` / `app` 完成真窗口验收。
   3. **原地洁净合并主干终检**：准备合入 `main` 前，在当前活热机上执行 `sync merge_main`（强制校验 `git status --porcelain` 工作区洁净），原地跑通终检后再推送合并。
   4. **归还（`release`）而非销毁**：任务结束后执行 `release --owner <agent-id>`，控制桥自动 `git reset --hard && git clean -fd` 洗净源码与未跟踪文件但**完整保留 `target/`** 并切回 `idle`，供下一个任务首轮即命中增量编译；仅在主动缩容时调用 `shutdown`。
+  5. **严禁退化为一次性冷启动红线**：**严禁**把业务 `cargo clippy` / `cargo nextest` 塞进 `startup_cmd`，**严禁**压低 `idle_timeout_minutes` 并在跑完后直接 `cancel` 工作流（会导致热机退化为冷启动 CI 并遗留僵尸握手资产）；`startup_cmd` 仅作可选非致命预热，一切编译测试一律通过控制桥 `acquire -> exec -> release` 执行（`transport=auto` 已支持 `cloudflared` + ETag `github-relay` 双通道无缝回退）。
 - **生命周期与缓存保鲜**：默认 **20 分钟智能空闲自动关机**（命令执行期间暂停计时，任意控制请求重置计时，支持 `set-idle-timeout` 动态调整）；单机运行至 **330 分钟（5.5 小时）软上限**自动切入 `draining` 等当前命令完成后优雅退场（回执含 `max_duration_reached: true` 供接力）；退出阶段（`if: always()`）仅按 `Cargo.lock` 哈希回写第三方依赖缓存，严禁将工作区 `incremental` 目录写入平台缓存。
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
