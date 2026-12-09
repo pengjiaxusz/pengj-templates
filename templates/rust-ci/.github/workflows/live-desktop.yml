@@ -61,10 +61,10 @@ on:
           - cloudflared
           - github-relay
       idle_timeout_minutes:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Smart idle auto-shutdown minutes (15..120, default 20){% else %}智能空闲自动关机时间（15..120 分钟，默认 20）{% endif %}"
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Smart idle auto-shutdown minutes (15..180, default 45){% else %}智能空闲自动关机时间（15..180 分钟，默认 45）{% endif %}"
         required: false
         type: string
-        default: "20"
+        default: "45"
       max_duration_minutes:
         description: "{% if options["skill_lang"] | default("zh") == "en" %}Soft session limit before draining in minutes (5..345, default 330){% else %}单次会话软上限时间（5..345 分钟，默认 330，到点优雅退场）{% endif %}"
         required: false
@@ -93,5 +93,5 @@ jobs:
       enable_lavapipe: {% raw %}${{ inputs.enable_lavapipe }}{% endraw %}
       enable_vdd: {% raw %}${{ inputs.enable_vdd }}{% endraw %}
       transport: {% raw %}${{ inputs.transport || 'auto' }}{% endraw %}
-      idle_timeout_minutes: {% raw %}${{ inputs.idle_timeout_minutes || '20' }}{% endraw %}
+      idle_timeout_minutes: {% raw %}${{ inputs.idle_timeout_minutes || '45' }}{% endraw %}
       max_duration_minutes: {% raw %}${{ inputs.max_duration_minutes || '330' }}{% endraw %}
