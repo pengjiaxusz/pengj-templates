@@ -61,8 +61,8 @@ description: >-
   - `os_mode=linux`、`enable_desktop=true`（自动就绪 `Xvfb` 1920x1080 + `openbox` + Mesa Lavapipe 软件 Vulkan + `xdotool`/`wmctrl`/`scrot`）。
   - `os_mode=windows`、`enable_desktop=true`（`windows-2025` + Lavapipe + VDD 1080p 副屏；`enable_desktop=false` 时跳过桌面驱动仅作纯编译机）。
   - 会话内强制开启 `CARGO_INCREMENTAL=1` 并在构建期停用 `RUSTC_WRAPPER=sccache`，确保连续修改真正走增量编译。
-- **Agent 标准四步闭环**（统一使用 `live_desktop_client.py --repo <owner/repo> ...`）：
-  1. **租用（`acquire`）**：先执行 `pool-list` / `acquire --owner <agent-id> --os <linux|windows> --desktop <true|false>` 原子抢租匹配的 `idle` 热机（0 秒冷启动直连开干）。池中无空闲机时再触发扩容（公开仓触发 `live-desktop.yml`，私有仓触发同组织 `<org>/<worker>` 的 `live-desktop.yml`），**单组织并发软上限建议控制在 8–10 台**（为 GitHub Free 20 并发留足余量）。
+- **Agent 标准四步闭环**（统一使用 `live_desktop_client.py --repo <owner/repo> ...`，**`--repo` 必须传目标业务仓如 `DuntingProject/dunting`，严禁传代理仓 `<org>/ci-worker`**）：
+  1. **租用（`acquire`）**：先执行 `pool-list` / `acquire --owner <agent-id> --os <linux|windows> --desktop <true|false>` 原子抢租匹配的 `idle` 热机（0 秒冷启动直连开干）。池中无匹配空闲机且组织并发 `< 8–10` 台时，**必须自动触发扩容**（公开仓触发 `live-desktop.yml`，私有仓触发同组织 `<org>/<worker>` 的 `live-desktop.yml`）并等待握手就绪，**严禁直接报错阻塞**；**单组织并发软上限建议控制在 8–10 台**（为 GitHub Free 20 并发留足余量）。
   2. **增量改错与桌面验收**：用 `sync git_ref` 切分支/SHA 或 `sync apply_patch` 原地打 unified diff（免频繁 push），用 `exec`（支持超时、中断 `exec-kill` 与输出分页 `exec-page`）跑增量编译/定向测试，用 `fs` 读写文件与回传产物，桌面模式下用跨平台一致的 `screenshot` / `burst-shot` / `window` / `input` / `app` 完成真窗口验收。
   3. **原地洁净合并主干终检**：准备合入 `main` 前，在当前活热机上执行 `sync merge_main`（强制校验 `git status --porcelain` 工作区洁净），原地跑通终检后再推送合并。
   4. **归还（`release`）而非销毁**：任务结束后执行 `release --owner <agent-id>`，控制桥自动 `git reset --hard && git clean -fd` 洗净源码与未跟踪文件但**完整保留 `target/`** 并切回 `idle`，供下一个任务首轮即命中增量编译；仅在主动缩容时调用 `shutdown`。
