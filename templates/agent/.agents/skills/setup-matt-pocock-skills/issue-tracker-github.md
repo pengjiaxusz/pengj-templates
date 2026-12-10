@@ -5,7 +5,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI and the d
 
 ## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --body "..." --assignee @me`. Always assign `--assignee @me` when creating, claiming, or advancing an issue. Use a heredoc for multi-line bodies.
+- **Create an issue (preferred fail-fast preflight)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs create-issue --title "..." (--body "..." | --body-file <path>) [--labels <a,b>] [--assignee @me] [--status "<Status>"] [--draft] [--sub-ticket]`. Runs zero-network local preflight validation before calling any GitHub write API and exits non-zero with structured violations if non-compliant (when `--status` is omitted, status/assignee checks are skipped; pass `--draft` only for unfinalized QA draft specs; pass `--sub-ticket` for child tickets to require `[i/N]` and `## Parent`). Low-level fallback: `gh issue create --title "..." --body "..." --assignee @me` (use a heredoc for multi-line bodies; always assign `--assignee @me` when creating, claiming, or advancing an issue).
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Unified title convention**:
@@ -24,8 +24,12 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI and the d
   - `implement-spec` implementer starts a frontier ticket: `In progress` (that ticket + parent spec on first start)
   - `implement-spec` enters `code-review` / PR Ready for Review: `In review` (parent spec + completed tickets)
   - Merged / closed: `Done`
-- **Verify a single issue (hard gate)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<Status>"]` (checks title format vs. primary managed label, forbids `Q1`/`Q2` leakage, rejects deprecated noise labels, requires non-empty body, native Status, and non-empty `assignees` for `In progress`/`In review`/`Done`).
-- **Verify a spec and its sub-issues**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec>` (reuses single-issue validation across the spec and every sub-ticket).
+- **Verify a single issue (hard gate)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<Status>"] [--draft]`. Hard-checks:
+  - Title format vs. primary managed label, no `Q1`/`Q2` leakage, no deprecated noise labels, native Status, and non-empty `assignees` for `In progress`/`In review`/`Done`.
+  - **Spec body gate (`spec` label)**: requires all 7 level-2 headings (EN, ZH, or ZH + parenthesized EN) and ≥1 numbered user story under `## User Stories`; pass `--draft` only for unfinalized QA draft specs during accumulation (finalized specs MUST pass without `--draft`).
+  - **Ticket body gate (`ticket:*` label)**: standalone tickets (e.g., Tier A) do not require `[i/N]` or `## Parent`, but MUST include `## What to build`, `## Acceptance criteria`, and ≥1 `- [ ]` or `- [x]` task item.
+  - **Concrete source file path hard gate**: narrow-regex violation rejecting explicit source/config file paths in the body while exempting URLs, helper script invocations (`gh-issue-ops.mjs`), fenced code blocks, and `## Further Notes` / `## Original Idea`.
+- **Verify a spec and its sub-issues (hard gate)**: `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec> [--draft]`. Reuses full single-issue validation across parent and children, and additionally enforces: `subs.length > 0` whenever the parent Spec status is not `Backlog`; `[i/N]` index, `## Parent`, and denominator `N == subs.length` across every sub-ticket; and full 3-section ticket body + source-path gates.
 - **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable).
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
@@ -71,7 +75,7 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 
 ## 约定
 
-- **创建 issue**：`gh issue create --title "..." --body "..." --assignee @me`。创建、认领或推进 issue 时均必须指派 `--assignee @me`。多行正文使用 heredoc。
+- **创建 issue（推荐写前本地预检入口）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs create-issue --title "..." (--body "..." | --body-file <path>) [--labels <a,b>] [--assignee @me] [--status "<状态>"] [--draft] [--sub-ticket]`。在发起任何 GitHub 写 API 前执行零网络本地 Fail-Fast 预检，不合规即输出结构化违规并非零退出（未传 `--status` 时跳过 status/assignee 校验；`--draft` 仅放行未定稿 QA 草稿 Spec；`--sub-ticket` 强制子单校验 `[i/N]` 与 `## Parent`）。底层兜底：`gh issue create --title "..." --body "..." --assignee @me`（多行正文使用 heredoc；创建、认领或推进 issue 均必须指派 `--assignee @me`）。
 - **读取 issue**：`gh issue view <number> --json number,title,body,labels,comments`。
 - **列出 issue**：`gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'`，按需搭配 `--label` 与 `--state` 过滤。
 - **统一标题规范**：
@@ -90,8 +94,12 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
   - `implement-spec` 派发前沿工单开工：`In progress`（仅当前开工工单，首张开工时同步父 spec）
   - `implement-spec` 进入 `code-review` / PR Ready for Review：`In review`（父 spec 与全部已完成工单）
   - 合并关闭：`Done`
-- **单 Issue 规范门禁**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<状态>"]`（硬校验标题格式与主受管标签匹配、禁含 `Q1`/`Q2` 内部编号、无废弃噪音标签、正文非空、原生 Status 合规，且 `In progress`/`In review`/`Done` 状态必须存在 `assignees`）。
-- **整单核验**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec>`（对父 Spec 与全部子工单复用同一套单 Issue 规范校验）。
+- **单 Issue 规范门禁**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<状态>"] [--draft]`。硬校验项：
+  - 标题格式与主受管标签匹配、禁含 `Q1`/`Q2` 内部编号、无废弃噪音标签、原生 Status 合规，且 `In progress`/`In review`/`Done` 状态必须存在 `assignees`。
+  - **Spec 正文门禁（`spec` 标签）**：硬校验 7 节二级标题（兼容纯英文、纯中文与中文加括号英文）及 `## 用户故事`/`## User Stories` 节至少 1 条编号用户故事；仅未定稿 QA 归集草稿允许传 `--draft` 豁免（定稿后必须不带 `--draft` 通过）。
+  - **Ticket 正文门禁（`ticket:*` 标签）**：独立单 Issue（如 A 档）不强制 `[i/N]` 与 `## Parent`，但强制要求 `## What to build`、`## Acceptance criteria` 及至少 1 条 `- [ ]` 或 `- [x]` 任务项。
+  - **具体源码文件路径硬拦截**：窄正则硬违规拦截正文中的具体源码/配置文件路径，自动豁免 URL、工具脚本调用（`gh-issue-ops.mjs`）、围栏代码块以及 `## 补充说明`/`## Further Notes`/`## 原始想法`/`## Original Idea` 节。
+- **整单核验（强门禁）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec> [--draft]`。对父 Spec 与全部子工单复用完整单 Issue 校验，并额外硬校验：父 Spec 非 `Backlog` 时必含至少 1 张子单（`subs.length > 0`）；全部子单强制校验 `[i/N]`、`## Parent` 与分母 `N == subs.length` 一致；以及完整的 3 节正文与源码路径门禁。
 - **统计未关闭的阻塞者数量**：`gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`（仅统计 open 阻塞者；为 0 表示可开工）。
 - **评论 issue**：`gh issue comment <number> --body "..."`
 - **关闭 issue**：先用 `gh issue comment <number> --body "..."` 发说明，再执行 `gh issue close <number>`。对于已关闭的 issue，`gh issue close --comment` 会丢弃评论并仍返回 0。
