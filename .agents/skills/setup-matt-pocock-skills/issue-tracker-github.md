@@ -4,7 +4,7 @@
 
 ## 约定
 
-- **创建 issue**：`gh issue create --title "..." --body "..."`。多行正文使用 heredoc。
+- **创建 issue（推荐写前本地预检入口）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs create-issue --title "..." (--body "..." | --body-file <path>) [--labels <a,b>] [--assignee @me] [--status "<状态>"] [--draft] [--sub-ticket]`。在发起任何 GitHub 写 API 前执行零网络本地 Fail-Fast 预检，不合规即输出结构化违规并非零退出（未传 `--status` 时跳过 status/assignee 校验；`--draft` 仅放行未定稿 QA 草稿 Spec；`--sub-ticket` 强制子单校验 `[i/N]` 与 `## Parent`）。底层兜底：`gh issue create --title "..." --body "..." --assignee @me`（多行正文使用 heredoc；创建、认领或推进 issue 均必须指派 `--assignee @me`）。
 - **读取 issue**：`gh issue view <number> --json number,title,body,labels,comments`。
 - **列出 issue**：`gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'`，按需搭配 `--label` 与 `--state` 过滤。
 - **统一标题规范**：
@@ -16,14 +16,19 @@
 - **幂等贴标**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs ensure-labels --issue <number> --labels <a,b>`。
 - **设为父 issue 的子 issue（强制校验）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-sub-issue --parent <parent> --child <child>`。脚本自动解析数字数据库 ID `.id`、调用原生 sub-issues API 并读回 `parent_issue_url` 校验；**禁止静默降级**为正文 `Part of #<parent>`。
 - **阻塞关系（强制校验）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs link-blocked-by --child <child> --blocker <b1,b2>`。脚本调用原生依赖 API 并通过 GraphQL `blockedBy` 读回校验；**禁止退化**为仅写正文 `Blocked by`。当所有阻塞者均已关闭时，工单解除阻塞。
-- **原生 Issue Status 状态机**：通过 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs set-status --issue <n1,n2> --status "<状态>"` 切换：
+- **指派负责人（强制 `--assignee @me`）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs assign-issue --issue <n> [--assignee @me]`。创建、认领或推进 issue 均必须指派 `--assignee @me`。
+- **原生 Issue Status 状态机**：通过 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs set-status --issue <n1,n2> --status "<状态>"` 切换（切至 `In progress` / `In review` / `Done` 时若 `assignees` 为空会自动追加 `--add-assignee @me`）：
   - `to-spec` 发布：`Backlog`
   - `to-tickets` 拆单完成：`Todo`（父 spec 与全部子工单；严禁批量设 `In progress`）
   - `implement-spec` 派发前沿工单开工：`In progress`（仅当前开工工单，首张开工时同步父 spec）
   - `implement-spec` 进入 `code-review` / PR Ready for Review：`In review`（父 spec 与全部已完成工单）
   - 合并关闭：`Done`
-- **单 Issue 规范门禁**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<状态>"]`（硬校验标题格式与主受管标签匹配、禁含 `Q1`/`Q2` 内部编号、无废弃噪音标签、正文非空且原生 Status 合规）。
-- **整单核验**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec>`（对父 Spec 与全部子工单复用同一套单 Issue 规范校验）。
+- **单 Issue 规范门禁**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <n> [--expect-status "<状态>"] [--draft]`。硬校验项：
+  - 标题格式与主受管标签匹配、禁含 `Q1`/`Q2` 内部编号、无废弃噪音标签、原生 Status 合规，且 `In progress`/`In review`/`Done` 状态必须存在 `assignees`。
+  - **Spec 正文门禁（`spec` 标签）**：硬校验 7 节二级标题（兼容纯英文、纯中文与中文加括号英文）及 `## 用户故事`/`## User Stories` 节至少 1 条编号用户故事；仅未定稿 QA 归集草稿允许传 `--draft` 豁免（定稿后必须不带 `--draft` 通过）。
+  - **Ticket 正文门禁（`ticket:*` 标签）**：独立单 Issue（如 A 档）不强制 `[i/N]` 与 `## Parent`，但强制要求 `## What to build`、`## Acceptance criteria` 及至少 1 条 `- [ ]` 或 `- [x]` 任务项。
+  - **具体源码文件路径硬拦截**：窄正则硬违规拦截正文中的具体源码/配置文件路径，自动豁免 URL、工具脚本调用（`gh-issue-ops.mjs`）、围栏代码块以及 `## 补充说明`/`## Further Notes`/`## 原始想法`/`## Original Idea` 节。
+- **整单核验（强门禁）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec> [--draft]`。对父 Spec 与全部子工单复用完整单 Issue 校验，并额外硬校验：父 Spec 非 `Backlog` 时必含至少 1 张子单（`subs.length > 0`）；全部子单强制校验 `[i/N]`、`## Parent` 与分母 `N == subs.length` 一致；以及完整的 3 节正文与源码路径门禁。
 - **统计未关闭的阻塞者数量**：`gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`（仅统计 open 阻塞者；为 0 表示可开工）。
 - **评论 issue**：`gh issue comment <number> --body "..."`
 - **关闭 issue**：先用 `gh issue comment <number> --body "..."` 发说明，再执行 `gh issue close <number>`。对于已关闭的 issue，`gh issue close --comment` 会丢弃评论并仍返回 0。
@@ -62,4 +67,3 @@ GitHub 的 issue 与 PR 共用同一套编号空间，因此裸写的 `#42` 可�
 - **前沿查询**：列出地图下所有 open 子工单，排除仍有未关闭阻塞者（`issue_dependencies_summary.blocked_by > 0`）或已有指派人的工单；按地图顺序取第一个。
 - **认领**：`gh issue edit <n> --add-assignee @me`，作为会话的第一次写操作。
 - **解决**：`gh issue comment <n> --body "<answer>"`，然后 `gh issue close <n>`，再向地图的 Decisions-so-far 追加一条上下文指针（要点摘要 + 链接）。
-

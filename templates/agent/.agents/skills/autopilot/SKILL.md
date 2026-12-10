@@ -2,9 +2,9 @@
 name: autopilot
 description: >-
 {%- if options["skill_lang"] == "en" %}
-  Fully autonomous end-to-end engineering orchestrator: give it a pain point, goal, or /qa-accept command and it handles evidence gathering, sharded QA sweeps (Tier Q), adversarial dual-agent Grill (Griller ↔ Commander), non-stop Wayfinder relay (Tier C), prototyping/benchmarking, architectural decisions, unified to-spec/to-tickets planning, parallel bounded-context subagent implementation with step-budget compression and tri-state checkpoint-resume sentinels, direct fixing of discovered pre-existing & non-target issues, review, CI verification, mandatory auto-merge to default branch, cascading updates across all accessible related repositories, and a wait-what style executive summary.
+  Fully autonomous end-to-end engineering orchestrator: give it a pain point, goal, or /qa-accept command and it handles evidence gathering, sharded QA sweeps (Tier Q), adversarial dual-agent Grill (Griller ↔ Commander), non-stop Wayfinder relay (Tier C), prototyping/benchmarking, architectural decisions, Planner-delegated to-spec/to-tickets with single-batch Reverse Check-in, parallel bounded-context subagent implementation with self-read skills, step-budget compression, and tri-state checkpoint-resume sentinels, direct fixing of discovered pre-existing & non-target issues, review, CI verification, mandatory auto-merge to default branch, cascading updates across all accessible related repositories, and a wait-what style executive summary.
 {%- else %}
-  全自动端到端工程托管编排器：只需抛出痛点、目标或 `/qa-accept` 指令，自动完成实证调研、串行分片 QA 巡检（Q 档）、对抗式双代理 Grill（Griller ↔ Commander）、不停步 Wayfinder 寻路接力（C 档）、原型/基准验证、长期最优架构拍板、统一 `to-spec`/`to-tickets` 规划、带步数压缩与三态检查点续跑协议的有界上下文子 Agent 并发实现、既有与非目标问题直接根治、独立审查、远程 CI 验收、强制直合默认分支、全账号关联仓库级联同步适配，以及 `wait-what` 风格极简交付总结。
+  全自动端到端工程托管编排器：只需抛出痛点、目标或 `/qa-accept` 指令，自动完成实证调研、串行分片 QA 巡检（Q 档）、对抗式双代理 Grill（Griller ↔ Commander）、不停步 Wayfinder 寻路接力（C 档）、原型/基准验证、长期最优架构拍板、由 Planner 子代理自读技能并发起单次合批反向请示的 `to-spec`/`to-tickets` 规划、带步数压缩与三态检查点续跑协议的有界上下文子 Agent 并发实现、既有与非目标问题直接根治、独立审查、远程 CI 验收、强制直合默认分支、全账号关联仓库级联同步适配，以及 `wait-what` 风格极简交付总结。
 {%- endif %}
 disable-model-invocation: true
 ---
@@ -19,29 +19,31 @@ One explicit invocation takes a raw pain point, goal, or `/qa-accept` sweep all 
 1. **Evidence First (No Research, No Opinion)**: Every claim, bottleneck hypothesis, or design tradeoff must be backed by primary sources (codebase reads, official docs, or executable spikes/benchmarks). Guessing is forbidden.
 2. **Long-Term Optimal Architecture (Zero Compromise, Zero Compat Shims)**: Never compromise design quality because of code volume—agents write code cheaply. If adding a feature exposes architectural rot, refactor the root cause cleanly. Outside production database/persistent-data migrations, do **not** add backward-compatibility layers or deprecated wrappers; break cleanly and update all accessible downstream consumers.
 3. **Federated Repo Topology**: Treat all accessible repositories under the user's accounts/organizations as one unified system. Upstream does not carry compatibility debt for downstream; once upstream lands green on its default branch, automatically update and adapt all impacted downstream repositories and merge them to their default branches.
-4. **Ultra-Thin Orchestrator + Bounded-Context Relay**: The main agent (Commander) is strictly a lightweight coordinator (state board + pointers only; never reads large source trees, dumps long logs, writes business code, or manually resolves PR merge conflicts). Delegate heavy phases, code slices, independent reviews, conflict rebases, and downstream repos to fresh-context subagents, and enforce mid-flight `handoff` relays whenever context or retries cross bounds.
+4. **Ultra-Thin Orchestrator + Bounded-Context Relay**: The main agent (Commander) is strictly a lightweight coordinator (state board + pointers only; never reads large source trees, dumps long logs, writes business code, drafts `wayfinder:map`/Specs/Tickets in main context, paraphrases skill rules in dispatch prompts, or manually resolves PR merge conflicts). Delegate all heavy phases, planning/issue authoring, code slices, independent reviews, conflict rebases, and downstream repos to fresh-context subagents—passing **only target `SKILL.md` paths and context pointers**—and enforce mid-flight `handoff` relays whenever context or retries cross bounds.
 5. **Minimal Circuit-Breaker Boundary**: Do not ask the user routine design, scoping, or tradeoff questions. Pause and escalate **only** on hard circuit breakers (irreversible production/persistent-data loss, external billing/credentials/account permissions, pure subjective S3 aesthetic decisions, explicit user stop order, or an unrecoverable retry loop).
-6. **Single-Pipeline Issue Creation Iron Rule (No Scattered Bare Issues)**: Except for trivial one-line typos, **every** requirement and QA defect MUST flow through the single pipeline `to-spec` → `to-tickets` → `implement-spec`.
+6. **Single-Pipeline Issue Creation Iron Rule (No Scattered Bare Issues)**: Except for trivial one-line typos, **every** requirement and QA defect MUST flow through the single pipeline `to-spec` → `to-tickets` → `implement-spec` (authored by a fresh-context **Planner** subagent, never in main context).
    - **Zero Scattered Bare Issues**: Never open fragmented bare `bug` / `feat` issues per QA batch or ad-hoc discovery.
-   - **QA Draft Spec Accumulation**: During sharded QA sweeps, open exactly **1** `Backlog` draft `spec` Issue when the first defect is found, append subsequent batch findings in place to that same draft `spec`, and after all batches complete, run Adversarial Grill to finalize it and execute `to-tickets`.
-   - **Mandatory Issue Normalization Gate**: Before creating a branch or writing code, every primary Issue (including any rough idea Issue passed by the user) MUST be created or normalized **in place** to match repo conventions—conventional title (`<type>(<scope>): <title>` for trivial Tier A; `spec(<scope>): <title>` for Tier B/C/Q), structured body (preserving raw original text under `## Original Idea`), primary managed label (`ticket:<type>` / `bug` / `spec`), assignee (`--assignee @me`), and native Status (`In progress`)—verified via `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"`.
+   - **QA Draft Spec Accumulation**: During sharded QA sweeps, open exactly **1** `Backlog` draft `spec` Issue (`gh-issue-ops.mjs create-issue --draft`) when the first defect is found, append subsequent batch findings in place to that same draft `spec` (validated with `verify-issue --draft`), and after all batches complete, run Adversarial Grill and dispatch `Planner` to finalize `to-spec` + `to-tickets` (passing `verify-spec` without `--draft`).
+   - **Mandatory Issue Normalization & Local Preflight Gate**: Before creating a branch or writing code, every primary Issue (including any rough idea Issue passed by the user) MUST be created via `gh-issue-ops.mjs create-issue` (zero-network local fail-fast preflight, using `--sub-ticket` for child tickets and `--draft` only for unfinalized QA drafts) or normalized **in place** to match repo conventions—conventional title (`<type>(<scope>): <title>` for trivial Tier A; `spec(<scope>): <title>` for Tier B/C/Q), structured body (preserving raw original text under `## Original Idea`, zero concrete source file paths outside prototype fenced blocks and `## Further Notes`/`## Original Idea`), primary managed label (`ticket:<type>` / `bug` / `spec`), assignee (`--assignee @me`), and native Status (`In progress`)—verified via `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"`.
 7. **Mandatory Merge-to-Default-Branch Gate (Never Stop at an Open PR)**: A run is **never** complete at "PR created", "PR Ready for Review", or "CI green". Every primary PR—and every non-blocked downstream PR—**must** be merged into its repository's default branch and post-verified (`gh pr view <N> --json state,mergedAt -q '.state == "MERGED"'` or REST API `.merged == true`, primary issue `CLOSED` + `Done`, and `gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done` / `verify-spec` passing). Only a hard GitHub branch-protection error requiring external human approval or a hard circuit breaker may leave a PR unmerged.
 8. **Fix Every Discovered Pre-Existing & Non-Target Issue Directly (Never Report-Only)**: Any pre-existing defect, baseline test failure, toolchain/IPC blocker, or upstream/subrepo issue discovered during investigation, testing, or inspection **must be root-caused, fixed, verified green, and merged directly**—never reported without fixing:
    - **Zero Excuses for Skipping**: It is strictly forbidden to leave a discovered defect unfixed with excuses such as *"pre-existing on `main`"*, *"unrelated to this change"*, or *"deferred to a follow-up ticket"*.
    - **Simple / local issues**: Fix them directly in-flight in the current branch (or a clean companion commit) and verify green.
-   - **Complex, multi-slice, or upstream/subrepo issues**: Fold into the active Spec (or open a compliant upstream Spec/Ticket under `to-spec` → `to-tickets`, verified via `verify-issue` / `verify-spec`) and dispatch a bounded subagent to root-cause, fix, verify green, and merge into the default branch (for upstream/subrepos, follow one-way isolation—merge the upstream repo first, then sync the parent pointer).
+   - **Complex, multi-slice, or upstream/subrepo issues**: Fold into the active Spec (or open a compliant upstream Spec/Ticket under `to-spec` → `to-tickets` via `Planner`, verified via `verify-issue` / `verify-spec`) and dispatch a bounded subagent to root-cause, fix, verify green, and merge into the default branch (for upstream/subrepos, follow one-way isolation—merge the upstream repo first, then sync the parent pointer).
    - **Only Allowed Pause**: Pause and escalate **only** when fixing the issue hits a hard circuit breaker. Non-defect long-term architectural vision proposals may still be logged as `spec` issues (`Backlog`) and surfaced in Phase 4.
 9. **Step-Budget Compression (4 Rules)**: Conserve Commander turn steps and subagent creation quotas so a single turn handles large multi-wave runs cleanly:
-   - **Batching-First (Aggregate Scripts Over Serial `gh`)**: Whenever Commander creates a Spec + N tickets, or merges an entire wave of PRs + verifies `MERGED` + closes issues, execute **one single aggregate script** in a single tool call—never invoke `gh` serially item-by-item. Dispatching a wave of subagents and calling `conversations:read` to collect a wave's results MUST be emitted concurrently in the same turn.
-   - **Fixed 4–5 Slot Worker Pool**: Maintain a fixed pool of **4–5 reusable subagent slots** (e.g., `Griller/Reviewer` + `Worker-1..3/4`). After each wave, reuse completed slots via `send_message` for the next wave's tickets or final verification instead of spawning new subagents unnecessarily—preventing session-cap exhaustion and staggered polling waste. Run lightweight issue authoring (`wayfinder` map drafting, `to-spec` / `to-tickets` splitting) and single-file docs directly in main context, bundle related research into 2–3 batches, and cap QA sharding at **3–5 batches**.
+   - **Batching-First (Aggregate Scripts Over Serial `gh`)**: Whenever `Planner` publishes an approved Spec + N tickets, or Commander merges an entire wave of PRs + verifies `MERGED` + closes issues, execute **one single aggregate script** in a single tool call—never invoke `gh` serially item-by-item. Dispatching a wave of subagents and calling `conversations:read` to collect a wave's results MUST be emitted concurrently in the same turn.
+   - **Fixed 4–5 Slot Worker Pool + Cross-Skill Slot Isolation**: Maintain a fixed pool of **4–5 reusable execution slots** (e.g., `Worker-1..4`) and reuse completed **same-role** slots across waves via `send_message` for next-wave tickets or final verification—preventing session-cap exhaustion and staggered polling waste. **Cross-skill roles (especially `Griller` and `Planner`) MUST NEVER share a context slot**; always delegate `wayfinder:map`, `to-spec`, and `to-tickets` to a fresh-context **Planner** subagent (zero main-context issue-authoring exemptions). Bundle related research into 2–3 batches and cap QA sharding at **3–5 batches**.
    - **Mandatory Pre-Push Rebase**: Every Implementer/Fixer subagent MUST run `git fetch && git rebase` onto the latest tip of its target branch right before `git push` / opening a PR, eliminating avoidable merge-drift conflict rework.
    - **Same-Boundary Ticket Bundling**: Follow `to-tickets`'s same-boundary bundling rule—combine multiple small defects/edits inside the same crate, the same `giant_file_locks` lock, or the same config family into **1 ticket** whenever they fit cleanly in one subagent context.
 
-## Autonomous Override Contract (Preserving Manual Sub-Skills)
+## Autonomous Override Contract (Subagent Self-Read & Reverse Check-in)
 
-All atomic skills (`wayfinder`, `six-thinking-hats`, `grilling`, `grill-with-docs`, `qa-accept`, `research`, `prototype`, `to-spec`, `to-tickets`, `implement-spec`, `code-review`, `template-sync`, `subrepo-sync`, `handoff`, `verify-routing`, `dagu`, `pr`, `tdd`, `wait-what`) remain intact for manual invocation. When `autopilot` dispatches a subagent using any atomic skill:
-- Reuse that skill's artifact formats, deterministic scripts (`gh-issue-ops.mjs`, `pengj-templates-cli`), label/status conventions, and verification routing.
-- **`autopilot` overrides** all HITL pauses, manual plan confirmations, "stop after charting", "one ticket per session", "stop at tickets ready", and "stop at PR Ready for Review" rules unless a hard circuit breaker fires.
+All atomic skills (`wayfinder`, `six-thinking-hats`, `grilling`, `grill-with-docs`, `qa-accept`, `research`, `prototype`, `to-spec`, `to-tickets`, `implement-spec`, `code-review`, `template-sync`, `subrepo-sync`, `handoff`, `verify-routing`, `dagu`, `pr`, `tdd`, `wait-what`) remain intact for manual invocation. When `autopilot` orchestrates them:
+- **Pointer-Only Dispatch & Step-1 Self-Read (Iron Rule)**: Commander passes **only the target `SKILL.md` path(s) and context pointers** when dispatching a subagent—never paraphrases/recites skill rules in prompts, and never bypasses subagents to author `wayfinder:map`, Specs, or Tickets in main context. Every subagent MUST read its target `SKILL.md` in full as its first step and reuse its exact formats, scripts (`gh-issue-ops.mjs`, `pengj-templates-cli`), labels, statuses, and verification routing.
+- **Planning & Decision Skills → Redirected Reverse Check-in to Commander**: `autopilot` overrides human-facing HITL pauses and **redirects** the confirmation gates in planning/decision skills (`wayfinder:map`, `to-spec`, `to-tickets`) into a **Reverse Check-in** to Commander. When `Planner` combines `to-spec` + `to-tickets`, it reads both `SKILL.md` files first and sends **one single-batch Reverse Check-in** to Commander presenting testing seams + 7-section Spec skeleton + proposed ticket breakdown (titles, labels, blocking edges, same-boundary bundling rationale); only after Commander approves does `Planner` execute one aggregate script to publish, link natively, and run `verify-spec`.
+- **Execution Skills → Autonomous After Self-Read**: Execution subagents (`implement-spec`, `tdd`, `code-review`, `qa-accept`, etc.) read their target `SKILL.md` in full on step 1 and execute autonomously, sending a Reverse Check-in to Commander **only** when encountering an unresolved boundary or ambiguity.
+- **Non-Stop Flow Overrides**: `autopilot` overrides manual "stop after charting", "one ticket per session", "stop at tickets ready", and "stop at PR Ready for Review" rules unless a hard circuit breaker fires.
 
 ## Tri-State Checkpoint-Resume Protocol (External Watchdog Contract)
 
@@ -59,7 +61,7 @@ To enable infinite-horizon autonomous runs across platform per-turn step limits 
 ## Progressive Reference Guides (Read On Demand)
 
 - **Evidence, Adversarial Grill, Prototyping/Benchmarking, Direct Pre-Existing Issue Fixing & Circuit Breakers**: [references/decision-and-evidence.md](references/decision-and-evidence.md)
-- **Subagent Role Matrix, Worker Pool, Step-Budget Compression, QA Sharding/Reuse, Drift Rebase Relay & Bounded-Context Handoff**: [references/subagent-relay.md](references/subagent-relay.md)
+- **Subagent Role Matrix, Worker Pool, Slot Isolation, Reverse Check-in, Step-Budget Compression, QA Sharding/Reuse, Drift Rebase Relay & Bounded-Context Handoff**: [references/subagent-relay.md](references/subagent-relay.md)
 - **Dynamic Cross-Repo Discovery, Topology & Cascading Auto-Merge**: [references/cross-repo-topology.md](references/cross-repo-topology.md)
 
 ## Adaptive 4-Tier Execution State Machine
@@ -70,47 +72,47 @@ To enable infinite-horizon autonomous runs across platform per-turn step limits 
 
 | Tier | Trigger Condition | Execution Path |
 | :--- | :--- | :--- |
-| **Tier A (Trivial / Focused Fix)** | Trivial one-line typo/wording fix, or single coherent slice with zero architectural ambiguity & verified root cause (for non-trivial work, still prefer `to-spec` → `to-tickets`) | Normalize/Create Issue (`verify-issue --expect-status "In progress"`) & Branch → Implementer (`tdd`) → Independent `code-review` (+ Fixer) → Remote Verify (`verify-routing`) → Mandatory Merge to Default Branch & `verify-issue --expect-status Done` → Downstream Cascade |
-| **Tier B (Clear Multi-Slice)** | Clear goal requiring multiple slices, refactors, or ≥2 competing technical options | Research (+ Mandatory Prototype/Benchmark on tradeoffs) → Adversarial Grill (`Griller ↔ Commander`) → `to-spec` → `to-tickets` (`gh-issue-ops.mjs verify-spec`) → Concurrent Implementers & Merger → Independent `code-review` (+ Fixer) → Remote Verify → Mandatory Merge to Default Branch → Downstream Cascade |
-| **Tier C (High Fog / Major Architecture)** | Broad pain point, unclear boundaries, or multi-dimensional architectural uncertainty | Non-stop `wayfinder` relay (`wayfinder:map` + continuous subagent loop over `research` / `prototype` / `grilling` / `task` until fog clears) → Adversarial Grill → Seamless handoff into **Tier B** (`to-spec` → `to-tickets` → `implement-spec`) → Mandatory Merge to Default Branch → Downstream Cascade |
-| **Tier Q (QA-Driven Sweep)** | Invoked via `/autopilot /qa-accept` or `/qa-accept --auto` | Ultra-thin Coordinator + Serial Sharded QA Subagents (3–5 batches, zero-damage hardware isolation) → Single `Backlog` Draft `spec` Accumulation → Adversarial Grill (`Griller ↔ Commander`) → Finalize `to-spec` → `to-tickets` (`verify-spec`) → Concurrent `implement-spec` Fixers & Unified Merge → Post-Merge Final QA Verification & Watermark Advancement → Downstream Cascade |
+| **Tier A (Trivial / Focused Fix)** | Trivial one-line typo/wording fix, or single coherent slice with zero architectural ambiguity & verified root cause (for non-trivial work, still prefer `to-spec` → `to-tickets`) | Normalize/Create Issue (`create-issue` / `verify-issue --expect-status "In progress"`) & Branch → Implementer (`tdd`) → Independent `code-review` (+ Fixer) → Remote Verify (`verify-routing`) → Mandatory Merge to Default Branch & `verify-issue --expect-status Done` → Downstream Cascade |
+| **Tier B (Clear Multi-Slice)** | Clear goal requiring multiple slices, refactors, or ≥2 competing technical options | Research (+ Mandatory Prototype/Benchmark on tradeoffs) → Adversarial Grill (`Griller ↔ Commander`) → Fresh **Planner** (`to-spec` + `to-tickets`, single-batch Reverse Check-in → `gh-issue-ops.mjs verify-spec`) → Concurrent Implementers & Merger → Independent `code-review` (+ Fixer) → Remote Verify → Mandatory Merge to Default Branch → Downstream Cascade |
+| **Tier C (High Fog / Major Architecture)** | Broad pain point, unclear boundaries, or multi-dimensional architectural uncertainty | Non-stop `wayfinder` relay (Fresh **Planner** `wayfinder:map` + continuous subagent loop over `research` / `prototype` / `grilling` / `task` until fog clears) → Adversarial Grill → Seamless handoff into **Tier B** (Fresh **Planner** `to-spec` + `to-tickets` → `implement-spec`) → Mandatory Merge to Default Branch → Downstream Cascade |
+| **Tier Q (QA-Driven Sweep)** | Invoked via `/autopilot /qa-accept` or `/qa-accept --auto` | Ultra-thin Coordinator + Serial Sharded QA Subagents (3–5 batches, zero-damage hardware isolation) → Single `Backlog` Draft `spec` Accumulation (`--draft`) → Adversarial Grill (`Griller ↔ Commander`) → Fresh **Planner** (`to-spec` finalization + `to-tickets`, single-batch Reverse Check-in → `verify-spec` without `--draft`) → Concurrent `implement-spec` Fixers & Unified Merge → Post-Merge Final QA Verification & Watermark Advancement → Downstream Cascade |
 
 ### Phase 1: Autonomous Planning, Adversarial Grill & Evidence Resolution
 
 #### 1.1 Wayfinder Non-Stop Relay Protocol (Tier C)
 When entering **Tier C**, `autopilot` explicitly overrides all **4 manual stop points** in `wayfinder` ("Plan, don't do", "Stop after charting", "Never resolve more than one ticket per session", and `grilling`/`prototype` HITL pauses):
-1. Chart the `wayfinder:map` issue and initial child tickets directly in the main context, then immediately **continue without stopping** in a continuous frontier loop until every fog item in `Not yet specified` graduates and all child tickets close:
+1. Dispatch a fresh-context **Planner subagent** (passing `wayfinder/SKILL.md` path + context pointers; Planner self-reads the skill and runs a Reverse Check-in with Commander before publishing) to chart the `wayfinder:map` issue and initial child tickets, then immediately **continue without stopping** in a continuous frontier loop until every fog item in `Not yet specified` graduates and all child tickets close:
    - **`wayfinder:research`** → Concurrent **Researcher subagents** (bundled into 2–3 module batches) writing cited findings to throwaway `research/<name>` notes/branches.
    - **`wayfinder:prototype`** → **Prototyper subagent** building a throwaway spike/benchmark (routing heavy builds/benchmarks to Dagu or remote CI per `verify-routing`) and recording quantitative evidence.
    - **`wayfinder:grilling`** → **Adversarial Dual-Agent Grill (`Griller Subagent ↔ Commander`)** below (never self-interview in one context).
    - **`wayfinder:task`** → **AFK Task subagent** executing the unblocking prerequisite and recording resulting facts (escalate only on hard circuit breakers).
 2. After each resolved ticket, post the resolution comment, close the ticket, append the one-line pointer to `Decisions so far`, graduate newly specifiable fog, and immediately dispatch the next frontier wave.
-3. Once fog is zero and all tickets are closed, seamlessly enter `to-spec` → `to-tickets` → `implement-spec` concurrent implementation and mandatory merge.
+3. Once fog is zero and all tickets are closed, seamlessly dispatch a fresh **Planner** into `to-spec` + `to-tickets` → `implement-spec` concurrent implementation and mandatory merge.
 
 #### 1.2 Sharded QA Sweep & Single Draft Spec Aggregation (Tier Q)
 When entering **Tier Q** (`/autopilot /qa-accept` or `/qa-accept --auto`):
 1. Follow `qa-accept`'s 5-stage orchestration skeleton and zero-damage physical-machine safety redlines (isolated worktree, shared `CARGO_TARGET_DIR` + `bque`, no `sccache` on Windows shared target, hardware GPU vs cloud Lavapipe auto-routing).
 2. Partition verification into **3–5 serial QA batches** dispatched to bounded **QA Shard Subagents** so the main context stays ultra-thin.
-3. **Never create scattered bare `bug` issues per batch**: on the first confirmed defect, open exactly **1** `Backlog` draft `spec` Issue (`spec(<scope>): ...`), and append every subsequent batch's defect evidence in place to that same draft `spec`.
-4. After all batches complete, run **Adversarial Dual-Agent Grill** against the accumulated draft `spec` to lock root-cause grouping, non-overlapping file boundaries, and acceptance gates, then finalize via `to-spec` and split into parallel tickets via `to-tickets` (`verify-spec`).
+3. **Never create scattered bare `bug` issues per batch**: on the first confirmed defect, open exactly **1** `Backlog` draft `spec` Issue (`gh-issue-ops.mjs create-issue --draft`, `spec(<scope>): ...`), and append every subsequent batch's defect evidence in place to that same draft `spec`.
+4. After all batches complete, run **Adversarial Dual-Agent Grill** against the accumulated draft `spec` to lock root-cause grouping, non-overlapping file boundaries, and acceptance gates, then dispatch a fresh **Planner** (isolated from `Griller`'s slot) to finalize `to-spec` + `to-tickets` via single-batch Reverse Check-in and pass `verify-spec` (without `--draft`).
 
 #### 1.3 Adversarial Dual-Agent Grill Protocol (`Griller Subagent ↔ Commander`)
 In **Tier B / C / Q** (and whenever design tradeoffs or ambiguities exist), eliminate confirmation bias without breaking autonomy:
-1. Commander spawns a fresh-context **Griller subagent** (loading `grilling` / `grill-with-docs`) with pointers to the draft `spec` / research notes / ADRs / `GLOSSARY.md`.
-2. Acting as a strict Staff Engineer, Griller inspects primary code/docs on demand and sends Commander a batch of the **3–5 sharpest unresolved decision questions** per round (never one question at a time), each backed by code evidence and a concrete recommended option.
+1. Commander spawns a fresh-context **Griller subagent** (passing `grilling/SKILL.md` or `grill-with-docs/SKILL.md` path + pointers to the draft `spec` / research notes / ADRs / `GLOSSARY.md`).
+2. Acting as a strict Staff Engineer, Griller reads its skill and primary code/docs on demand and sends Commander a batch of the **3–5 sharpest unresolved decision questions** per round (never one question at a time), each backed by code evidence and a concrete recommended option.
 3. Commander answers every question decisively using global context, closed Research/Prototype evidence, and ADR/GLOSSARY constraints (without dropping into source code reads), sending answers back to the **same Griller** via `send_message`.
-4. Converge within at most **2–3 rounds** until Griller emits the sentinel `GRILL_CONVERGED` together with a structured **Grill Decision Record** (settled decisions, rejected options & rationale, ADR/GLOSSARY updates, residual constraints), which feeds directly into `to-spec`.
+4. Converge within at most **2–3 rounds** until Griller emits the sentinel `GRILL_CONVERGED` together with a structured **Grill Decision Record** (settled decisions, rejected options & rationale, ADR/GLOSSARY updates, residual constraints), which is passed by pointer to a fresh **Planner** subagent.
 5. Escalate to the human **only** if a question hits a hard circuit breaker (irreversible persistent data risk, external billing/credentials, or a pure subjective `S3` aesthetic call).
 
-#### 1.4 Advisory Board, Prototypes & Spec/Ticket Publication
+#### 1.4 Advisory Board, Prototypes & Planner-Delegated Spec/Ticket Publication
 - **Multi-Perspective Advisory Board (`six-thinking-hats`)**: For **Tier B / C** tasks involving foggy requirements, UX/product experience pain points, workflow redesign, or complex cross-role tradeoffs where a single engineering lens risks blind spots, proactively invoke `six-thinking-hats` to run a true de Bono parallel-thinking workshop (automatically streaming each hat round to a dedicated GitHub Issue and closing it with a Blue Hat verdict), then feed those conclusions directly into Grill / Spec / ADR arbitration.
 - **Quantitative Prototypes**: Whenever ≥2 viable options differ in performance, memory, ergonomics, or edge behavior, dispatch a **Prototyper subagent** to run a throwaway spike/benchmark (via Dagu or CI per `verify-routing`) and record quantitative results before locking the decision.
 - Update `GLOSSARY.md` and create/supersede ADRs whenever domain terms or hard-to-reverse architectural decisions crystallize.
-- Publish the finalized spec (`to-spec` conventions, `Backlog`) and split into vertical tracer-bullet tickets (`to-tickets` conventions, including same-boundary bundling) using **one aggregate script** to create/link/status-update (`gh-issue-ops.mjs` native sub-issue & blocked-by links, `Todo`) and run `verify-spec`.
+- **Planner Single-Batch Reverse Check-in & Publication**: Spawn a fresh-context **Planner subagent** (strictly isolated from `Griller`'s slot), passing only `to-spec/SKILL.md` + `to-tickets/SKILL.md` paths and pointers to the Grill Decision Record / research / ADRs. Planner reads both skills in full, sends Commander **one single-batch Reverse Check-in** containing testing seams + 7-section Spec skeleton + proposed ticket table (titles, labels, blocking edges, same-boundary bundling rationale), and upon Commander's approval executes **one aggregate script** using `gh-issue-ops.mjs` (`create-issue` with `--sub-ticket` local preflight, native sub-issue & blocked-by links, `Todo` transition) and runs `verify-spec` (without `--draft`) to confirm 100% integrity.
 
 ### Phase 2: Bounded-Context Implementation, Direct Pre-Existing Issue Fixing & Verification
-- Create the integration branch (or parallel PR branches with strict non-overlapping file boundaries) and concurrently dispatch **Worker Pool Implementer subagents** (isolated worktrees, `tdd`, strict WIP `In progress` status) for ready frontier tickets—requiring every subagent to `git fetch && git rebase` onto target branch tip before pushing.
-- Collect each wave's results with concurrent `conversations:read` calls and merge completed tickets via an **aggregate merge/verify script** or **Merger subagent**, opening a Draft PR on the first merge (linking closing references for spec + all tickets) and immediately reusing freed Worker Pool slots via `send_message` for newly unblocked frontier tickets.
+- Create the integration branch (or parallel PR branches with strict non-overlapping file boundaries) and concurrently dispatch **Worker Pool Implementer subagents** (passing target `SKILL.md` paths + ticket pointers; isolated worktrees, `tdd`, strict WIP `In progress` status) for ready frontier tickets—requiring every subagent to self-read its skill on step 1 and `git fetch && git rebase` onto target branch tip before pushing.
+- Collect each wave's results with concurrent `conversations:read` calls and merge completed tickets via an **aggregate merge/verify script** or **Merger subagent**, opening a Draft PR on the first merge (linking closing references for spec + all tickets) and immediately reusing freed **same-role** Worker Pool slots via `send_message` for newly unblocked frontier tickets.
 - **Main-Drift Conflict Relay**: If `main` drifts during sequential merges and causes a PR conflict, Commander MUST message the owning Implementer/Fixer subagent via `send_message` to rebase and re-verify—**never** drop into the main context to hand-edit code conflicts.
 - Enforce **Direct Fixing of Discovered Pre-Existing & Non-Target Issues** (see `references/decision-and-evidence.md`): any pre-existing defect, baseline test failure, toolchain/IPC blocker, or upstream/subrepo issue uncovered during investigation, implementation, testing, or review **must be root-caused, fixed, verified green, and merged** (never skipped under excuses like *"pre-existing on `main`"*, *"unrelated"*, or *"follow-up ticket"*).
 - Enforce mid-flight **Forced Handoff** (see `references/subagent-relay.md`) whenever any subagent hits retry/expansion/phase-switch thresholds, and apply the **Tri-State Checkpoint-Resume Protocol** at wave boundaries whenever step headroom is tight.
@@ -133,36 +135,38 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 {%- else -%}
 # Autopilot（全自动端到端工程托管编排器）
 
-一次主动调用，只需抛出痛点、目标或 `/qa-accept` 巡检指令，即可全自动走完「实证调研 / 串行分片 QA 巡检（Q 档）→ 不停步 Wayfinder 寻路接力（C 档）→ 对抗式双代理 Grill（Griller ↔ Commander）→ 原型/基准验证 → 统一 `to-spec` / `to-tickets` 规划 → 有界上下文子 Agent 并发实现与步数压缩/三态续跑 → 既有与非目标问题直接根治 → 独立审查 → 远程 CI 验收 → 强制直合默认分支 → 合后终验与水位线推进 → 全账号关联仓库级联同步适配 → `wait-what` 风格极简总结」完整闭环，无需人工中途操心。
+一次主动调用，只需抛出痛点、目标或 `/qa-accept` 巡检指令，即可全自动走完「实证调研 / 串行分片 QA 巡检（Q 档）→ 不停步 Wayfinder 寻路接力（C 档）→ 对抗式双代理 Grill（Griller ↔ Commander）→ 原型/基准验证 → 由 Planner 子代理自读技能并发起单次合批反向请示的 `to-spec` / `to-tickets` 规划 → 有界上下文子 Agent 并发实现与步数压缩/三态续跑 → 既有与非目标问题直接根治 → 独立审查 → 远程 CI 验收 → 强制直合默认分支 → 合后终验与水位线推进 → 全账号关联仓库级联同步适配 → `wait-what` 风格极简总结」完整闭环，无需人工中途操心。
 
 ## 核心原则
 
 1. **实证先行（无调研无发言权）**：任何论断、性能猜测或方案取舍都必须由一手源码、官方文档或可运行原型/基准数据支撑；严禁凭直觉拍板。
 2. **长期最优架构（零妥协 / 零兼容层）**：Agent 编码时代代码量不是问题，绝不因改动量大而妥协选次优方案；新功能暴露架构缺陷时直接根治重构。除生产数据库/持久化数据迁移外，**不写兼容层、不留废弃包装壳**，直接做干净的破坏性变更并联动更新下游。
 3. **联邦仓库整体观**：把当前凭证可访问的个人及组织关联仓库视为一个整体。上游不为下游背兼容债；上游绿灯合入默认分支后，自动发现并级联更新/适配所有受影响的下游仓库，同样验绿直合各自默认分支。
-4. **极薄指挥官 + 有界上下文接力**：主 Agent（Commander）仅维护精简状态面板与文件/Issue 指针，严禁在主上下文里读大段源码、跑长日志、亲自写业务代码或亲自手解 PR 合并冲突。将重型阶段、代码切片、独立审查、冲突变基与下游仓委派给全新上下文子 Agent，触及阈值立即强制 `handoff` 交棒给新子 Agent。
+4. **极薄指挥官 + 有界上下文接力**：主 Agent（Commander）仅维护精简状态面板与文件/Issue 指针，严禁在主上下文里读大段源码、跑长日志、亲自写业务代码、在主上下文直接撰写 `wayfinder:map`/Spec/工单、在派单提示词中复述技能细则，或亲自手解 PR 合并冲突。将全部重型阶段、规划建单、代码切片、独立审查、冲突变基与下游仓委派给全新上下文子 Agent——派单**只传目标 `SKILL.md` 路径与上下文指针**——触及阈值立即强制 `handoff` 交棒给新子 Agent。
 5. **极窄熔断红线**：日常技术选型、架构重构、接口破坏性变更一律自主拍板，**绝不打断用户提问**；仅在触发硬熔断红线（生产数据库/持久化不可逆丢失、外部付费/账号凭据授权、纯主观 S3 审美拍板、用户明确叫停，或连续多轮排错死循环无法收敛）时暂停上报。
-6. **全链路唯一出单铁律（禁直出零散裸 Issue）**：除极小单行 typo/笔误外，**全部需求与 QA 缺陷一律统一走 `to-spec` → `to-tickets` → `implement-spec`**。
+6. **全链路唯一出单铁律（禁直出零散裸 Issue）**：除极小单行 typo/笔误外，**全部需求与 QA 缺陷一律统一走 `to-spec` → `to-tickets` → `implement-spec`**（全部由全新上下文 **Planner** 子代理执笔，严禁在主上下文建单）。
    - **禁止零散裸 Issue**：严禁在 QA 分片巡检或零星排查中每批建零散裸 `bug` / `feat` Issue。
-   - **QA 草稿 Spec 原地归集**：在 QA 分片巡检阶段，首次发现缺陷时建立**唯一 1 份 `Backlog` 草稿 `spec` Issue**，后续每批巡检结论原地追加至该草稿 `spec`；全批测完再经对抗式 Grill 定稿并执行 `to-tickets` 拆单。
-   - **强制 Issue 原地规范化门禁**：动工建分支前，无论 A/B/C/Q 档，主 Issue（特别是用户传入的随手想法 Issue）必须**原地规范化**（或新建规范 Issue）——重写约定式标题（极小 A 档 `<type>(<scope>): <简明标题>`；B/C/Q 档 `spec(<scope>): <简明标题>`）、结构化正文并在文末 `## 原始想法` 原样保留原话、贴受管标签（`ticket:<type>` / `bug` / `spec`）、指派 `--assignee @me` 并切至 `In progress`，同时通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"` 校验（创建、认领、推进 Issue 均必须指派 `@me`）。
+   - **QA 草稿 Spec 原地归集**：在 QA 分片巡检阶段，首次发现缺陷时建立**唯一 1 份 `Backlog` 草稿 `spec` Issue**（`gh-issue-ops.mjs create-issue --draft`），后续每批巡检结论原地追加至该草稿 `spec`（归集期用 `verify-issue --draft` 校验）；全批测完经对抗式 Grill 收敛后，派发 `Planner` 完成 `to-spec` 定稿与 `to-tickets` 拆单（不带 `--draft` 通过 `verify-spec`）。
+   - **强制 Issue 原地规范化与写前本地预检门禁**：动工建分支前，无论 A/B/C/Q 档，主 Issue（特别是用户传入的随手想法 Issue）必须通过 `gh-issue-ops.mjs create-issue` 创建（零网络写前本地 Fail-Fast 预检；子单传 `--sub-ticket`，未定稿 QA 草稿才传 `--draft`）或**原地规范化**——重写约定式标题（极小 A 档 `<type>(<scope>): <简明标题>`；B/C/Q 档 `spec(<scope>): <简明标题>`）、结构化正文（在文末 `## 原始想法` 原样保留原话，正文除原型代码块与 `## 补充说明`/`## 原始想法` 外禁含具体源码文件路径）、贴受管标签（`ticket:<type>` / `bug` / `spec`）、指派 `--assignee @me` 并切至 `In progress`，同时通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status "In progress"` 校验（创建、认领、推进 Issue 均必须指派 `@me`）。
 7. **强制直合默认分支门禁（严禁止步于未合 PR）**：创建 PR、转为 Ready for Review、甚至 CI 跑绿都**不算完工**。主仓库 PR 及所有未受硬保护阻断的下游 PR **必须实际合并进各自默认分支**，并经二次核验确认 `gh pr view <N> --json state,mergedAt -q '.state == "MERGED"'`（或 REST API `.merged == true`）、主 Issue 已 `CLOSED` 且原生状态为 `Done`、且通过 `gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done`（或 `verify-spec`）；仅当遇到需要外部人工审批的 GitHub 硬分支保护或触发硬熔断时，才允许保留未合并 PR 并上报。
 8. **既有问题与非目标缺陷直接根治（严禁只报不修）**：排查、测试或巡检过程中顺路发现的**任何既有缺陷、基线测试红灯、工具链/IPC 阻断或上游子仓库问题，一律直接根治并验绿合入**，绝不允许只汇报不修复：
    - **严禁借口搁置**：**严禁以“属于 `main` 既有问题 / 与本次改动无关 / 留待后续工单”为由只汇报不修复**或推给 Backlog 吃灰。
    - **简单/局部问题**：直接在当前分支顺手一并根治并验绿。
-   - **复杂/跨模块或上游子仓库问题**：归集进当前主 Spec（或按 `to-spec` → `to-tickets` 在上游仓建立规范 Spec/工单，经 `verify-issue` / `verify-spec` 校验）并派发有界子 Agent 彻底根治、验绿并合并进默认分支（涉及上游子仓库时严格按单向隔离先修合子仓，再同步父仓指针）。
+   - **复杂/跨模块或上游子仓库问题**：归集进当前主 Spec（或派发 `Planner` 按 `to-spec` → `to-tickets` 在上游仓建立规范 Spec/工单，经 `verify-issue` / `verify-spec` 校验）并派发有界子 Agent 彻底根治、验绿并合并进默认分支（涉及上游子仓库时严格按单向隔离先修合子仓，再同步父仓指针）。
    - **唯一允许暂停边界**：仅当修复过程命中硬熔断红线时才允许暂停上报。非缺陷类的纯粹远期重大架构演进方向仍可记录 `spec` 提案（`Backlog`）并在阶段 4 总结中带出。
 9. **步数压缩 4 条规则（高吞吐护栏）**：最大化压榨主代理单回合步数与子代理配额，使大规模多波次编排保持高吞吐：
-   - **聚合脚本优先铁律（Batching-First）**：主代理批量建 Spec + N 张工单、合并整波 PR + 核验 `MERGED` + 关单，必须写成**单次聚合脚本一步完成**，严禁逐个串行调用 `gh`；派发整波子代理与 `conversations:read` 读取整波结果强制同回合并发。
-   - **固定 4–5 槽位复用子代理池（Worker Pool）**：优先维护 **4–5 个固定子代理槽位**（如 `Griller/Reviewer` + `Worker-1..3/4`），每波结束后通过 `send_message` 复用已完成槽位领取下一波工单或终验，避免触及新建子代理上限并减少错峰空检损耗。轻量建单（Wayfinder 地图绘制、Spec/工单拆票）与单文件文档工单直接在主上下文执行，强关联调研拆为 2–3 个研究包，QA 分片控制在 **3–5 批**。
+   - **聚合脚本优先铁律（Batching-First）**：`Planner` 获批后批量建 Spec + N 张工单，以及主代理合并整波 PR + 核验 `MERGED` + 关单，必须写成**单次聚合脚本一步完成**，严禁逐个串行调用 `gh`；派发整波子代理与 `conversations:read` 读取整波结果强制同回合并发。
+   - **固定 4–5 槽位复用子代理池 + 跨技能槽位隔离**：优先维护 **4–5 个固定执行槽位**（如 `Worker-1..4`），每波结束后通过 `send_message` 复用已完成**同角色**槽位领取下一波工单或终验，避免触及新建子代理上限并减少错峰空检损耗。**跨技能角色（尤其是 `Griller` 与 `Planner`）严禁混用同一上下文槽位**；`wayfinder:map`、`to-spec`、`to-tickets` 一律收归全新上下文 **Planner** 子代理执行（彻底废除主上下文轻量建单豁免）。强关联调研拆为 2–3 个研究包，QA 分片控制在 **3–5 批**。
    - **子代理推送前强制 `rebase`**：要求实现/修复子代理在 `git push` 开 PR 前先 `git fetch && git rebase` 到目标分支最新 tip，尽量消除合并漂移冲突返工。
    - **同边界合包引用**：严格遵循 `to-tickets` 中的 `autopilot` 同边界合包粒度约束——同 crate、同巨型文件写锁（`giant_file_locks`）或同类配置文件内的小缺陷/小改动合包为 **1 张工单**。
 
-## 全自动覆写契约（保留全部原子子技能手动能力）
+## 全自动覆写契约（子代理自读技能 + 反向请示主代理）
 
-所有底层原子技能（`wayfinder`、`six-thinking-hats`、`grilling`、`grill-with-docs`、`qa-accept`、`research`、`prototype`、`to-spec`、`to-tickets`、`implement-spec`、`code-review`、`template-sync`、`subrepo-sync`、`handoff`、`verify-routing`、`dagu`、`pr`、`tdd`、`wait-what`）保持独立不变，供用户随时手动调用。当 `autopilot` 调度子 Agent 执行相关阶段时：
-- 完整复用对应子技能的产物格式、确定性脚本（`gh-issue-ops.mjs`、`pengj-templates-cli`）、标签/原生 Status 规范与验证路由；
-- **`autopilot` 显式覆写**所有 HITL 停步、人工方案确认、“制图后停下”、“每会话仅解一单”、“止步于工单就绪”以及“止步于 PR Ready for Review”的约束（硬熔断除外）。
+所有底层原子技能（`wayfinder`、`six-thinking-hats`、`grilling`、`grill-with-docs`、`qa-accept`、`research`、`prototype`、`to-spec`、`to-tickets`、`implement-spec`、`code-review`、`template-sync`、`subrepo-sync`、`handoff`、`verify-routing`、`dagu`、`pr`、`tdd`、`wait-what`）保持独立不变，供用户随时手动调用。当 `autopilot` 编排调度它们时：
+- **指针派单 + 首步自读铁律**：主代理派单**只传目标 `SKILL.md` 路径与上下文指针**，严禁在提示词中转述/复述技能细则，也严禁跳过子代理亲自在主上下文建 `wayfinder:map`/Spec/工单。子代理首步必须完整实读目标 `SKILL.md`，复用其产物格式、确定性脚本（`gh-issue-ops.mjs`、`pengj-templates-cli`）、标签/原生 Status 规范与验证路由。
+- **规划/决策类技能 → 重定向为向主代理反向请示（Reverse Check-in）**：`autopilot` 覆写面向人类的 HITL 停步，并将规划/决策类技能（`wayfinder:map`、`to-spec`、`to-tickets`）的确认点**重定向为向 Commander 反向请示**。`Planner` 合并执行 `to-spec` + `to-tickets` 时采用**单次合批反向请示**：读完两份技能后，一次性向 Commander 呈报「测试接缝（seams）+ Spec 7 节骨架 + 拟拆工单表（标题/标签/阻塞边/同边界合包理由）」，获批后再以单次聚合脚本完成建单、原生挂链与 `verify-spec`。
+- **执行类技能 → 首步实读，遇边界/歧义再反向请示**：执行类子代理（`implement-spec`、`tdd`、`code-review`、`qa-accept` 等）首步完整实读对应 `SKILL.md` 后自主推进，仅在遇到未决边界或歧义时向主代理发起反向请示。
+- **不停步流转覆写**：`autopilot` 显式覆写“制图后停下”、“每会话仅解一单”、“止步于工单就绪”以及“止步于 PR Ready for Review”的约束（硬熔断除外）。
 
 ## 三态检查点自动续跑协议（外部看门狗契约）
 
@@ -180,7 +184,7 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 ## 渐进式参考文档（按需读取）
 
 - **实证先行、对抗式 Grill、原型/基准裁决、既有问题直接根治与熔断边界**：[references/decision-and-evidence.md](references/decision-and-evidence.md)
-- **子 Agent 角色矩阵、固定槽位池、步数压缩、QA 分片/复用、漂移回派变基与有界上下文接力协议**：[references/subagent-relay.md](references/subagent-relay.md)
+- **子 Agent 角色矩阵、固定槽位池、跨技能槽位隔离、反向请示、步数压缩、QA 分片/复用、漂移回派变基与有界上下文接力协议**：[references/subagent-relay.md](references/subagent-relay.md)
 - **全账号动态仓库发现、依赖拓扑与级联直合协议**：[references/cross-repo-topology.md](references/cross-repo-topology.md)
 
 ## 自适应四档执行状态机
@@ -191,47 +195,47 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 
 | 档位 | 命中条件 | 执行路径 |
 | :--- | :--- | :--- |
-| **A 档（极小清晰改动）** | 极小单行 typo/笔误，或单一切片可闭环、根因已实证且零方案分歧（非极小改动优先走 `to-spec` → `to-tickets`） | 原地规范化/建主 Issue（`verify-issue --expect-status "In progress"`）与分支 → 实现子 Agent（`tdd`）→ 独立 `code-review`（+ 修复）→ 远程验证（`verify-routing`）→ 强制直合默认分支并验 `verify-issue --expect-status Done` → 下游级联 |
-| **B 档（明确中大型需求）** | 目标清晰但需多切片并发、架构重构或存在 ≥2 个候选方案 | 调研（遇分歧强制先跑原型/基准）→ 对抗式 Grill（`Griller ↔ Commander`）→ `to-spec` → `to-tickets`（`gh-issue-ops.mjs verify-spec`）→ 并发实现与合并 → 独立 `code-review`（+ 修复）→ 远程验证 → 强制直合默认分支 → 下游级联 |
-| **C 档（迷雾/大型架构变更）** | 问题边界模糊、涉及多维架构博弈或跨仓演进 | 不停步 `wayfinder` 接力（`wayfinder:map` + 循环推进 `research` / `prototype` / `grilling` / `task` 直至迷雾清零）→ 对抗式 Grill → 无缝转入 **B 档**（`to-spec` → `to-tickets` → `implement-spec`）→ 强制直合默认分支 → 下游级联 |
-| **Q 档（QA 巡检驱动档）** | 通过 `/autopilot /qa-accept` 或 `/qa-accept --auto` 触发 | 极薄总控 + 串行分片 QA 子代理（3–5 批，真机零破坏隔离）→ 唯一 `Backlog` 草稿 `spec` 原地归集 → 对抗式 Grill（`Griller ↔ Commander`）→ `to-spec` 定稿 → `to-tickets`（`verify-spec`）→ `implement-spec` 并发修复与统一合并 → 合后终验与水位线推进 → 下游级联 |
+| **A 档（极小清晰改动）** | 极小单行 typo/笔误，或单一切片可闭环、根因已实证且零方案分歧（非极小改动优先走 `to-spec` → `to-tickets`） | 原地规范化/建主 Issue（`create-issue` / `verify-issue --expect-status "In progress"`）与分支 → 实现子 Agent（`tdd`）→ 独立 `code-review`（+ 修复）→ 远程验证（`verify-routing`）→ 强制直合默认分支并验 `verify-issue --expect-status Done` → 下游级联 |
+| **B 档（明确中大型需求）** | 目标清晰但需多切片并发、架构重构或存在 ≥2 个候选方案 | 调研（遇分歧强制先跑原型/基准）→ 对抗式 Grill（`Griller ↔ Commander`）→ 全新 **Planner**（`to-spec` + `to-tickets` 单次合批反向请示 → `gh-issue-ops.mjs verify-spec`）→ 并发实现与合并 → 独立 `code-review`（+ 修复）→ 远程验证 → 强制直合默认分支 → 下游级联 |
+| **C 档（迷雾/大型架构变更）** | 问题边界模糊、涉及多维架构博弈或跨仓演进 | 不停步 `wayfinder` 接力（全新 **Planner** 绘制 `wayfinder:map` + 循环推进 `research` / `prototype` / `grilling` / `task` 直至迷雾清零）→ 对抗式 Grill → 无缝转入 **B 档**（全新 **Planner** `to-spec` + `to-tickets` → `implement-spec`）→ 强制直合默认分支 → 下游级联 |
+| **Q 档（QA 巡检驱动档）** | 通过 `/autopilot /qa-accept` 或 `/qa-accept --auto` 触发 | 极薄总控 + 串行分片 QA 子代理（3–5 批，真机零破坏隔离）→ 唯一 `Backlog` 草稿 `spec` 原地归集（`--draft`）→ 对抗式 Grill（`Griller ↔ Commander`）→ 全新 **Planner**（`to-spec` 定稿 + `to-tickets` 单次合批反向请示 → 不带 `--draft` 通过 `verify-spec`）→ `implement-spec` 并发修复与统一合并 → 合后终验与水位线推进 → 下游级联 |
 
 ### 阶段 1：自主规划、对抗式 Grill 与实证决策
 
 #### 1.1 Wayfinder 全自动不停步接力协议（C 档）
 进入 **C 档** 时，`autopilot` 显式覆写 `wayfinder` 的全部 **4 处停步点**（“只做规划不直接施工”、“制图后停下”、“每次会话绝不解决超过一张工单”、“`grilling`/`prototype` HITL 停步”）：
-1. 在主上下文绘制 `wayfinder:map` 与首批子工单后**不停步**，立即进入持续前沿循环直至 `Not yet specified` 全部毕业且所有子工单关闭：
+1. 派发全新上下文 **Planner 子代理**（只传 `wayfinder/SKILL.md` 路径与上下文指针；Planner 首步自读技能并向 Commander 发起反向请示确认后再发布）绘制 `wayfinder:map` 与首批子工单，发布后**不停步**，立即进入持续前沿循环直至 `Not yet specified` 全部毕业且所有子工单关闭：
    - **`wayfinder:research`** → 并发 **调研子 Agent（Researcher）**（按模块打包为 2–3 个研究包），将带引用结论沉淀至一次性 `research/<name>` 笔记/分支；
    - **`wayfinder:prototype`** → **原型子 Agent（Prototyper）** 构建一次性 Spike / Benchmark（重型编译与基准按 `verify-routing` 路由至 Dagu 或远程 CI）并记录量化证据；
    - **`wayfinder:grilling`** → 触发下方**对抗式双代理 Grill（`Griller Subagent ↔ Commander`）**（严禁在同一上下文内自问自答）；
    - **`wayfinder:task`** → **AFK 任务子 Agent** 独立完成前置解锁动作并记录产出事实（仅命中硬熔断时暂停上报）。
 2. 每完成一张工单即发布解决评论、关闭工单、向 `Decisions so far` 追加指针、毕业新清晰的迷雾，并立刻派发下一波前沿工单。
-3. 迷雾清零且全部决策工单关闭后，无缝衔接 `to-spec` → `to-tickets` → `implement-spec` 并发实现与强制直合。
+3. 迷雾清零且全部决策工单关闭后，无缝派发全新 **Planner** 进入 `to-spec` + `to-tickets` → `implement-spec` 并发实现与强制直合。
 
 #### 1.2 串行分片 QA 巡检与唯一草稿 Spec 归集（Q 档）
 进入 **Q 档**（`/autopilot /qa-accept` 或 `/qa-accept --auto`）时：
 1. 严格执行 `qa-accept` 的 5 段式编排骨架与真机零破坏安全红线（隔离 worktree、共享 `CARGO_TARGET_DIR` + `bque` 排队、Windows 共享 target 禁 `sccache`、真机硬件 GPU 与云端 Lavapipe 自动切换）。
 2. 将验收范围切分为 **3–5 个串行批次**，逐批派发有界 **QA 分片子 Agent** 执行，主上下文保持极薄。
-3. **严禁每批建零散裸 `bug` Issue**：首次发现缺陷时建立**唯一 1 份 `Backlog` 草稿 `spec` Issue**（`spec(<scope>): ...`），后续每批发现的缺陷与日志/截图证据原地追加至该草稿 `spec`。
-4. 全部批次巡检完成后，对归集完成的草稿 `spec` 执行**对抗式双代理 Grill**，锁死根因聚类、无冲突文件边界与验收门禁，随后按 `to-spec` 定稿并经 `to-tickets` 拆分并发修复工单（通过 `verify-spec`）。
+3. **严禁每批建零散裸 `bug` Issue**：首次发现缺陷时建立**唯一 1 份 `Backlog` 草稿 `spec` Issue**（`gh-issue-ops.mjs create-issue --draft`，`spec(<scope>): ...`），后续每批发现的缺陷与日志/截图证据原地追加至该草稿 `spec`。
+4. 全部批次巡检完成后，对归集完成的草稿 `spec` 执行**对抗式双代理 Grill**，锁死根因聚类、无冲突文件边界与验收门禁，随后派发全新 **Planner**（严禁复用 `Griller` 槽位）经单次合批反向请示完成 `to-spec` 定稿与 `to-tickets` 拆单（不带 `--draft` 通过 `verify-spec`）。
 
 #### 1.3 对抗式双代理 Grill 协议（`Griller Subagent ↔ Commander`）
 在 **B / C / Q 档**（以及任何存在方案歧义的决策点），用双代理对抗消除确认偏误且不中断全自动流水线：
-1. 主代理（Commander）拉起全新上下文的 **Griller 子代理**（加载 `grilling` / `grill-with-docs`），传入草稿 `spec`、调研笔记、ADR 与 `GLOSSARY.md` 指针。
-2. Griller 以严苛 Staff Engineer 视角按需实读源码与文档，每轮向主代理批量抛出 **3–5 个最尖锐的未决决策问题**（严禁逐题单问，每题附代码实证与明确推荐选项）。
+1. 主代理（Commander）拉起全新上下文的 **Griller 子代理**（只传 `grilling/SKILL.md` 或 `grill-with-docs/SKILL.md` 路径与草稿 `spec`、调研笔记、ADR、`GLOSSARY.md` 指针）。
+2. Griller 首步实读技能并以严苛 Staff Engineer 视角按需实读源码与文档，每轮向主代理批量抛出 **3–5 个最尖锐的未决决策问题**（严禁逐题单问，每题附代码实证与明确推荐选项）。
 3. 主代理基于全局上下文、已关闭的 Research/Prototype 实证与 ADR/GLOSSARY 约束逐条果断作答（严禁为回答 Grill 下场读大段源码），并通过 `send_message` 回传给**同一个 Griller**。
-4. 最多 **2–3 轮**收敛至 Griller 输出哨兵标记 `GRILL_CONVERGED` 及结构化**《拷打裁决纪要》**（已决方案、淘汰方案与理由、ADR/GLOSSARY 更新项、残余约束），直接喂给 `to-spec` 定稿。
+4. 最多 **2–3 轮**收敛至 Griller 输出哨兵标记 `GRILL_CONVERGED` 及结构化**《拷打裁决纪要》**（已决方案、淘汰方案与理由、ADR/GLOSSARY 更新项、残余约束），以指针交给全新 **Planner** 子代理。
 5. 仅当问题命中硬熔断红线（不可逆数据风险、外部付费/凭据、纯主观 `S3` 审美拍板）时，才暂停上报人类拍板。
 
-#### 1.4 顾问团、原型基准与 Spec/工单发布
+#### 1.4 顾问团、原型基准与 Planner 委派建单
 - **多视角顾问团（`six-thinking-hats`）**：在 **B / C 档**遇到复杂问题、产品体验痛点、跨角色权衡或迷雾需求需要跳出单一工程视角彻底梳理透彻时，主动调用 `six-thinking-hats` 技能召开真正的德博诺平行思维会议（自动在专属 GitHub Issue 中逐帽留档并在蓝帽收口后自动关闭），直接以会议结论输入 Grill / Spec / ADR 拍板。
 - **量化原型**：凡存在 ≥2 个可行方案且涉及性能、内存、接口演进或边界行为差异时，必须先派 **原型子 Agent（Prototyper）** 做一次性 Spike / Benchmark（重型编译与真机性能按 `verify-routing` 路由至远程 CI 或 Dagu），以量化数据拍板。
 - 概念与不可逆权衡落定时，同步更新 `GLOSSARY.md` 并起草/替代对应 ADR。
-- 按 `to-spec` 规范发布定稿 Spec（`Backlog`），按 `to-tickets` 规范（含同边界合包规则）拆分为垂直曳光弹工单，并用**单次聚合脚本**完成批量建单、`gh-issue-ops.mjs` 原生父子/阻塞绑定与 `Todo` 流转，执行 `verify-spec` 确认 100% 完整。
+- **Planner 单次合批反向请示与发布**：拉起全新上下文的 **Planner 子代理**（严禁复用 `Griller` 槽位），只传 `to-spec/SKILL.md` + `to-tickets/SKILL.md` 路径与《拷打裁决纪要》/调研/ADR 指针。Planner 首步实读两份技能，一次性向 Commander 发起**单次合批反向请示**（呈报测试接缝 + Spec 7 节骨架 + 拟拆工单表含标题/标签/阻塞边/同边界合包理由）；获批后，Planner 用**单次聚合脚本**调用 `gh-issue-ops.mjs` 完成批量建单（`create-issue --sub-ticket` 写前本地预检）、原生父子/阻塞绑定与 `Todo` 流转，并执行 `verify-spec`（不带 `--draft`）确认 100% 完整。
 
 ### 阶段 2：有界上下文实现、既有问题直接根治与远程验收
-- 创建集成分支（或按严格无交集文件边界并发独立 PR 分支），同回合并发派发 **固定槽位池（Worker Pool）实现子 Agent**（独立 worktree、`tdd`、真正动工时切 `In progress`），并要求每个子代理在 `git push` 开 PR 前强制执行 `git fetch && git rebase` 至目标分支最新 tip。
-- 同回合并发 `conversations:read` 收齐整波结果，由**单次聚合合并核验脚本**或 **合并子 Agent（Merger）** 合并进集成分支；首次合并后立即开启 Draft PR（关联关闭父 Spec 与全部子工单），并通过 `send_message` 立刻复用空闲槽位领取新解锁的前沿工单。
+- 创建集成分支（或按严格无交集文件边界并发独立 PR 分支），同回合并发派发 **固定槽位池（Worker Pool）实现子 Agent**（只传目标 `SKILL.md` 路径与工单指针；独立 worktree、`tdd`、真正动工时切 `In progress`），要求每个子代理首步实读技能并在 `git push` 开 PR 前强制执行 `git fetch && git rebase` 至目标分支最新 tip。
+- 同回合并发 `conversations:read` 收齐整波结果，由**单次聚合合并核验脚本**或 **合并子 Agent（Merger）** 合并进集成分支；首次合并后立即开启 Draft PR（关联关闭父 Spec 与全部子工单），并通过 `send_message` 立刻复用空闲**同角色**槽位领取新解锁的前沿工单。
 - **主干漂移冲突回派纪律**：合并期间若 `main` 漂移导致 PR 冲突，主代理直接通过 `send_message` 向对应修复/实现子代理发回溯消息执行变基与复验，**严禁主代理下场手解代码冲突**。
 - 强制执行**既有问题与非目标缺陷直接根治**（见 `references/decision-and-evidence.md`）：排查、实现、测试或审查过程中顺路发现的**任何既有缺陷、基线测试红灯、工具链/IPC 阻断或上游子仓库问题，一律直接根治并验绿合入**（严禁以“属于 `main` 既有问题 / 与本次改动无关 / 留待后续工单”为由只汇报不修复）。
 - 任何子 Agent 命中重试次数/任务膨胀/阶段切换阈值时，强制触发 **`handoff` 接力**（见 `references/subagent-relay.md`）；若感知主代理步数余量紧张，严格在波次边界按**三态检查点自动续跑协议**收口交棒。
