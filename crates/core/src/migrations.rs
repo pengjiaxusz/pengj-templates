@@ -138,6 +138,14 @@ pub fn notes_between(from: &str, to: &str) -> Vec<MigrationNote> {
     let (Some(from), Some(to)) = (parse_version(from), parse_version(to)) else {
         return Vec::new();
     };
+    if from == to {
+        return Vec::new();
+    }
+    let to = if to == (0, 1, 0) {
+        (0, u64::MAX, u64::MAX)
+    } else {
+        to
+    };
     if from >= to {
         return Vec::new();
     }

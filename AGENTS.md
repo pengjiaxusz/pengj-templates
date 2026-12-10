@@ -36,7 +36,7 @@
 ## 验证与文档
 
 - 常规验证：按 `.agents/skills/git-workflow` 与 `.agents/skills/verify-routing` 执行（高配本机跑 `just ci` / `cargo nextest run`；免编译环境一律走公开仓 GitHub Actions CI）。
-- 根 `README.md`（英文）与 `README.zh-CN.md`（中文）保持 1:1 同步；`docs/architecture/**` 与 `templates/README.md` 保持中文；纯文档改动跳过 CI，`templates/**` 改动必触发构建；发布走 `.github/workflows/release.yml`（release-please）。
+- 根 `README.md`（英文）与 `README.zh-CN.md`（中文）保持 1:1 同步；`docs/architecture/**` 与 `templates/README.md` 保持中文；纯文档改动跳过 CI，`templates/**` 改动必触发构建；发布走 `.github/workflows/release.yml`（手动指定 tag 发版）。
 
 <!-- PENGJ_TEMPLATE_START -->
 
