@@ -145,6 +145,16 @@ pub(crate) fn detect_no_build(env: &dyn SetupEnv, lang: Lang) -> (bool, String) 
         );
     }
 
+    if is_truthy_env(env.env_var("PENGJ_CLOUD_SANDBOX").as_deref()) {
+        return (
+            true,
+            match lang {
+                Lang::Zh => "检测到云端沙盒标记（PENGJ_CLOUD_SANDBOX=1），严禁本地执行任何编译、测试与检查，统一走云端热机池".to_string(),
+                Lang::En => "detected cloud sandbox marker (PENGJ_CLOUD_SANDBOX=1); forbid all local builds, tests, and checks and use Warm DevBox Pool".to_string(),
+            },
+        );
+    }
+
     if let Some(mem) = env.memory_info() {
         let total_gib = bytes_to_gib(mem.total_bytes);
         let avail_gib = bytes_to_gib(mem.available_bytes);
@@ -1257,6 +1267,18 @@ rustc-wrapper = \"sccache\"
         }));
         let (nb2, _) = detect_no_build(&low_avail, Lang::Zh);
         assert!(nb2);
+
+        let cloud_sandbox = FakeSetupEnv::new(SetupOs::Linux)
+            .with_env("PENGJ_CLOUD_SANDBOX", "1")
+            .with_memory_info(Some(MemoryInfo {
+                available_bytes: 7 * GIB,
+                total_bytes: 8 * GIB,
+            }));
+        let (nb_sb, reason_sb_zh) = detect_no_build(&cloud_sandbox, Lang::Zh);
+        let (nb_sb_en, reason_sb_en) = detect_no_build(&cloud_sandbox, Lang::En);
+        assert!(nb_sb && nb_sb_en);
+        assert!(reason_sb_zh.contains("PENGJ_CLOUD_SANDBOX"));
+        assert!(!contains_han(&reason_sb_en));
 
         let ci_runner = FakeSetupEnv::new(SetupOs::Linux)
             .with_env("CI", "true")

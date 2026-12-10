@@ -20,10 +20,10 @@ Route build and test verification by **execution environment resources**, **avai
 
 Before running any build or test command in an unfamiliar or virtualized environment, probe system resources (prefer `pengj-templates-cli doctor` / `pengj-templates-cli setup --dry-run`; fallback to `free -m` and `df -h .`):
 
-- **No-Build Environment** (`!CI` and **total RAM `<= 4 GiB`** or **available RAM `< 3 GiB`**):
-  - **Strictly FORBID** any command that invokes `rustc` or native compilation (`cargo check`, `cargo clippy`, `cargo test`, `cargo nextest`, `cargo build`, `just check`, `just test`).
-  - **Allow locally** only near-zero-cost non-compiling gates: `cargo fmt --check`, `just gate-check` / `pengj-templates-cli gate check`, `pengj-templates-cli gate check-adr`, and commit-title validation (gate rules & scope whitelist: `.pengj-templates/gate.toml`).
-  - **Route all compilation & tests remotely** using the inverted priority order below (Section 2 → Section 3).
+- **Cloud Sandbox / No-Build Environment** (`PENGJ_CLOUD_SANDBOX=1`, or `!CI` and **CPU `<= 2` cores** or **total RAM `<= 4 GiB`** or **available RAM `< 3 GiB`**):
+  - **Strictly FORBID ALL local builds, tests, AND checks**: never run `cargo check`, `cargo clippy`, `cargo test`, `cargo nextest`, `cargo build`, `cargo fmt --check`, `rustfmt`, `rustc`, `just check`, `just test`, `just gate-check`, or any local test/lint runner on the VM (in `pengj-cloud-agent` sandboxes these commands are hard-blocked with exit code `126`).
+  - **Local VM is strictly for reading, editing code, and Git operations**.
+  - **Route ALL checks, compilation, and tests remotely** using the Warm DevBox Pool (`devbox --run-id <RUN_ID> sync-exec --workdir . "<cmd>"`) or the priority order below (Section 2 → Section 3).
 - **Tight-Disk Ephemeral Environment** (RAM > 4 GiB, available disk `< 20 GiB`):
   - Keep incremental compilation disabled (`CARGO_INCREMENTAL=0`, configured automatically by `pengj-templates-cli setup`), avoid full workspace builds on large repos, and prefer Dagu or remote CI for heavy workspaces.
 - **Standard Workstation / High-Spec Runner** (RAM > 4 GiB, ample disk):
@@ -69,7 +69,7 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
   - Always enforces `CARGO_INCREMENTAL=1` and disables `RUSTC_WRAPPER=sccache` during builds so consecutive edits compile incrementally.
 - **Standard Agent Closed Loop** (via `live_desktop_client.py --repo <owner/repo> ...`):
   1. **Acquire**: Run `pool-list` / `acquire --owner <agent-id> --os <linux|windows> --desktop <true|false>` to atomically lease an `idle` warm worker (0s cold start). If none is idle, dispatch `live-desktop.yml` (public repo) or `<org>/<worker>` `live-desktop.yml` (private repo), respecting an **org-wide soft cap of 8-10 concurrent workers** (leaving headroom under GitHub Free's 20-concurrency limit).
-  2. **Incremental Iterate & Verify**: Sync branch/SHA (`sync git_ref`) or apply unified diffs in-place (`sync apply_patch`), run targeted builds/tests (`exec`, with timeout/kill/pagination), read/write files or fetch artifacts (`fs`), and run unified Linux/Windows GUI checks (`screenshot`, `burst-shot`, `window`, `input`, `app`).
+  2. **1-Round-Trip Incremental Iterate & Verify (Preferred)**: Use `devbox --run-id <RUN_ID> sync-exec --workdir . "<cmd>"` (or `live_desktop_client.py --federated --run-id <RUN_ID> sync-exec --workdir . "<cmd>"`). It packs local tracked diffs + unpushed commits + untracked new files into a gzipped delta, uses the local handshake & sticky transport cache (0 GitHub API calls per command), idempotently syncs the remote workspace (touching only dirty files so unchanged file mtimes and `target/` stay 100% hot), and executes the check/test command in **one single round-trip**—no WIP `git push` required. Use `sync git_ref`, `fs`, and GUI commands (`screenshot`, `burst-shot`, `window`, `input`, `app`) as needed.
   3. **In-Place Merge & Final Check**: Before merging to `main`, run `sync merge_main` (enforces `git status --porcelain` cleanliness check) on the live worker and pass final tests there.
   4. **Release (Not Destroy)**: Run `release --owner <agent-id>` to auto-clean tracked/untracked source changes (`git reset --hard && git clean -fd`) while **preserving `target/`**, returning the worker to `idle` for the next task. Use `shutdown` only when intentionally scaling down.
   5. **Thin-Entry Boot & Anti-Misuse Red Line**: `live-desktop.yml` is strictly a **thin fast-boot entry** (no `startup_cmd`—never put compilation, dependency install, or tests into runner boot); wait for `Session READY` first, then run all builds, setup, `clippy`, and `nextest`/`test` inside the warm worker via `acquire -> git-sync -> exec -> release`. Never shrink `idle_timeout_minutes` below 15m or raw-`cancel` the workflow (`transport=auto` keeps ETag `github-relay` active as seamless fallback whenever `cloudflared` is unreachable).
@@ -83,10 +83,10 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
 
 在陌生或虚拟化环境执行构建/测试前，先探测当前资源（优先 `pengj-templates-cli doctor` / `pengj-templates-cli setup --dry-run`，回退 `free -m` 与 `df -h .`）：
 
-- **免编译环境（No-Build Environment）**（非 CI 运行器，且**总物理内存 `<= 4 GiB`** 或**可用内存 `< 3 GiB`**）：
-  - **严禁本地执行任何触发 `rustc` 或原生编译的命令**：禁止 `cargo check`、`cargo clippy`、`cargo test`、`cargo nextest`、`cargo build`、`just check`、`just test`。
-  - **仅允许本地执行秒级非编译门禁**：`cargo fmt --check`、`just gate-check` / `pengj-templates-cli gate check`、`pengj-templates-cli gate check-adr`、提交标题校验（门禁与提交 scope 白名单见 `.pengj-templates/gate.toml`）。
-  - **所有编译与测试一律走远程路由**（按第 2 节优先、第 3 节回落）。
+- **云端沙盒 / 免编译环境（No-Build Environment）**（`PENGJ_CLOUD_SANDBOX=1`，或非 CI 运行器且 **CPU `<= 2` 核**、**总物理内存 `<= 4 GiB`** 或**可用内存 `< 3 GiB`**）：
+  - **严禁本地执行任何编译、测试与静态检查**：禁止在本地运行 `cargo check`、`cargo clippy`、`cargo test`、`cargo nextest`、`cargo build`、`cargo fmt --check`、`rustfmt`、`rustc`、`just check`、`just test`、`just gate-check` 等一切检查与测试命令（云端中枢沙盒已通过 `PATH` 硬拦截并返回退出码 `126`）。
+  - **本地虚拟机仅负责读码、改码与 Git 操作**。
+  - **所有检查、编译与测试一律走远程路由**（优先云端热机池 `devbox --run-id <RUN_ID> sync-exec --workdir . "<cmd>"`，或按第 2 节、第 3 节路由）。
 - **小磁盘临时受限环境**（内存 > 4 GiB，但磁盘可用空间 `< 20 GiB`）：
   - 通过 `pengj-templates-cli setup` 关闭增量编译（`CARGO_INCREMENTAL=0`）；大型工作区避免在本地做全量编译，优先交由 Dagu 或远程 CI 跑重型测试。
 - **标准主力机 / 高配环境**（内存 > 4 GiB 且磁盘充裕）：
@@ -132,7 +132,7 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
   - 会话内强制开启 `CARGO_INCREMENTAL=1` 并在构建期停用 `RUSTC_WRAPPER=sccache`，确保连续修改真正走增量编译。
 - **Agent 标准四步闭环**（统一使用 `live_desktop_client.py --repo <owner/repo> ...`）：
   1. **租用（`acquire`）**：先执行 `pool-list` / `acquire --owner <agent-id> --os <linux|windows> --desktop <true|false>` 原子抢租匹配的 `idle` 热机（0 秒冷启动直连开干）。池中无空闲机时再触发扩容（公开仓触发 `live-desktop.yml`，私有仓触发同组织 `<org>/<worker>` 的 `live-desktop.yml`），**单组织并发软上限建议控制在 8–10 台**（为 GitHub Free 20 并发留足余量）。
-  2. **增量改错与桌面验收**：用 `sync git_ref` 切分支/SHA 或 `sync apply_patch` 原地打 unified diff（免频繁 push），用 `exec`（支持超时、中断 `exec-kill` 与输出分页 `exec-page`）跑增量编译/定向测试，用 `fs` 读写文件与回传产物，桌面模式下用跨平台一致的 `screenshot` / `burst-shot` / `window` / `input` / `app` 完成真窗口验收。
+  2. **单往返增量改错与验收（默认首选）**：直接执行 `devbox --run-id <RUN_ID> sync-exec --workdir . "<检查或测试命令>"`（等价于 `live_desktop_client.py --federated --run-id <RUN_ID> sync-exec --workdir . "<cmd>"`）。客户端自动将本地相对远端基线的改动（含未推送提交、暂存/未暂存改动、二进制 diff 与未跟踪新文件）gzip 压缩打包，复用本地握手与通道粘性缓存（0 GitHub API 查握手），在**单次往返**内完成远端幂等增量同步（仅回退脏文件，100% 保留未改文件 `mtime` 与 `target/` 增量缓存）并立即执行命令，彻底省去每轮 `git push` + `sync git_ref` + `exec` 的多次通信开销；桌面验收继续使用 `fs`、`screenshot`、`burst-shot`、`window`、`input`、`app`。
   3. **原地洁净合并主干终检**：准备合入 `main` 前，在当前活热机上执行 `sync merge_main`（强制校验 `git status --porcelain` 工作区洁净），原地跑通终检后再推送合并。
   4. **归还（`release`）而非销毁**：任务结束后执行 `release --owner <agent-id>`，控制桥自动 `git reset --hard && git clean -fd` 洗净源码与未跟踪文件但**完整保留 `target/`** 并切回 `idle`，供下一个任务首轮即命中增量编译；仅在主动缩容时调用 `shutdown`。
   5. **薄入口秒启与防退化红线**：`live-desktop.yml` 仅作**极薄快速启动入口**（已彻底移除 `startup_cmd`，严禁将编译、依赖安装或测试放进热机启动流程）；必须先启动热机至 `Session READY`，再由 Agent 在热机内部通过控制桥 `acquire -> git-sync -> exec -> release` 执行一切编译、预热与测试。**严禁**压低 `idle_timeout_minutes`（最低 15 分钟）或在跑完后直接 `gh run cancel` 强杀工作流（`transport=auto` 已支持 `cloudflared` + ETag `github-relay` 双通道无缝回退）。

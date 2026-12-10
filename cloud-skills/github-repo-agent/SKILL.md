@@ -38,7 +38,7 @@ description: 在可联网的云端沙箱环境中接入并操作 GitHub 仓库�
 - **进仓服从仓库规范（验证路由与免编译红线已收编至项目模板）**：
   - 克隆仓库后，第一时间读取仓库的 `AGENTS.md` 与 `.agents/skills/verify-routing/SKILL.md`（若存在）并严格执行。
   - **无模板仓库兜底规则**：
-    - **免编译环境红线**：非 CI 虚拟机且总物理内存 `<= 4 GiB`（或可用内存 `< 3 GiB`）时，**严禁**本地执行任何触发编译的命令（`cargo check`/`clippy`/`test`/`nextest`/`build`），仅允许本地跑秒级非编译门禁（`fmt --check`、`gate-check`），全部编译与测试改由远程 CI 代替。
+    - **云端沙盒与免编译环境红线**：只要处于云端沙盒（`PENGJ_CLOUD_SANDBOX=1`）或非 CI 虚拟机且 `CPU <= 2 核`、总物理内存 `<= 4 GiB` 或可用内存 `< 3 GiB` 时，**严禁本地执行任何编译、测试与静态检查**（包括 `cargo check`/`clippy`/`test`/`nextest`/`build`/`fmt`、`rustfmt`、`rustc`、`just check`/`test`/`gate-check` 等——检查也一律不在本地跑）；本地沙盒仅做读码、改码与 Git 操作，全部检查、编译与测试通过 `devbox --run-id <RUN_ID> sync-exec --workdir . "<cmd>"`（单往返 gzip 增量同步 + 远端执行，免频繁 `git push`）交由云端热机池执行。
     - **按可见性路由 CI**：**公开仓库**推送后直接走自身 GitHub Actions CI；**私有仓库**自动按 `<org>/ci-worker-<repo>` → `<org>/ci-worker` 查找同组织零差异公开代理仓触发验证并轮询原生 Commit Status（`ci/*`）。
     - **按需升级本机 Dagu**：远程 CI 为默认路由；仅当需要 GPU/Vulkan/Win11 真机视觉、Benchmark 或用户明确指定本机时，才经 `references/dagu-remote-runner.md` 调用 Dagu（写代码留云端、共享 `target/`、worktree 失败保留就地复用、串行排队）。
 - **主从协同与写测分离**：主 Agent 仅负责拆解、契约收口与最终汇报；探索、并行纯编码、CI/Dagu 单点验收与独立 diff 审查优先委派子 Agent。严禁多个并行子 Agent 同时编译或并发打 Dagu。
@@ -52,5 +52,5 @@ description: 在可联网的云端沙箱环境中接入并操作 GitHub 仓库�
 
 1. **初始化**：落盘 GitHub（与可选 Dagu）凭证、查询 GitHub 作者信息、按路由表定位或克隆仓库，并执行资源探针（优先 `pengj-templates-cli doctor` / `setup --dry-run`，回退 `free -m` + `df -h .`）。
 2. **进仓读规与追踪**：阅读仓库 `AGENTS.md`、`verify-routing` 及相关技能；非只读任务按仓库规范（或兜底规范）建立 Issue 与工作分支。
-3. **开发与远程验证**：在云端沙箱完成修改与秒级非编译门禁；推送并创建 Draft PR，按 `verify-routing` 交由原生 CI / 同组织 `ci-worker`（或按需 Dagu）完成验收（拉取 GitHub Actions 日志遇 302 重定向务必去掉 `Authorization` 头）。
+3. **开发与远程验证**：在云端沙箱完成代码修改（严禁本地跑任何测试或检查）；迭代期通过 `devbox --run-id <RUN_ID> sync-exec --workdir . "<cmd>"` 单往返增量同步并交由云端热机池执行检查与测试，验收通过后再推送更新 Draft PR（拉取 GitHub Actions 日志遇 302 重定向务必去掉 `Authorization` 头）。
 4. **独立审查与交付闭环**：核查 `git diff` 无逻辑漏洞与敏感信息泄漏，按规范 commit & push、清理沙盒构建产物、完成 PR 转正合并与 Issue 关闭（涉及 Dagu 时清理临时 worktree 与临时 DAG），最后精炼汇报交付链接与验证结果。
