@@ -62,7 +62,7 @@ If it is installed, ask exactly one question:
 
 > Do you want to keep the default triage labels? (recommended: **yes**)
 
-The defaults are the five canonical roles, each label string equal to its name: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. On **yes**, write them as-is. Only if the user says no, usually because their tracker already uses other names (e.g. `bug:triage` for `needs-triage`), collect the overrides so `triage` applies existing labels instead of creating duplicates.
+Workflow readiness uses GitHub native Issue Status (`Backlog`, `Todo`, `In progress`, `In review`), and the exception triage labels are `needs-triage`, `needs-info`, and `ready-for-human` (default issues belong to agents). On **yes**, write them as-is. Only if the user says no, usually because their tracker already uses other names (e.g. `bug:triage` for `needs-triage`), collect the overrides so `triage` applies existing labels instead of creating duplicates.
 
 **Section C: Domain docs.** Default to **single-context** (one `GLOSSARY.md` + `docs/adr/` at the repo root). This fits almost every repo; write it without asking.
 
@@ -179,7 +179,7 @@ Tell the user the setup is complete and which engineering skills will now read f
 
 > 要保留默认的分诊标签吗？（推荐：**是**）
 
-默认即五个规范角色，标签字符串与角色名完全一致：`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`。用户回答**是**时原样写入。只有当用户说不（通常因为他们的 tracker 已经在使用其他命名，例如用 `bug:triage` 对应 `needs-triage`）时，才收集覆盖映射，让 `triage` 复用既有标签而不是新建重复标签。
+工作流状态由 GitHub 原生 Issue Status（`Backlog`、`Todo`、`In progress`、`In review`）承载，例外分诊标签为 `needs-triage`、`needs-info`、`ready-for-human`（默认工单归 Agent）。用户回答**是**时原样写入。只有当用户说不（通常因为他们的 tracker 已经在使用其他命名，例如用 `bug:triage` 对应 `needs-triage`）时，才收集覆盖映射，让 `triage` 复用既有标签而不是新建重复标签。
 
 **C 部分：领域文档布局。** 默认采用**单上下文**（仓库根目录一个 `GLOSSARY.md` + `docs/adr/`）。这适合几乎所有仓库，无需询问直接写入。
 
