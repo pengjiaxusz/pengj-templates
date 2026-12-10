@@ -137,7 +137,7 @@
     ".agents/skills/setup-matt-pocock-skills/issue-tracker-github.md": "7da7c3c5d35cea046d2a5b4322147fa3d83166b51552f5013cd2fc607e23dde0",
     ".agents/skills/setup-matt-pocock-skills/issue-tracker-gitlab.md": "93551dcf6190e5ab1b2eacac4e4f709963ac8fc8e4d30b2d6f2988d63c25fc9e",
     ".agents/skills/setup-matt-pocock-skills/issue-tracker-local.md": "9d322f211798e90b70bd35c170ef7e63617ed213744d3dc57fa6a3f8f820af36",
-    ".agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs": "8115d9beb14186696751da17c836147d2d4b83abe1dfc21f9e80d124cab9a39c",
+    ".agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs": "5e165623906e1f7f09624327b7ee660a1bd265ee283166ddae70ddd2acf8aafd",
     ".agents/skills/setup-matt-pocock-skills/triage-labels.md": "8693d2c9c5c41b3a43d7b5a66acec675ad5bca3fa1c5c288d380ea2018d5b294",
     ".agents/skills/subrepo-sync/EXAMPLES.md": "abd6da499bd8068464ceed746b539aceb918d04af766b3ccfc9b32bbc89d38ff",
     ".agents/skills/subrepo-sync/REFERENCE.md": "64d4b665bb4ec3dc9d0dee8fe54d6b82b121f8b48b4c0b5708d7064b9c78a211",

@@ -1,0 +1,503 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  validateIssueRecord,
+  validateSpecBundle,
+} from "../../templates/agent/.agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(__dirname, "../..");
+const TEMPLATE_SCRIPT = resolve(
+  REPO_ROOT,
+  "templates/agent/.agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs"
+);
+
+function makeEnglishSpecBody(overrides = {}) {
+  const sections = {
+    problem: "Current workflow lacks strict issue body validation.",
+    solution: "Add structured section checks and preflight validation.",
+    stories: "1. As a maintainer, I want invalid specs rejected before creation.",
+    impl: "- Validate required headings and checklist items.",
+    testing: "- Run native Node unit tests via workspace CI.",
+    oos: "- Do not alter unrelated CLI commands.",
+    notes: "- Compatible with existing workflow conventions.",
+    ...overrides,
+  };
+  return [
+    "## Problem Statement",
+    sections.problem,
+    "",
+    "## Solution",
+    sections.solution,
+    "",
+    "## User Stories",
+    sections.stories,
+    "",
+    "## Implementation Decisions",
+    sections.impl,
+    "",
+    "## Testing Decisions",
+    sections.testing,
+    "",
+    "## Out of Scope",
+    sections.oos,
+    "",
+    "## Further Notes",
+    sections.notes,
+  ].join("\n");
+}
+
+function makeChineseSpecBody() {
+  return [
+    "## 问题陈述",
+    "当前流程缺少正文结构校验。",
+    "",
+    "## 解决方案",
+    "补齐正文门禁与写前预检。",
+    "",
+    "## 用户故事",
+    "1. 作为维护者，我希望在创建前拦截不合规规格。",
+    "",
+    "## 实现决策",
+    "- 校验 7 节二级标题。",
+    "",
+    "## 测试决策",
+    "- 使用原生测试套件回归验证。",
+    "",
+    "## 范围之外",
+    "- 不改动无关命令。",
+    "",
+    "## 补充说明",
+    "- 保持脚本纯英文源码。",
+  ].join("\n");
+}
+
+function makeMixedSpecBody() {
+  return [
+    "## 问题陈述（Problem Statement）",
+    "当前流程缺少正文结构校验。",
+    "",
+    "## 解决方案（Solution）",
+    "补齐正文门禁与写前预检。",
+    "",
+    "## 用户故事（User Stories）",
+    "1. 作为维护者，我希望在创建前拦截不合规规格。",
+    "",
+    "## 实现决策（Implementation Decisions）",
+    "- 校验 7 节二级标题。",
+    "",
+    "## 测试决策（Testing Decisions）",
+    "- 使用原生测试套件回归验证。",
+    "",
+    "## 范围之外（Out of Scope）",
+    "- 不改动无关命令。",
+    "",
+    "## 补充说明（Further Notes）",
+    "- 保持脚本纯英文源码。",
+  ].join("\n");
+}
+
+function makeTicketBody({ includeParent = true, criteria = "- [ ] First verifiable criterion" } = {}) {
+  const parts = [];
+  if (includeParent) {
+    parts.push("## Parent", "", "#314", "");
+  }
+  parts.push(
+    "## What to build",
+    "",
+    "Implement deterministic validation gates for issues.",
+    "",
+    "## Acceptance criteria",
+    "",
+    criteria
+  );
+  return parts.join("\n");
+}
+
+test("gh-issue-ops.mjs source contains zero literal Han characters", () => {
+  const src = readFileSync(TEMPLATE_SCRIPT, "utf8");
+  assert.equal(/\p{Script=Han}/u.test(src), false, "Script source must not contain literal Han characters");
+});
+
+test("Spec body validation accepts English, Chinese, and mixed bilingual 7-section headings", () => {
+  for (const [label, body] of [
+    ["English", makeEnglishSpecBody()],
+    ["Chinese", makeChineseSpecBody()],
+    ["Mixed", makeMixedSpecBody()],
+  ]) {
+    const res = validateIssueRecord({
+      title: "spec(agent): add issue body gate",
+      body,
+      labels: ["spec"],
+      status: "Todo",
+    });
+    assert.equal(res.ok, true, `${label} spec should pass, got: ${res.violations.join("; ")}`);
+  }
+});
+
+test("Spec body validation rejects missing required sections and unnumbered user stories", () => {
+  const missingSectionBody = makeEnglishSpecBody().replace("## Out of Scope", "## Extra");
+  const missingRes = validateIssueRecord({
+    title: "spec(agent): missing section",
+    body: missingSectionBody,
+    labels: ["spec"],
+    status: "Todo",
+  });
+  assert.equal(missingRes.ok, false);
+  assert.ok(
+    missingRes.violations.some((v) => v.includes("Out of Scope")),
+    `Expected missing Out of Scope violation, got: ${missingRes.violations.join("; ")}`
+  );
+
+  const unnumberedStoriesBody = makeEnglishSpecBody({
+    stories: "- As a user, I want unnumbered bullets to fail.",
+  });
+  const storyRes = validateIssueRecord({
+    title: "spec(agent): unnumbered stories",
+    body: unnumberedStoriesBody,
+    labels: ["spec"],
+    status: "Todo",
+  });
+  assert.equal(storyRes.ok, false);
+  assert.ok(
+    storyRes.violations.some((v) => v.includes("User Stories")),
+    `Expected User Stories violation, got: ${storyRes.violations.join("; ")}`
+  );
+});
+
+test("Spec --draft option exempts 7-section and numbered user story checks", () => {
+  const res = validateIssueRecord(
+    {
+      title: "spec(agent): early QA draft",
+      body: "Collecting open questions before finalizing the spec.",
+      labels: ["spec"],
+      status: "Backlog",
+    },
+    { draft: true }
+  );
+  assert.equal(res.ok, true, `Draft spec should pass, got: ${res.violations.join("; ")}`);
+});
+
+test("Standalone ticket requires What to build and Acceptance criteria with checklist, without requiring Parent or [i/N]", () => {
+  const okUnchecked = validateIssueRecord({
+    title: "feat(agent): standalone feature ticket",
+    body: makeTicketBody({ includeParent: false, criteria: "- [ ] Works as expected" }),
+    labels: ["ticket:feat"],
+    status: "Todo",
+  });
+  assert.equal(okUnchecked.ok, true, `Standalone ticket should pass: ${okUnchecked.violations.join("; ")}`);
+
+  const okChecked = validateIssueRecord({
+    title: "fix(agent): completed standalone ticket",
+    body: makeTicketBody({ includeParent: false, criteria: "- [x] Already verified" }),
+    labels: ["ticket:fix"],
+    status: "Done",
+    assignees: ["alice"],
+  });
+  assert.equal(okChecked.ok, true, `Checked criterion should pass: ${okChecked.violations.join("; ")}`);
+
+  const missingChecklist = validateIssueRecord({
+    title: "feat(agent): missing checklist",
+    body: makeTicketBody({ includeParent: false, criteria: "- plain bullet without checkbox" }),
+    labels: ["ticket:feat"],
+    status: "Todo",
+  });
+  assert.equal(missingChecklist.ok, false);
+  assert.ok(
+    missingChecklist.violations.some((v) => v.includes("Acceptance criteria")),
+    `Expected checklist violation, got: ${missingChecklist.violations.join("; ")}`
+  );
+
+  const missingBuild = validateIssueRecord({
+    title: "feat(agent): missing what to build",
+    body: "## Acceptance criteria\n\n- [ ] Something",
+    labels: ["ticket:feat"],
+    status: "Todo",
+  });
+  assert.equal(missingBuild.ok, false);
+  assert.ok(
+    missingBuild.violations.some((v) => v.includes("What to build")),
+    `Expected What to build violation, got: ${missingBuild.violations.join("; ")}`
+  );
+});
+
+test("Sub-ticket requires [i/N], denominator match, and ## Parent section", () => {
+  const missingParentAndIndex = validateIssueRecord(
+    {
+      title: "feat(agent): missing sub-ticket index",
+      body: makeTicketBody({ includeParent: false }),
+      labels: ["ticket:feat"],
+      status: "Todo",
+    },
+    { requireSubTicketIndex: true, expectedSubTicketTotal: 2 }
+  );
+  assert.equal(missingParentAndIndex.ok, false);
+  assert.ok(missingParentAndIndex.violations.some((v) => v.includes("[i/N]")));
+  assert.ok(missingParentAndIndex.violations.some((v) => v.includes("Parent")));
+
+  const wrongDenominator = validateIssueRecord(
+    {
+      title: "feat(agent): [1/3] mismatched denominator",
+      body: makeTicketBody({ includeParent: true }),
+      labels: ["ticket:feat"],
+      status: "Todo",
+    },
+    { requireSubTicketIndex: true, expectedSubTicketTotal: 2 }
+  );
+  assert.equal(wrongDenominator.ok, false);
+  assert.ok(
+    wrongDenominator.violations.some((v) => v.includes("denominator") || v.includes("expected 2")),
+    `Expected denominator mismatch violation, got: ${wrongDenominator.violations.join("; ")}`
+  );
+
+  const validSub = validateIssueRecord(
+    {
+      title: "feat(agent): [1/2] valid sub-ticket",
+      body: makeTicketBody({ includeParent: true }),
+      labels: ["ticket:feat"],
+      status: "Todo",
+    },
+    { requireSubTicketIndex: true, expectedSubTicketTotal: 2 }
+  );
+  assert.equal(validSub.ok, true, `Valid sub-ticket should pass: ${validSub.violations.join("; ")}`);
+});
+
+test("validateSpecBundle rejects empty sub-issues when spec status is not Backlog", () => {
+  const baseSpec = {
+    number: 314,
+    title: "spec(agent): active spec without sub-issues",
+    body: makeEnglishSpecBody(),
+    labels: ["spec"],
+    assignees: ["alice"],
+  };
+
+  const backlogRes = validateSpecBundle({ ...baseSpec, status: "Backlog" }, []);
+  assert.equal(backlogRes.ok, true, `Backlog spec with 0 sub-issues should pass: ${backlogRes.spec.violations.join("; ")}`);
+
+  const todoRes = validateSpecBundle({ ...baseSpec, status: "Todo" }, []);
+  assert.equal(todoRes.ok, false);
+  assert.ok(
+    todoRes.spec.violations.some((v) => v.includes("sub-issue")),
+    `Expected empty sub-issues violation for Todo spec, got: ${todoRes.spec.violations.join("; ")}`
+  );
+
+  const inProgressRes = validateSpecBundle({ ...baseSpec, status: "In progress" }, []);
+  assert.equal(inProgressRes.ok, false);
+  assert.ok(inProgressRes.spec.violations.some((v) => v.includes("sub-issue")));
+});
+
+test("Narrow source-path rule rejects concrete source file paths and allows safe expressions and excluded sections", () => {
+  const withConcretePath = validateIssueRecord({
+    title: "feat(agent): concrete path violation",
+    body: makeTicketBody({
+      includeParent: false,
+      criteria: "- [ ] Update crates/core/src/i18n_audit.rs to add checks",
+    }),
+    labels: ["ticket:feat"],
+    status: "Todo",
+  });
+  assert.equal(withConcretePath.ok, false);
+  assert.ok(
+    withConcretePath.violations.some((v) => v.includes("crates/core/src/i18n_audit.rs")),
+    `Expected concrete path violation, got: ${withConcretePath.violations.join("; ")}`
+  );
+
+  const withConfigPath = validateIssueRecord({
+    title: "spec(agent): config path violation",
+    body: makeEnglishSpecBody({
+      impl: "- Edit .github/workflows/ci.yml directly.",
+    }),
+    labels: ["spec"],
+    status: "Todo",
+  });
+  assert.equal(withConfigPath.ok, false);
+  assert.ok(withConfigPath.violations.some((v) => v.includes(".github/workflows/ci.yml")));
+
+  const allowedBody = [
+    makeEnglishSpecBody({
+      problem: "Support CI/CD pipelines, en/zh parity, and [1/3] tracking without false positives.",
+      solution:
+        "See https://github.com/org/repo/blob/main/crates/core/src/lib.rs and run node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec 314.",
+      impl: [
+        "- Prototype snippet:",
+        "```js",
+        "// crates/core/src/engine.rs and tools/tests/demo.test.mjs inside code fence are allowed",
+        "```",
+      ].join("\n"),
+      notes: "- Historical reference: crates/core/src/i18n_audit.rs and templates/agent/layer.toml.",
+    }),
+    "",
+    "## Original Idea",
+    "Initial draft mentioned src/main.rs and docs/guide.md.",
+  ].join("\n");
+
+  const allowedRes = validateIssueRecord({
+    title: "spec(agent): safe slash expressions and exclusions",
+    body: allowedBody,
+    labels: ["spec"],
+    status: "Todo",
+  });
+  assert.equal(allowedRes.ok, true, `Safe expressions should pass, got: ${allowedRes.violations.join("; ")}`);
+
+  const allowedZhExclusions = [
+    makeMixedSpecBody(),
+    "- 补充说明里的 crates/core/src/i18n_audit.rs 允许出现。",
+    "",
+    "## 原始想法（Original Idea）",
+    "最初草稿提到 src/lib.rs 与 config/app.toml。",
+  ].join("\n");
+
+  const allowedZhRes = validateIssueRecord({
+    title: "spec(agent): chinese excluded sections",
+    body: allowedZhExclusions,
+    labels: ["spec"],
+    status: "Todo",
+  });
+  assert.equal(allowedZhRes.ok, true, `Chinese excluded sections should pass: ${allowedZhRes.violations.join("; ")}`);
+});
+
+test("create-issue fails fast locally without network when preflight validation fails", () => {
+  let failed = false;
+  let stdout = "";
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        TEMPLATE_SCRIPT,
+        "create-issue",
+        "--title",
+        "spec(agent): incomplete spec",
+        "--body",
+        "Only one paragraph without required sections.",
+        "--labels",
+        "spec",
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GH_ISSUE_OPS_TRANSPORT: "fetch",
+          GH_TOKEN: "",
+          GITHUB_TOKEN: "",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      }
+    );
+  } catch (err) {
+    failed = true;
+    stdout = String(err.stdout || "");
+    assert.notEqual(err.status, 0);
+  }
+  assert.equal(failed, true, "create-issue should exit non-zero on preflight failure");
+  const parsed = JSON.parse(stdout);
+  assert.equal(parsed.ok, false);
+  assert.ok(Array.isArray(parsed.violations) && parsed.violations.length > 0);
+  assert.ok(
+    !parsed.violations.some((v) => v.includes("Native Issue Status")),
+    `Status check should be skipped when --status is omitted, got: ${parsed.violations.join("; ")}`
+  );
+});
+
+test("create-issue preflight enforces --sub-ticket and --status rules when provided", () => {
+  let failed = false;
+  let stdout = "";
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        TEMPLATE_SCRIPT,
+        "create-issue",
+        "--title",
+        "feat(agent): missing index for sub-ticket",
+        "--body",
+        makeTicketBody({ includeParent: false }),
+        "--labels",
+        "ticket:feat",
+        "--sub-ticket",
+        "--status",
+        "In progress",
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GH_ISSUE_OPS_TRANSPORT: "fetch",
+          GH_TOKEN: "",
+          GITHUB_TOKEN: "",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      }
+    );
+  } catch (err) {
+    failed = true;
+    stdout = String(err.stdout || "");
+    assert.notEqual(err.status, 0);
+  }
+  assert.equal(failed, true);
+  const parsed = JSON.parse(stdout);
+  assert.equal(parsed.ok, false);
+  assert.ok(parsed.violations.some((v) => v.includes("[i/N]")));
+  assert.ok(parsed.violations.some((v) => v.includes("Parent")));
+  assert.ok(parsed.violations.some((v) => v.includes("assignee")));
+});
+
+test("validateSpecBundle enforces sub-ticket denominator match against linked sub-issue count", () => {
+  const spec = {
+    number: 314,
+    title: "spec(agent): linked sub-tickets check",
+    body: makeEnglishSpecBody(),
+    labels: ["spec"],
+    status: "In progress",
+    assignees: ["alice"],
+  };
+  const goodSubs = [
+    {
+      number: 315,
+      title: "feat(agent): [1/2] first ticket",
+      body: makeTicketBody({ includeParent: true }),
+      labels: ["ticket:feat"],
+      status: "In progress",
+      assignees: ["alice"],
+    },
+    {
+      number: 316,
+      title: "docs(agent): [2/2] second ticket",
+      body: makeTicketBody({ includeParent: true }),
+      labels: ["ticket:docs"],
+      status: "Todo",
+      assignees: [],
+    },
+  ];
+  const goodRes = validateSpecBundle(spec, goodSubs);
+  assert.equal(goodRes.ok, true, `Valid bundle should pass: ${JSON.stringify(goodRes)}`);
+
+  const badSubs = [
+    goodSubs[0],
+    {
+      ...goodSubs[1],
+      title: "docs(agent): [2/3] wrong total",
+    },
+  ];
+  const badRes = validateSpecBundle(spec, badSubs);
+  assert.equal(badRes.ok, false);
+  assert.equal(badRes.tickets[1].ok, false);
+  assert.ok(badRes.tickets[1].violations.some((v) => v.includes("expected 2")));
+});
+
+test("create-issue --draft allows draft spec preflight without 7 sections", () => {
+  const res = validateIssueRecord(
+    {
+      title: "spec(agent): incremental QA draft",
+      body: "Draft notes only.",
+      labels: ["spec"],
+      status: "",
+    },
+    { requireStatus: false, draft: true }
+  );
+  assert.equal(res.ok, true, `Draft create-issue preflight should pass: ${res.violations.join("; ")}`);
+});
