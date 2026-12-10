@@ -217,6 +217,26 @@ jobs:
         with:
           shared-key: ${{ needs.prepare-release.outputs.archive_prefix }}-release-${{ matrix.id }}
           cache-on-failure: true
+      - name: 注入发版标签版本号至构建工作区 Cargo.toml
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          VER="$(printf '%s' "$TAG" | sed 's/^v//')"
+          if [ -f Cargo.toml ] && printf '%s' "$VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'; then
+            python3 - "$VER" << 'EOF'
+          import re, sys
+          ver = sys.argv[1]
+          with open("Cargo.toml", "r", encoding="utf-8") as f:
+              text = f.read()
+          updated, n = re.subn(r'(?m)^version\s*=\s*"[^"]+"', f'version = "{ver}"', text, count=1)
+          if n == 1:
+              with open("Cargo.toml", "w", encoding="utf-8") as f:
+                  f.write(updated)
+              print(f"已注入构建版本: {ver}")
+          EOF
+          fi
       - name: 构建主二进制产物
         run: cargo build --release -p ${{ inputs.package_name }} --target ${{ matrix.rust_target }}
       - name: 执行可选额外构建命令

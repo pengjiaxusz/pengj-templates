@@ -182,7 +182,8 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(release.contains("tools/install.ps1"));
     assert!(release.contains("tools/install.sh"));
     assert!(release.contains("prerelease"));
-    assert!(release.contains("Cargo.lock"));
+    assert!(release.contains("tag_name:"));
+    assert!(!release.contains("release-please-action"));
     assert!(release.contains("CARGO_TERM_QUIET:"));
 
     let live_devbox = std::fs::read_to_string(wf_dir.join("live-desktop-reusable.yml"))
