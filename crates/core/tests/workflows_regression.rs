@@ -307,7 +307,7 @@ fn visual_delivery_template_renders_cleanly_in_both_languages() {
             .expect("应生成 .github/visual-manifest.toml");
         assert!(manifest.contains("ui_paths"));
         assert!(manifest.contains("[[scenes]]"));
-        assert!(manifest.contains("os = "windows""));
+        assert!(manifest.contains(r#"os = "windows""#));
 
         let preview = std::fs::read_to_string(proj.join(".github/workflows/visual-preview.yml"))
             .expect("应生成 .github/workflows/visual-preview.yml");
