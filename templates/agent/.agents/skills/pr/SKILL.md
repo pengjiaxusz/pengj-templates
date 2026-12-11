@@ -165,9 +165,12 @@ You may use one of these, you may use several, it is unlikely you will use all o
 
 Concrete evidence that the change works. Show a before and after.
 
-Screenshots are S-tier - when the environment is set up for it and the change is visual.
-
-Execution-based evidence is A-tier. Test results, console output. Show the exact test that now fails and passes, using pseudocode.
+- **UI / Layout / Rendering / Interaction PRs (Mandatory when matching `.github/visual-manifest.toml` `ui_paths`)**:
+  - Deliver **1–3 curated native `user-attachments` visuals** via `gh >= v2.107.0 --attach` (Before/After PNG comparison `< 10 MiB`, or H.264 MP4 `yuv420p`, `<= 20s`, `15–30fps`, `<= 10 MiB` with bare URL on its own line—never draft release `untagged-*` links).
+  - For hitbox, focus, drag, or avoidance changes, include **1 dual-frame diagnostic overlay PNG** (clean final frame + semi-transparent click/drag trajectory or hitbox overlay).
+  - Capture on **Cloud Desktop Live DevBox (software-rasterized real OS desktop)** with pre-capture sanitization (clear screen / target window only, zero tokens/secrets); reserve **Physical GPU Machine (L4)** notes strictly for GPU-hardware-dependent items.
+  - Pure non-visual refactors touching `ui_paths` must state `[skip-visual: <reason>]` explicitly; repeat iterations update the single visual comment in place (`--edit-last`) instead of stacking comments.
+- **Execution-based evidence** is A-tier for non-visual changes: test results, console output. Show the exact test that now fails and passes, using pseudocode.
 
 ### Merge Danger
 
@@ -325,9 +328,12 @@ function expandSkill(command: string): string {
 
 证明改动确实生效的具体证据，展示改动前后对比。
 
-当环境具备条件且改动涉及视觉表现时，截图是 S 级证据。
-
-基于执行的证据是 A 级证据：测试结果、控制台输出。用伪代码或真实片段展示原本失败、如今通过的具体测试。
+- **UI / 布局 / 渲染 / 交互类 PR（命中 `.github/visual-manifest.toml` `ui_paths` 时强制）**：
+  - 通过 `gh >= v2.107.0 --attach` 交付 **1–3 个精选 GitHub 原生 `user-attachments` 视觉证据**（Before/After PNG 对比图 `< 10 MiB`，或 H.264 MP4 `yuv420p`、`<= 20s`、`15–30fps`、`<= 10 MiB`，裸链接独占一行；严禁使用草稿 Release `untagged-*` 链接）。
+  - 热区、焦点、拖拽或避让改动额外附 **1 张“干净成品图 + 半透明轨迹/热区叠加”双帧诊断 PNG**。
+  - 在**云端桌面热机（软光栅实机 / Live DevBox）**采集并严格执行采集前脱敏（清屏且仅留目标窗口，禁令牌入镜）；仅涉及物理 GPU 驱动/解码/高刷等硬件项时才标注**物理显卡实机（L4 硬件实机）**待验项。
+  - 命中 `ui_paths` 的纯重构无视觉变化改动须显式声明 `[skip-visual: <理由>]`；同 PR 多轮迭代原地编辑更新唯一视觉评论（`--edit-last`），禁止盖楼。
+- **非视觉改动**使用基于执行的 A 级证据：测试结果、控制台输出，用伪代码或真实片段展示原本失败、如今通过的具体测试。
 
 ### Merge Danger（合并风险）
 
