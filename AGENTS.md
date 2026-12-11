@@ -36,7 +36,8 @@
 ## 验证与文档
 
 - 常规验证：按 `.agents/skills/git-workflow` 与 `.agents/skills/verify-routing` 执行（高配本机跑 `just ci` / `cargo nextest run`；免编译环境一律走公开仓 GitHub Actions CI）。
-- 根 `README.md`（英文）与 `README.zh-CN.md`（中文）保持 1:1 同步；`docs/architecture/**` 与 `templates/README.md` 保持中文；纯文档改动跳过 CI，`templates/**` 改动必触发构建；发布走 `.github/workflows/release.yml`（手动指定 tag 发版），下游纳管仓库统一通过受管 `.pengj-templates/just/release.just`（`just release` / `just release-draft` / `just release-dry`）按所选模板层自动路由至代理仓 `release-run.yml` 或本仓 `release.yml`。
+- 根 `README.md`（英文）与 `README.zh-CN.md`（中文）保持 1:1 同步；`docs/architecture/**` 与 `templates/README.md` 保持中文；纯文档改动跳过 CI，`templates/**` 改动必触发构建；下游纳管仓库统一通过受管 `.pengj-templates/just/release.just`（`just release` / `just release-draft` / `just release-dry`）按所选模板层自动路由至代理仓 `release-run.yml` 或本仓 `release.yml`。
+- 公开仓手动发版走 `.github/workflows/release.yml`（委托 `.github/workflows/release-manual-reusable.yml` 手动指定 tag 发版），支持可选 `draft`、`dry_run`、`delta_enabled`（`K=3` 滑动窗口，配套 `tools/release_delta.py`）与自定义打包/资产收集钩子。
 
 <!-- PENGJ_TEMPLATE_START -->
 
