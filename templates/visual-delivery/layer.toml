@@ -1,5 +1,5 @@
 name = "Visual Delivery"
-description = "跨仓无 PC 网页端视觉交付与按需热机交互验收：提供 .github/visual-manifest.toml 声明式视觉场景清单模板（受管说明块 + 冻结项目配置）与 /preview 评论触发及 workflow_dispatch 按需热机工作流模板"
+description = "跨仓无 PC 网页端视觉交付：提供 .github/visual-manifest.toml 声明式视觉场景清单模板（受管说明块 + 冻结项目配置），配套服务端视觉证据门禁与 qa-accept 视觉验收技能"
 depends = ["common", "ci"]
 
 # 联动声明：启用视觉交付层时同步启用 qa-accept 技能

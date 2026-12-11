@@ -1,9 +1,9 @@
-# 声明式视觉交付契约与按需热机交互验收规范
+# 声明式视觉交付契约规范
 
 > 关联主地图：`pengjiaxusz/pengj-templates#323`（已锁定决策 `#326`–`#330`）
 > 关联父 Spec：`pengjiaxusz/pengj-templates#331`
 
-本文档定义跨仓无 PC 网页端视觉交付与按需热机（Web VNC）交互验收的统一契约，供所有业务仓通过 `visual-delivery` 模板层与 `gate.yml` / `qa-accept` / `autopilot` / `pr` 技能协同消费。
+本文档定义跨仓无 PC 网页端异步视觉交付的统一契约，供所有业务仓通过 `visual-delivery` 模板层与 `gate.yml` / `qa-accept` / `autopilot` / `pr` 技能协同消费。
 
 ---
 
@@ -75,8 +75,6 @@
 
 ---
 
-## 6. 按需网页直连热机交互验收（`/preview`）
+## 6. 职责边界说明
 
-- **触发入口**：在 PR / Issue 评论回复 `/preview` 默认拉起 **Windows 2025 云端桌面热机（VDD 1080p 副屏）**；仅当需要验证 Linux 行为时显式回复 `/preview linux`；同步提供 `workflow_dispatch` 备用入口（默认 `windows`）。
-- **鉴权与零日志泄漏**：复用 `cloudflared` 隧道与控制桥 `/vnc` 反向代理，每次会话签发 **256-bit 一次性令牌（OTK）**，首次访问立即换发 `HttpOnly/Secure/SameSite=Strict` Cookie 并销毁原 OTK；**严禁**在公开代理仓或公开工作流日志中输出访问 URL 或 OTK。
-- **租约隔离与生命周期**：复用热机池 `owner` 租约标记 `human:<actor>`（如 `human:pengjiaxusz`），与 `autopilot` 并发 Worker 自动隔离；默认单次租期 **20 分钟**，WebSocket 活跃自动保活，无操作 **10 分钟**或手动结束会话后立即终止 VNC、清空凭据并归还热机。若回退 `github-relay`，明确提示不支持 Web VNC 并回退至录屏/截图模式。
+云端按需网页直连预览由 `pengj-cloud-agent` 统一承载，不纳入业务仓模板。

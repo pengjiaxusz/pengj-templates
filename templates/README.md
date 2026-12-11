@@ -33,9 +33,9 @@
 - `worktree` 层把共享编译目录定为**主工作树的 `target/`**（`git worktree list --porcelain` 的第一条，同一仓库的所有工作树推出同一个值，推导逻辑只在 `crates/core/src/worktree.rs`），并由构建配方注入 `CARGO_TARGET_DIR` 到链接工作树。配方通过 `pengj-templates-cli worktree target-dir` 取值，不自己拼路径；**不要**把 `target-dir` 写进 `.cargo/config.toml`（结构化合并遇到同名表头会整文件不写盘）。共享的只有中间产物：最终二进制跨工作树互相覆盖，隔离由项目自理（写进 AGENTS.md 红线，模板不实现）；在主工作树里 `cargo clean` 会清掉所有工作树的中间产物（ADR 0004）。`just wt-create <name>` 建在主工作树同级并复用 `repo init` 补子模块。
 - 两个层互不依赖，各自只在被勾选时产出；层专属技能可以放在该层自己的 `.agents/skills/<name>/`（如 `templates/worktree/.agents/skills/worktree/`），不勾该层就零影响。
 
-## 视觉交付与按需热机交互验收（`visual-delivery`）
+## 视觉交付（`visual-delivery`）
 
-- `visual-delivery` 层依赖 `common`、`ci`，并通过 `layer.toml` 声明式联动 `qa-accept` 技能；产出 `.github/visual-manifest.toml`（列入 `update_ignore`：顶部双语受管说明块随模板刷新、块下 `ui_paths` / `[defaults]` / `[overlay]` / `[[scenes]]` 归项目所有）与 `.github/workflows/visual-preview.yml`（支持 PR/Issue 评论 `/preview` 默认拉起 Windows 2025 云端桌面热机、`/preview linux` 显式切换，以及 `workflow_dispatch` 备用入口；严格禁止在公开日志打印 URL/OTK）。
+- `visual-delivery` 层依赖 `common`、`ci`，并通过 `layer.toml` 声明式联动 `qa-accept` 技能；产出 `.github/visual-manifest.toml`（列入 `update_ignore`：顶部双语受管说明块随模板刷新、块下 `ui_paths` / `[defaults]` / `[overlay]` / `[[scenes]]` 归项目所有）；云端按需网页直连预览由 `pengj-cloud-agent` 统一承载，不纳入业务仓模板。
 - 配套 `ci` 层 `gate.yml` 与 `.github/workflows/gate-reusable.yml` 均内置基于 `.github/visual-manifest.toml` `ui_paths` 的服务端视觉门禁：未配置清单或改动未命中 `ui_paths` 时自动放行；命中时校验 PR 正文或评论存在 GitHub 原生 `user-attachments` 链接（`gh >= v2.107.0 --attach`），纯重构支持 `[skip-visual: <理由>]` 显式豁免。完整契约见 `docs/spec/visual-delivery-manifest.md`。
 
 ## 增量更新发布（`delta-release`）
