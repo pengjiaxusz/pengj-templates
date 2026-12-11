@@ -6879,6 +6879,7 @@ body
             "worktree",
             "ci-worker",
             "delta-release",
+            "visual-delivery",
         ]
         .iter()
         .map(|s| (*s).to_string())
