@@ -1,0 +1,145 @@
+name: {% if options["skill_lang"] | default("zh") == "en" %}On-Demand Visual Preview (Live DevBox Web VNC){% else %}按需网页直连热机交互预览（Web VNC）{% endif %}
+
+# {% if options["skill_lang"] | default("zh") == "en" %}Triggered by `/preview` (default: Windows 2025) or `/preview linux` in PR/Issue comments, or manually via `workflow_dispatch`.{% else %}支持在 PR / Issue 评论回复 `/preview`（默认 Windows 2025）或 `/preview linux` 显式切换，或通过 `workflow_dispatch` 手动触发。{% endif %}
+# {% if options["skill_lang"] | default("zh") == "en" %}Security redline: NEVER print Web VNC URLs or one-time tokens (OTK) into public proxy workflow logs; OTK is burn-after-read (exchanged for an HttpOnly Cookie) and delivered exclusively via private channel.{% else %}安全红线：严禁在公开代理仓或公开工作流日志中打印 Web VNC URL 或一次性令牌（OTK）；OTK 阅后即焚换发 HttpOnly Cookie，仅经由私有通道或目标仓受控评论下发。{% endif %}
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      os_mode:
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Target Cloud Desktop Live DevBox OS (default: windows){% else %}目标云端桌面热机系统（默认 windows）{% endif %}"
+        required: false
+        type: choice
+        default: "windows"
+        options:
+          - windows
+          - linux
+      ref:
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Git ref/branch/SHA to preview (empty = default branch){% else %}待预览的分支或提交 SHA（留空取默认分支）{% endif %}"
+        required: false
+        type: string
+        default: ""
+      lease_minutes:
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Human lease duration in minutes (default: 20){% else %}人工接管租期（分钟，默认 20）{% endif %}"
+        required: false
+        type: string
+        default: "20"
+      idle_timeout_minutes:
+        description: "{% if options["skill_lang"] | default("zh") == "en" %}Auto-reclaim idle timeout in minutes (default: 10){% else %}无操作自动回收超时（分钟，默认 10）{% endif %}"
+        required: false
+        type: string
+        default: "10"
+
+concurrency:
+  group: {% raw %}visual-preview-${{ github.actor }}-${{ github.event.issue.number || github.run_id }}{% endraw %}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: read
+
+jobs:
+  parse_trigger:
+    name: {% if options["skill_lang"] | default("zh") == "en" %}Parse /preview trigger{% else %}解析 /preview 触发指令{% endif %}
+    if: {% raw %}github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) && startsWith(github.event.comment.body, '/preview')){% endraw %}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: {% raw %}${{ steps.parse.outputs.should_run }}{% endraw %}
+      os_mode: {% raw %}${{ steps.parse.outputs.os_mode }}{% endraw %}
+      target_ref: {% raw %}${{ steps.parse.outputs.target_ref }}{% endraw %}
+      lease_owner: {% raw %}${{ steps.parse.outputs.lease_owner }}{% endraw %}
+      lease_minutes: {% raw %}${{ steps.parse.outputs.lease_minutes }}{% endraw %}
+      idle_minutes: {% raw %}${{ steps.parse.outputs.idle_minutes }}{% endraw %}
+      issue_number: {% raw %}${{ steps.parse.outputs.issue_number }}{% endraw %}
+    steps:
+      - name: {% if options["skill_lang"] | default("zh") == "en" %}Resolve OS mode, ref & human lease owner{% else %}解析系统模式、目标分支与人工租约标识{% endif %}
+        id: parse
+        env:
+          EVENT_NAME: {% raw %}${{ github.event_name }}{% endraw %}
+          COMMENT_BODY: {% raw %}${{ github.event.comment.body || '' }}{% endraw %}
+          INPUT_OS: {% raw %}${{ inputs.os_mode || 'windows' }}{% endraw %}
+          INPUT_REF: {% raw %}${{ inputs.ref || '' }}{% endraw %}
+          INPUT_LEASE: {% raw %}${{ inputs.lease_minutes || '20' }}{% endraw %}
+          INPUT_IDLE: {% raw %}${{ inputs.idle_timeout_minutes || '10' }}{% endraw %}
+          ACTOR: {% raw %}${{ github.actor }}{% endraw %}
+          DEFAULT_BRANCH: {% raw %}${{ github.event.repository.default_branch }}{% endraw %}
+          ISSUE_NUMBER: {% raw %}${{ github.event.issue.number || '' }}{% endraw %}
+          IS_PR: {% raw %}${{ github.event.issue.pull_request != null && 'true' || 'false' }}{% endraw %}
+          REPO: {% raw %}${{ github.repository }}{% endraw %}
+          GH_TOKEN: {% raw %}${{ github.token }}{% endraw %}
+        run: |
+          python3 - << 'PY'
+          import json, os, re, urllib.request
+
+          event_name = os.environ["EVENT_NAME"]
+          actor = os.environ["ACTOR"]
+          default_branch = os.environ["DEFAULT_BRANCH"]
+          lease_owner = f"human:{actor}"
+          os_mode = "windows"
+          target_ref = default_branch
+          lease_minutes = "20"
+          idle_minutes = "10"
+          should_run = "false"
+          issue_number = os.environ.get("ISSUE_NUMBER", "").strip()
+
+          if event_name == "workflow_dispatch":
+              os_mode = (os.environ.get("INPUT_OS") or "windows").strip().lower()
+              if os_mode not in ("windows", "linux"):
+                  raise SystemExit(f"Unsupported os_mode: {os_mode}")
+              target_ref = (os.environ.get("INPUT_REF") or "").strip() or default_branch
+              lease_minutes = (os.environ.get("INPUT_LEASE") or "20").strip()
+              idle_minutes = (os.environ.get("INPUT_IDLE") or "10").strip()
+              should_run = "true"
+          elif event_name == "issue_comment":
+              first_line = (os.environ.get("COMMENT_BODY") or "").strip().splitlines()[0].strip()
+              m = re.match(r"^/preview(?:\s+(windows|linux))?(?:\s+([A-Za-z0-9._/-]+))?\s*$", first_line, re.I)
+              if m:
+                  should_run = "true"
+                  os_mode = (m.group(1) or "windows").lower()
+                  explicit_ref = m.group(2)
+                  if explicit_ref:
+                      target_ref = explicit_ref
+                  elif os.environ.get("IS_PR") == "true" and issue_number:
+                      req = urllib.request.Request(
+                          f"https://api.github.com/repos/{os.environ['REPO']}/pulls/{issue_number}",
+                          headers={
+                              "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                              "Accept": "application/vnd.github+json",
+                          },
+                      )
+                      with urllib.request.urlopen(req, timeout=15) as resp:
+                          pr = json.loads(resp.read().decode("utf-8"))
+                          target_ref = pr["head"]["sha"]
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              for k, v in {
+                  "should_run": should_run,
+                  "os_mode": os_mode,
+                  "target_ref": target_ref,
+                  "lease_owner": lease_owner,
+                  "lease_minutes": lease_minutes,
+                  "idle_minutes": idle_minutes,
+                  "issue_number": issue_number,
+              }.items():
+                  fh.write(f"{k}={v}\n")
+          PY
+
+  preview_desktop:
+    name: {% if options["skill_lang"] | default("zh") == "en" %}Launch Cloud Desktop Live DevBox{% else %}拉起云端桌面热机预览会话{% endif %}
+    needs: parse_trigger
+    if: {% raw %}needs.parse_trigger.outputs.should_run == 'true'{% endraw %}
+    uses: pengjiaxusz/pengj-templates/.github/workflows/live-desktop-reusable.yml@main
+    with:
+      os_mode: {% raw %}${{ needs.parse_trigger.outputs.os_mode }}{% endraw %}
+      enable_desktop: "true"
+      project_slug: {{ project_slug }}
+      submodules: "{% if "subrepo" in layers %}true{% else %}false{% endif %}"
+      enable_lavapipe: true
+      enable_vdd: true
+      transport: "auto"
+      # {% if options["skill_lang"] | default("zh") == "en" %}Human Web VNC session lease: 20m default duration, 10m idle auto-reclaim; zero URL/OTK output in logs.{% else %}人工 Web VNC 租约隔离：默认租期 20 分钟、无操作 10 分钟自动回收，严禁在日志中打印访问 URL 或 OTK。{% endif %}
+      idle_timeout_minutes: "15"
+      max_duration_minutes: {% raw %}${{ needs.parse_trigger.outputs.lease_minutes }}{% endraw %}

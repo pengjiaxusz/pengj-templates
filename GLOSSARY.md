@@ -104,6 +104,24 @@ _避免使用_：CI 中继、构建代理、代理工作流
 目标私有仓库内 `.pengj-templates/ci-worker.toml` 声明的远程作业定义，是 CI 代理仓动态调度的单一事实源。
 _避免使用_：worker 配置、远程作业表
 
+## 视觉交付与交互验收（Visual Delivery & Interactive Acceptance）
+
+**云端桌面热机（软光栅实机 / Live DevBox）**：
+运行在云端 CI Runner（Windows 2025 VDD 1080p 副屏或 Ubuntu Xvfb `:99`）上、搭载 Mesa Lavapipe 软光栅驱动的真实操作系统桌面与完整应用进程环境；作为主力实机验证环境，覆盖绝大部分不依赖物理 GPU 硬件的 UI、布局、窗口协议与交互验收。
+_避免使用_：真机、仿真器、假桌面
+
+**物理显卡实机（L4 硬件实机）**：
+配备真实物理 GPU 与真实显示器的本地主机；**仅**用于物理显卡厂商驱动特异 Bug、硬件视频解码（DXVA2/D3D11VA/NVDEC）、120Hz/VRR/HDR 手感、真实 DWM/Mica 合成或真实普通用户 UAC/Defender 拦截等极少数显卡/硬件专属项。非显卡依赖项不列入 L4 清单。
+_避免使用_：真机、本机验证
+
+**视觉场景清单（Visual Manifest）**：
+业务仓根目录 `.github/visual-manifest.toml` 声明的视觉交付契约，定义触发服务端视觉门禁的 `ui_paths`、默认 OS 与启动命令，以及 `[[scenes]]`（模块名、视口尺寸、交互脚本、产出类型与置顶 `[Visual Status]` 映射）。
+_避免使用_：截图配置、UI 清单
+
+**调试叠加层（Debug Overlay）**：
+面向热区、焦点、拖拽轨迹与安全区等不可见交互逻辑的双层诊断叠加协议——热机侧由控制桥通用绘制鼠标点击点、拖拽轨迹与视口标尺，应用侧按需通过环境变量开关渲染控件内部几何热区框，统一输出干净成品图与调试诊断图双帧对照。
+_避免使用_：辅助线、调试水印
+
 ## 增量发布（Delta Release）
 
 **增量发布清单（Update Manifest）**：

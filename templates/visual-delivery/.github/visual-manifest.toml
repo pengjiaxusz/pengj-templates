@@ -1,0 +1,83 @@
+# PENGJ_TEMPLATE_START
+{% if options["skill_lang"] | default("zh") == "en" -%}
+# .github/visual-manifest.toml — Declarative Visual Delivery & Acceptance Contract
+#
+# This file is the single source of truth for:
+# 1. Server-side visual gate (`gate.yml`): when a PR changes any file matching
+#    `ui_paths`, `gate` requires at least one GitHub native `user-attachments`
+#    media link in the PR body or comments (unless explicitly exempted via
+#    `[skip-visual: <reason>]` for pure non-visual refactors).
+# 2. Cloud Desktop Live DevBox (`qa-accept`) capture & recording: declares the
+#    default OS (`windows` = Windows 2025 VDD 1080p, `linux` = Ubuntu Xvfb :99),
+#    launch command, debug overlay policy, and `[[scenes]]` matrix.
+# 3. Pinned `[Visual Status]` live issue updates: maps each scene's `module` to
+#    its collapsible section updated in place when a parent `spec` closes.
+#
+# Media rules:
+# - Upload exclusively via `gh >= v2.107.0 --attach` (GitHub native user-attachments).
+# - Static comparisons & diagnostic overlays: PNG (`< 10 MiB`).
+# - Interactive flows / drag / zoom / 3D rotation: H.264 MP4 (`yuv420p`, `<= 20s`, `15-30fps`, `<= 10 MiB`).
+# - Pre-capture sanitization: clear screen / target window only; never capture tokens or secrets.
+# - Update in place (`--edit-last` / `gh issue edit`) instead of stacking duplicate comments.
+#
+# Full schema reference: docs/spec/visual-delivery-manifest.md (in pengj-templates).
+# The header above is refreshed by `pengj-templates-cli update`; values below belong to this project.
+{% else -%}
+# .github/visual-manifest.toml —— 声明式视觉交付与交互验收契约
+#
+# 本文件是以下三条链路的单一事实源：
+# 1. 服务端视觉门禁（`gate.yml`）：当 PR 改动命中 `ui_paths` 任一路径时，强制校验
+#    PR 正文或评论中存在至少 1 个 GitHub 原生 `user-attachments` 媒体链接；纯重构等
+#    无视觉变化改动可在 PR 正文或评论显式声明 `[skip-visual: <理由>]` 豁免。
+# 2. 云端桌面热机（软光栅实机 / Live DevBox，`qa-accept`）截录采集：声明默认系统
+#    （`windows` = Windows 2025 VDD 1080p 副屏，`linux` = Ubuntu Xvfb :99）、启动命令、
+#    调试叠加层开关与 `[[scenes]]` 核心场景矩阵。
+# 3. 置顶 `[Visual Status]` 活文档 Issue 原地刷新：通过 `module` 字段将各场景映射至
+#    置顶总览的对应折叠区块，随涉及 UI 的父 `spec` 关单自动刷新。
+#
+# 媒体红线：
+# - 统一通过 `gh >= v2.107.0 --attach` 上传 GitHub 原生 `user-attachments`（严禁使用草稿 Release 链接）。
+# - 静态对比与热区/轨迹诊断统一用 PNG（`< 10 MiB`）；动态交互/拖拽/缩放/3D 旋转用 H.264 MP4（`yuv420p`、`<= 20s`、`15–30fps`、`<= 10 MiB`）。
+# - 采集前强制脱敏（清屏 / 仅保留目标窗口，严禁令牌与环境变量入镜）；同 PR 原地更新禁盖楼。
+#
+# 完整 Schema 说明见 pengj-templates 的 `docs/spec/visual-delivery-manifest.md`。
+# 顶部受管说明块随 `pengj-templates-cli update` 刷新；下方配置值归本项目所有（已列入 update_ignore）。
+{% endif -%}
+# PENGJ_TEMPLATE_END
+
+schema_version = 1
+
+# {% if options["skill_lang"] | default("zh") == "en" %}Paths that trigger the server-side PR visual evidence gate (POSIX globs; `**` matches nested directories).{% else %}触发服务端 PR 视觉证据门禁的路径模式（POSIX glob，支持 `**` 跨目录匹配）。{% endif %}
+ui_paths = [
+  "src/ui/**",
+  "crates/*-ui/**",
+  "assets/**",
+]
+
+[defaults]
+# {% if options["skill_lang"] | default("zh") == "en" %}Default Cloud Desktop Live DevBox OS: "windows" (Windows 2025 + VDD 1080p) or "linux" (Ubuntu 24.04 Xvfb :99).{% else %}默认云端桌面热机系统："windows"（Windows 2025 + VDD 1080p 副屏）或 "linux"（Ubuntu 24.04 Xvfb :99）。{% endif %}
+os = "windows"
+viewport = "1920x1080"
+launch_cmd = "cargo run --bin {{ project_slug }}"
+# {% if options["skill_lang"] | default("zh") == "en" %}Settle wait timeout (ms) for Lavapipe software rasterization convergence before capture.{% else %}Lavapipe 软光栅首帧/重绘收敛等待上限（毫秒）。{% endif %}
+settle_timeout_ms = 8000
+
+[overlay]
+# {% if options["skill_lang"] | default("zh") == "en" %}Host-side Pillow overlay draws mouse clicks, drag vectors, and viewport rulers automatically (zero app intrusion).{% else %}热机侧 Pillow 通用叠加：自动绘制鼠标点击点、拖拽轨迹与视口标尺（零应用侵入）。{% endif %}
+bridge_input_trace = true
+# {% if options["skill_lang"] | default("zh") == "en" %}Optional app-side env var to render internal control hitboxes/safe areas for dual-frame (clean + diagnostic) capture.{% else %}可选应用侧调试环境变量：开启后渲染控件内部几何热区/安全区框，配合热机侧输出“干净成品图 + 调试诊断图”双帧对照。{% endif %}
+app_debug_env = ""
+
+[visual_status]
+# {% if options["skill_lang"] | default("zh") == "en" %}Pinned live overview issue title prefix; updated in place when a UI parent spec closes.{% else %}仓库唯一置顶活文档 Issue 标题前缀；随涉及 UI 的父 spec 关单原地刷新对应模块。{% endif %}
+issue_title = "[Visual Status]"
+
+# {% if options["skill_lang"] | default("zh") == "en" %}Declarative visual scenes consumed by `qa-accept` and `[Visual Status]` refreshes.{% else %}供 `qa-accept` 采集与 `[Visual Status]` 刷新消费的声明式视觉场景矩阵。{% endif %}
+[[scenes]]
+id = "main-overview"
+module = "Core Workspace"
+description = "{% if options["skill_lang"] | default("zh") == "en" %}Default startup layout at 1080p{% else %}1080p 默认启动主界面终态{% endif %}"
+media = "png"
+viewport = "1920x1080"
+overlay = false
+script = ""

@@ -162,6 +162,10 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(gate.contains("cargo fmt --all -- --check"));
     assert!(gate.contains("prototypes/*"));
     assert!(gate.contains("extra_check_script:"));
+    assert!(gate.contains("check_visual_evidence:"));
+    assert!(gate.contains(".github/visual-manifest.toml"));
+    assert!(gate.contains("user-attachments"));
+    assert!(gate.contains("skip-visual"));
 
     let cleanup = std::fs::read_to_string(wf_dir.join("cache-cleanup-reusable.yml"))
         .expect("缺少 cache-cleanup-reusable.yml");
@@ -264,6 +268,65 @@ fn rust_ci_template_renders_reusable_callers_in_both_languages() {
         assert!(live_yml.contains("enable_desktop:"));
         assert!(live_yml.contains("cargo_incremental:"));
         assert!(!live_yml.contains("startup_cmd"));
+
+        let audit = audit_generated(&proj, lang_enum);
+        assert!(
+            !audit.has_violations(),
+            "{lang_str} 渲染结果存在语言门禁违规: {:?}",
+            audit.findings
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn visual_delivery_template_renders_cleanly_in_both_languages() {
+    let root = repo_root();
+    let templates = Templates::new(root.join("templates"));
+    let tmp =
+        std::env::temp_dir().join(format!("pengj-visual-delivery-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).expect("创建临时输出目录失败");
+
+    for (lang_str, lang_enum, name) in [("zh", Lang::Zh, "visual_zh"), ("en", Lang::En, "visual_en")]
+    {
+        let mut options = BTreeMap::new();
+        options.insert("skill_lang".to_string(), json!(lang_str));
+        generate(
+            &templates,
+            name,
+            &["agent".to_string(), "visual-delivery".to_string()],
+            options,
+            &tmp,
+        )
+        .expect("渲染 visual-delivery 模板失败");
+
+        let proj = tmp.join(name);
+        let manifest = std::fs::read_to_string(proj.join(".github/visual-manifest.toml"))
+            .expect("应生成 .github/visual-manifest.toml");
+        assert!(manifest.contains("ui_paths"));
+        assert!(manifest.contains("[[scenes]]"));
+        assert!(manifest.contains(r#"os = "windows""#));
+
+        let preview = std::fs::read_to_string(proj.join(".github/workflows/visual-preview.yml"))
+            .expect("应生成 .github/workflows/visual-preview.yml");
+        assert!(preview.contains("issue_comment:"));
+        assert!(preview.contains("workflow_dispatch:"));
+        assert!(preview.contains("/preview"));
+        assert!(preview.contains("live-desktop-reusable.yml@main"));
+        assert!(preview.contains("human:"));
+
+        let gate_yml = std::fs::read_to_string(proj.join(".github/workflows/gate.yml"))
+            .expect("应生成 .github/workflows/gate.yml");
+        assert!(gate_yml.contains(".github/visual-manifest.toml"));
+        assert!(gate_yml.contains("user-attachments"));
+        assert!(gate_yml.contains("skip-visual"));
+
+        assert!(
+            proj.join(".agents/skills/qa-accept/SKILL.md").is_file(),
+            "{name} 应通过 layer.toml 联动生成 qa-accept 技能"
+        );
 
         let audit = audit_generated(&proj, lang_enum);
         assert!(
