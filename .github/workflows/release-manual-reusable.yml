@@ -234,7 +234,7 @@ jobs:
           if n == 1:
               with open("Cargo.toml", "w", encoding="utf-8") as f:
                   f.write(updated)
-              print(f"已注入构建版本: {ver}")
+              print(f"Injected build version: {ver}")
           EOF
           fi
       - name: 构建主二进制产物
