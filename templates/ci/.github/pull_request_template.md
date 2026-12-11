@@ -2,6 +2,10 @@
 
 ## {% if options["skill_lang"] | default("zh") == "en" %}What changed{% else %}改了什么{% endif %}
 
+## {% if options["skill_lang"] | default("zh") == "en" %}Evidence{% else %}验证证据{% endif %}
+
+<!-- {% if options["skill_lang"] | default("zh") == "en" %}When changes match `.github/visual-manifest.toml` `ui_paths`, attach 1-3 curated visuals (PNG comparison/diagnostic overlay or <=20s, <=10 MiB H.264 MP4) via `gh >= v2.107.0 --attach` (or state `[skip-visual: <reason>]` for pure non-visual refactors).{% else %}改动命中 `.github/visual-manifest.toml` 中的 `ui_paths` 时，须通过 `gh >= v2.107.0 --attach` 附 1–3 个精选原生 `user-attachments` 视觉证据（PNG 对比/诊断叠加图或 <=20s、<=10 MiB H.264 MP4）；纯重构请注明 `[skip-visual: <理由>]`。{% endif %} -->
+
 ## {% if options["skill_lang"] | default("zh") == "en" %}Checklist{% else %}自查清单{% endif %}
 
 - [ ] {% if options["skill_lang"] | default("zh") == "en" %}Every commit subject follows `type(scope): subject`.{% else %}每个提交标题都写成 `type(scope): 摘要`。{% endif %}
@@ -10,7 +14,7 @@
 {%- else %}
 - [ ] {% if options["skill_lang"] | default("zh") == "en" %}Every commit subject is written in English; no Han characters in it.{% else %}每个提交标题都用英文，不含汉字。{% endif %}
 {%- endif %}
-- [ ] {% if options["skill_lang"] | default("zh") == "en" %}The `gate` check is green.{% else %}`gate` 这项检查是绿的。{% endif %}
+- [ ] {% if options["skill_lang"] | default("zh") == "en" %}The `gate` check is green (including visual evidence when `ui_paths` are touched).{% else %}`gate` 这项检查是绿的（命中 `ui_paths` 时已附原生视觉证据或显式豁免）。{% endif %}
 
 {% if options["skill_lang"] | default("zh") == "en" %}
 > The check runs on the server, so it needs nothing from your machine. To catch the same problems before pushing, enable the local gate once: `just doctor --fix` (or `pengj-templates-cli gate hooks install`).
