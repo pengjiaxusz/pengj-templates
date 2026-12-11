@@ -2,11 +2,15 @@ name: release-manual-reusable
 
 # 可复用工作流：纯手动触发的跨平台 Rust 发版流水线（仅支持 workflow_call，不建 Release PR，直接按 Git Tag 发布）。
 #
-# 产物契约（对齐 pengj-env）：
-#   1. 仅按手动传入的 tag_name 直接创建（或复用）Git Tag 与 GitHub Release（自动生成 Release Notes）；
-#   2. 多平台/多架构矩阵构建 + 归档打包（稳定名 + 版本便携名）；
-#   3. 汇总全架构归档生成 SHA256SUMS.txt，并上传 tools/install.ps1 与 tools/install.sh；
-#   4. 按 tag 含 `-` 或入参自动标记 GitHub Prerelease。
+# 产物契约：
+#   1. 按手动传入的 tag_name 直接创建（或复用）Git Tag 与 GitHub Release（自动生成 Release Notes），
+#      支持可选 draft（草稿）与 dry_run（试运行，不建 Tag/Release，上传工作流归档）；
+#   2. 多平台/多架构矩阵构建 + 默认便携归档（稳定名 + 版本便携名），
+#      支持可选自定义打包脚本（package_cmd）与额外资产收集钩子（extra_asset_globs，如 Windows .exe / Linux .deb）；
+#   3. 可选 delta_enabled（默认 false），基于 pengj-updater pack-manifest 滑动窗口 K=3 协议产出
+#      update-manifest-<target>.json、.pjdelta 与 .pjlz 并执行 verify-manifest 校验；
+#   4. 汇总全架构分发产物生成 SHA256SUMS.txt，并按需上传 tools/install.ps1 与 tools/install.sh；
+#   5. 按 tag 含 `-` 或入参自动标记 GitHub Prerelease。
 #
 # 下游公开仓极简调用示例（仅在 workflow_dispatch 触发）：
 #   on:
@@ -18,12 +22,20 @@ name: release-manual-reusable
 #         prerelease:
 #           type: boolean
 #           default: false
+#         draft:
+#           type: boolean
+#           default: false
+#         dry_run:
+#           type: boolean
+#           default: false
 #   jobs:
 #     release:
 #       uses: pengjiaxusz/pengj-templates/.github/workflows/release-manual-reusable.yml@main
 #       with:
 #         tag_name: ${{ inputs.tag_name }}
 #         prerelease: ${{ inputs.prerelease }}
+#         draft: ${{ inputs.draft }}
+#         dry_run: ${{ inputs.dry_run }}
 #         package_name: my-cli
 #         binary_name: my-cli
 
@@ -35,12 +47,22 @@ on:
         required: true
         type: string
       target_ref:
-        description: "创建新 tag 时指向的目标分支或提交（留空则使用当前触发分支）"
+        description: "创建新 tag 或试运行时指向的目标分支或提交（留空则使用当前触发分支/提交）"
         required: false
         type: string
         default: ""
       prerelease:
         description: "是否强制标记为预发布（tag 含 '-' 时也会自动标记）"
+        required: false
+        type: boolean
+        default: false
+      draft:
+        description: "是否将 GitHub Release 创建为草稿（draft）模式（dry_run=true 时自动忽略）"
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: "试运行模式：跳过创建远端 Tag 与 GitHub Release，完整执行构建、打包、增量校验与 SHA256SUMS.txt 汇总并上传归档"
         required: false
         type: boolean
         default: false
@@ -77,6 +99,76 @@ on:
         required: false
         type: string
         default: ""
+      package_cmd:
+        description: "可选自定义打包脚本命令（支持被 matrix.package_cmd 覆盖；产出写入 RELEASE_OUT_DIR 或配合 extra_asset_globs 收集，如 Windows Setup .exe 与 Linux .deb）"
+        required: false
+        type: string
+        default: ""
+      skip_default_archive:
+        description: "是否跳过内置便携包归档步骤（当 package_cmd 已自行产出完整分发包时设为 true）"
+        required: false
+        type: boolean
+        default: false
+      extra_asset_globs:
+        description: "可选额外资产收集通配符列表（空格分隔，支持被 matrix.extra_asset_globs 覆盖，如 'dist/*.exe dist/*.deb'）"
+        required: false
+        type: string
+        default: ""
+      delta_enabled:
+        description: "是否启用增量更新清单与滑动窗口差分补丁生成（基于 pengj-updater pack-manifest 协议）"
+        required: false
+        type: boolean
+        default: false
+      delta_window:
+        description: "增量差分历史基线滑动窗口大小 K（默认 3）"
+        required: false
+        type: number
+        default: 3
+      delta_patch_threshold:
+        description: "差分补丁占目标压缩体积的最大比例阈值（默认 '0.70'）"
+        required: false
+        type: string
+        default: "0.70"
+      delta_compression:
+        description: "增量归档与补丁压缩算法（lz 或 none，默认 lz）"
+        required: false
+        type: string
+        default: "lz"
+      delta_manifest_prefix:
+        description: "增量更新清单文件名前缀（默认 update-manifest，产出 <prefix>-<target>.json）"
+        required: false
+        type: string
+        default: "update-manifest"
+      delta_channel:
+        description: "增量更新清单写入的通道名（留空时按 prerelease 自动取 prerelease/stable）"
+        required: false
+        type: string
+        default: ""
+      delta_immutable_components:
+        description: "内容不变时跨版本复用不可变 URL 的组件或路径前缀（逗号分隔）"
+        required: false
+        type: string
+        default: ""
+      delta_targets:
+        description: "可选，参与二进制差分补丁生成的相对路径或组件列表（逗号分隔）"
+        required: false
+        type: string
+        default: ""
+      delta_root:
+        description: "可选，增量扫描根目录（留空时默认使用当前目标的 RELEASE_STAGE_DIR；支持被 matrix.delta_root 覆盖）"
+        required: false
+        type: string
+        default: ""
+      delta_updater_repo:
+        description: "安装 pengj-updater CLI 的 Git 仓库地址"
+        required: false
+        type: string
+        default: "https://github.com/pengjiaxusz/pengj-updater.git"
+      delta_updater_rev:
+        description: "安装 pengj-updater CLI 的 Git 引用（分支/标签/提交）"
+        required: false
+        type: string
+        default: "main"
       matrix_json:
         description: "多平台/多架构构建矩阵 JSON（须为含 include 数组的合法 JSON 对象）"
         required: false
@@ -107,14 +199,18 @@ env:
   CARGO_TERM_PROGRESS_WHEN: never
 
 jobs:
-  # 阶段 1：规范化目标 tag 并确保 Git Tag 与 GitHub Release 就绪
+  # 阶段 1：规范化目标 tag 并按需确保 Git Tag 与 GitHub Release 就绪（dry_run 模式跳过远端写入）
   prepare-release:
     name: prepare-release
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       tag_name: ${{ steps.resolve.outputs.tag_name }}
+      version: ${{ steps.resolve.outputs.version }}
+      checkout_ref: ${{ steps.resolve.outputs.checkout_ref }}
       is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
+      is_draft: ${{ steps.resolve.outputs.is_draft }}
+      is_dry_run: ${{ steps.resolve.outputs.is_dry_run }}
       archive_prefix: ${{ steps.resolve.outputs.archive_prefix }}
       stage_dir_name: ${{ steps.resolve.outputs.stage_dir_name }}
     steps:
@@ -122,7 +218,11 @@ jobs:
         id: resolve
         env:
           INPUT_TAG: ${{ inputs.tag_name }}
+          INPUT_TARGET_REF: ${{ inputs.target_ref }}
+          DEFAULT_SHA: ${{ github.sha }}
           FORCE_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
           BINARY_NAME: ${{ inputs.binary_name }}
           INPUT_ARCHIVE_PREFIX: ${{ inputs.archive_prefix }}
           INPUT_STAGE_DIR: ${{ inputs.stage_dir_name }}
@@ -142,22 +242,46 @@ jobs:
             v*) TAG="$RAW_TAG" ;;
             *)  TAG="v$RAW_TAG" ;;
           esac
+          VER="$(printf '%s' "$TAG" | sed 's/^v//')"
 
           IS_PRE="false"
           if [ "$FORCE_PRERELEASE" = "true" ] || echo "$TAG" | grep -q '-'; then
             IS_PRE="true"
           fi
 
+          IS_DRY="false"
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            IS_DRY="true"
+          fi
+
+          IS_DRAFT="false"
+          if [ "$INPUT_DRAFT" = "true" ] && [ "$IS_DRY" != "true" ]; then
+            IS_DRAFT="true"
+          fi
+
+          # dry_run 或 draft 模式下远端不会创建 Git Tag，因此后续作业统一检出目标分支或当前提交
+          if [ "$IS_DRY" = "true" ] || [ "$IS_DRAFT" = "true" ]; then
+            CHECKOUT_REF="${INPUT_TARGET_REF:-$DEFAULT_SHA}"
+          else
+            CHECKOUT_REF="$TAG"
+          fi
+
           echo "tag_name=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "checkout_ref=$CHECKOUT_REF" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
-          echo "发版决策: tag_name=$TAG is_prerelease=$IS_PRE"
+          echo "is_draft=$IS_DRAFT" >> "$GITHUB_OUTPUT"
+          echo "is_dry_run=$IS_DRY" >> "$GITHUB_OUTPUT"
+          echo "发版决策: tag_name=$TAG version=$VER checkout_ref=$CHECKOUT_REF is_prerelease=$IS_PRE is_draft=$IS_DRAFT is_dry_run=$IS_DRY"
 
       - name: 确保目标 Release 与 Tag 已存在
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.resolve.outputs.tag_name }}
           TARGET_REF: ${{ inputs.target_ref || github.ref_name }}
           IS_PRE: ${{ steps.resolve.outputs.is_prerelease }}
+          IS_DRAFT: ${{ steps.resolve.outputs.is_draft }}
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -165,10 +289,13 @@ jobs:
             if [ "$IS_PRE" = "true" ]; then
               EXTRA_ARGS+=(--prerelease)
             fi
+            if [ "$IS_DRAFT" = "true" ]; then
+              EXTRA_ARGS+=(--draft)
+            fi
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET_REF" --generate-notes "${EXTRA_ARGS[@]}"
           fi
 
-  # 阶段 2：多平台/多架构矩阵构建、归档打包与上传 Release 资产
+  # 阶段 2：多平台/多架构矩阵构建、默认/自定义打包、可选增量清单生成与资产上传
   build-release:
     name: build-release (${{ matrix.id }})
     needs: prepare-release
@@ -188,8 +315,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.prepare-release.outputs.tag_name }}
+          ref: ${{ needs.prepare-release.outputs.checkout_ref }}
           submodules: ${{ inputs.submodules }}
+      - name: 检出增量发布辅助脚本
+        if: ${{ inputs.delta_enabled && github.repository != 'pengjiaxusz/pengj-templates' }}
+        uses: actions/checkout@v7
+        with:
+          repository: pengjiaxusz/pengj-templates
+          ref: main
+          sparse-checkout: tools/release_delta.py
+          sparse-checkout-cone-mode: false
+          path: .pengj-release-tools
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: 添加目标平台 Rust 工具链
         shell: bash
@@ -225,7 +362,8 @@ jobs:
           set -euo pipefail
           VER="$(printf '%s' "$TAG" | sed 's/^v//')"
           if [ -f Cargo.toml ] && printf '%s' "$VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'; then
-            python3 - "$VER" << 'EOF'
+            PY="$(command -v python3 || command -v python)"
+            "$PY" - "$VER" << 'EOF'
           import re, sys
           ver = sys.argv[1]
           with open("Cargo.toml", "r", encoding="utf-8") as f:
@@ -243,8 +381,16 @@ jobs:
         if: inputs.extra_build_cmd != ''
         shell: bash
         run: ${{ inputs.extra_build_cmd }}
+      - name: 初始化产物输出与暂存目录
+        shell: bash
+        env:
+          STAGE_NAME: ${{ needs.prepare-release.outputs.stage_dir_name }}
+        run: |
+          set -euo pipefail
+          rm -rf "$GITHUB_WORKSPACE/.release-out/${{ matrix.id }}" "$GITHUB_WORKSPACE/.release-stage/${{ matrix.id }}"
+          mkdir -p "$GITHUB_WORKSPACE/.release-out/${{ matrix.id }}" "$GITHUB_WORKSPACE/.release-stage/${{ matrix.id }}/$STAGE_NAME"
       - name: 打包产物（Windows）
-        if: matrix.os == 'windows'
+        if: ${{ matrix.os == 'windows' && !inputs.skip_default_archive }}
         shell: pwsh
         env:
           TAG: ${{ needs.prepare-release.outputs.tag_name }}
@@ -258,9 +404,10 @@ jobs:
           $VER = ($env:TAG -replace '^v', '').Trim()
           $R = "$env:GITHUB_WORKSPACE\target\$env:RUST_TARGET\release"
           $GUI_R = "$env:GITHUB_WORKSPACE\target\$env:GUI_TARGET\release"
-          $STAGE = "$env:GITHUB_WORKSPACE\stage-${{ matrix.id }}"
-          Remove-Item $STAGE -Recurse -Force -ErrorAction SilentlyContinue
+          $STAGE = "$env:GITHUB_WORKSPACE\.release-stage\${{ matrix.id }}"
+          $OUT_DIR = "$env:GITHUB_WORKSPACE\.release-out\${{ matrix.id }}"
           New-Item -ItemType Directory -Force -Path "$STAGE\$env:STAGE_NAME" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$OUT_DIR" | Out-Null
           Copy-Item "$R\$env:BIN_NAME.exe" "$STAGE\$env:STAGE_NAME\$env:BIN_NAME.exe"
           foreach ($b in ($env:EXTRA_BINS -split '\s+' | Where-Object { $_ })) {
             $src = if (Test-Path "$GUI_R\$b.exe") { "$GUI_R\$b.exe" } else { "$R\$b.exe" }
@@ -269,11 +416,10 @@ jobs:
           foreach ($d in ($env:EXTRA_DIRS -split '\s+' | Where-Object { $_ })) {
             Copy-Item "$env:GITHUB_WORKSPACE\$d" "$STAGE\$env:STAGE_NAME\$d" -Recurse
           }
-          Compress-Archive -Path "$STAGE\$env:STAGE_NAME" -DestinationPath "$env:GITHUB_WORKSPACE\$env:PREFIX-${{ matrix.os }}-${{ matrix.arch }}.zip" -Force
-          Compress-Archive -Path "$STAGE\$env:STAGE_NAME" -DestinationPath "$env:GITHUB_WORKSPACE\${env:PREFIX}_${VER}_${{ matrix.os }}-${{ matrix.arch }}_portable.zip" -Force
-          Remove-Item $STAGE -Recurse -Force -ErrorAction SilentlyContinue
+          Compress-Archive -Path "$STAGE\$env:STAGE_NAME" -DestinationPath "$OUT_DIR\$env:PREFIX-${{ matrix.os }}-${{ matrix.arch }}.zip" -Force
+          Compress-Archive -Path "$STAGE\$env:STAGE_NAME" -DestinationPath "$OUT_DIR\${env:PREFIX}_${VER}_${{ matrix.os }}-${{ matrix.arch }}_portable.zip" -Force
       - name: 打包产物（Unix）
-        if: matrix.os != 'windows'
+        if: ${{ matrix.os != 'windows' && !inputs.skip_default_archive }}
         shell: bash
         env:
           TAG: ${{ needs.prepare-release.outputs.tag_name }}
@@ -287,9 +433,9 @@ jobs:
           VER=$(printf '%s' "$TAG" | sed 's/^v//')
           R="$GITHUB_WORKSPACE/target/$RUST_TARGET/release"
           GUI_R="$GITHUB_WORKSPACE/target/$GUI_TARGET/release"
-          STAGE="$GITHUB_WORKSPACE/stage-${{ matrix.id }}"
-          rm -rf "$STAGE"
-          mkdir -p "$STAGE/$STAGE_NAME"
+          STAGE="$GITHUB_WORKSPACE/.release-stage/${{ matrix.id }}"
+          OUT_DIR="$GITHUB_WORKSPACE/.release-out/${{ matrix.id }}"
+          mkdir -p "$STAGE/$STAGE_NAME" "$OUT_DIR"
           cp "$R/$BIN_NAME" "$STAGE/$STAGE_NAME/$BIN_NAME"
           for b in $EXTRA_BINS; do
             if [ -f "$GUI_R/$b" ]; then
@@ -301,35 +447,164 @@ jobs:
           for d in $EXTRA_DIRS; do
             cp -R "$GITHUB_WORKSPACE/$d" "$STAGE/$STAGE_NAME/$d"
           done
-          tar -czf "$GITHUB_WORKSPACE/${PREFIX}-${{ matrix.os }}-${{ matrix.arch }}.tar.gz" -C "$STAGE" "$STAGE_NAME"
-          tar -czf "$GITHUB_WORKSPACE/${PREFIX}_${VER}_${{ matrix.os }}-${{ matrix.arch }}_portable.tar.gz" -C "$STAGE" "$STAGE_NAME"
-          rm -rf "$STAGE"
+          tar -czf "$OUT_DIR/${PREFIX}-${{ matrix.os }}-${{ matrix.arch }}.tar.gz" -C "$STAGE" "$STAGE_NAME"
+          tar -czf "$OUT_DIR/${PREFIX}_${VER}_${{ matrix.os }}-${{ matrix.arch }}_portable.tar.gz" -C "$STAGE" "$STAGE_NAME"
+      - name: 执行可选自定义打包脚本
+        if: ${{ (matrix.package_cmd || inputs.package_cmd) != '' }}
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          RELEASE_TARGET_ID: ${{ matrix.id }}
+          RELEASE_OS: ${{ matrix.os }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+          RELEASE_ARCHIVE_PREFIX: ${{ needs.prepare-release.outputs.archive_prefix }}
+          RELEASE_STAGE_NAME: ${{ needs.prepare-release.outputs.stage_dir_name }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_STAGE_DIR: ${{ github.workspace }}/.release-stage/${{ matrix.id }}/${{ needs.prepare-release.outputs.stage_dir_name }}
+          IS_DRY_RUN: ${{ needs.prepare-release.outputs.is_dry_run }}
+          IS_DRAFT: ${{ needs.prepare-release.outputs.is_draft }}
+          IS_PRERELEASE: ${{ needs.prepare-release.outputs.is_prerelease }}
+        run: ${{ matrix.package_cmd || inputs.package_cmd }}
+      - name: 收集可选额外分发资产
+        if: ${{ (matrix.extra_asset_globs || inputs.extra_asset_globs) != '' }}
+        shell: bash
+        env:
+          EXTRA_ASSET_GLOBS: ${{ matrix.extra_asset_globs || inputs.extra_asset_globs }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          PY="$(command -v python3 || command -v python)"
+          "$PY" - << 'EOF'
+          import glob, os, shutil, sys
+
+          out_dir = os.path.abspath(os.environ["RELEASE_OUT_DIR"])
+          os.makedirs(out_dir, exist_ok=True)
+          globs_raw = os.environ.get("EXTRA_ASSET_GLOBS", "").strip()
+          patterns = [p for p in globs_raw.split() if p.strip()]
+          collected = []
+
+          for pattern in patterns:
+              matches = sorted(p for p in glob.glob(pattern, recursive=True) if os.path.isfile(p))
+              if not matches:
+                  print(f"::error::extra_asset_globs pattern matched no files: {pattern}", file=sys.stderr)
+                  sys.exit(1)
+              for src in matches:
+                  src_abs = os.path.abspath(src)
+                  dst = os.path.join(out_dir, os.path.basename(src_abs))
+                  if os.path.abspath(dst) == src_abs:
+                      collected.append(os.path.basename(dst))
+                      continue
+                  if os.path.exists(dst):
+                      print(f"::error::Asset filename collision in RELEASE_OUT_DIR: {os.path.basename(dst)}", file=sys.stderr)
+                      sys.exit(1)
+                  shutil.copy2(src_abs, dst)
+                  collected.append(os.path.basename(dst))
+
+          print(f"Collected {len(collected)} extra asset(s): {', '.join(collected)}")
+          EOF
+      - name: 缓存 pengj-updater CLI
+        if: ${{ inputs.delta_enabled }}
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/pengj-updater-bin
+          key: pengj-updater-${{ runner.os }}-${{ runner.arch }}-${{ inputs.delta_updater_rev }}
+      - name: 安装 pengj-updater CLI
+        if: ${{ inputs.delta_enabled }}
+        shell: bash
+        env:
+          DELTA_UPDATER_REPO: ${{ inputs.delta_updater_repo }}
+          DELTA_UPDATER_REV: ${{ inputs.delta_updater_rev }}
+          DELTA_UPDATER_INSTALL_ROOT: ${{ runner.temp }}/pengj-updater-bin
+        run: |
+          set -euo pipefail
+          PY="$(command -v python3 || command -v python)"
+          DELTA_SCRIPT="tools/release_delta.py"
+          if [ -f ".pengj-release-tools/tools/release_delta.py" ]; then
+            DELTA_SCRIPT=".pengj-release-tools/tools/release_delta.py"
+          fi
+          "$PY" "$DELTA_SCRIPT" --install-only
+      - name: 生成并校验增量更新清单与滑动窗口差分补丁
+        if: ${{ inputs.delta_enabled }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TARGET_ID: ${{ matrix.id }}
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          IS_PRERELEASE: ${{ needs.prepare-release.outputs.is_prerelease }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_STAGE_DIR: ${{ github.workspace }}/.release-stage/${{ matrix.id }}/${{ needs.prepare-release.outputs.stage_dir_name }}
+          MATRIX_DELTA_ROOT: ${{ matrix.delta_root || '' }}
+          INPUT_DELTA_ROOT: ${{ inputs.delta_root }}
+          DELTA_PLATFORM: ${{ matrix.delta_platform || matrix.id }}
+          DELTA_FULL_PACKAGE_ASSET: ${{ matrix.full_package_asset || '' }}
+          DELTA_WINDOW: ${{ inputs.delta_window }}
+          DELTA_PATCH_THRESHOLD: ${{ inputs.delta_patch_threshold }}
+          DELTA_COMPRESSION: ${{ inputs.delta_compression }}
+          DELTA_MANIFEST_PREFIX: ${{ inputs.delta_manifest_prefix }}
+          DELTA_CHANNEL: ${{ inputs.delta_channel }}
+          DELTA_IMMUTABLE_COMPONENTS: ${{ inputs.delta_immutable_components }}
+          DELTA_TARGETS: ${{ inputs.delta_targets }}
+          DELTA_UPDATER_REPO: ${{ inputs.delta_updater_repo }}
+          DELTA_UPDATER_REV: ${{ inputs.delta_updater_rev }}
+        run: |
+          set -euo pipefail
+          PY="$(command -v python3 || command -v python)"
+          DELTA_SCRIPT="tools/release_delta.py"
+          if [ -f ".pengj-release-tools/tools/release_delta.py" ]; then
+            DELTA_SCRIPT=".pengj-release-tools/tools/release_delta.py"
+          fi
+          RAW_DELTA_ROOT="${MATRIX_DELTA_ROOT:-${INPUT_DELTA_ROOT:-$RELEASE_STAGE_DIR}}"
+          export DELTA_ROOT="$RAW_DELTA_ROOT"
+          "$PY" "$DELTA_SCRIPT" pack
+      - name: 校验待发布资产列表
+        shell: bash
+        env:
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          FILES=("$RELEASE_OUT_DIR"/*)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "::error::未找到待上传的构建产物（${{ matrix.id }}）。"
+            exit 1
+          fi
+          ls -lh "$RELEASE_OUT_DIR"
       - name: 上传构建产物到 GitHub Release
+        if: ${{ !inputs.dry_run }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare-release.outputs.tag_name }}
-          PREFIX: ${{ needs.prepare-release.outputs.archive_prefix }}
-          MAT_OS: ${{ matrix.os }}
-          MAT_ARCH: ${{ matrix.arch }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
         run: |
           set -euo pipefail
           shopt -s nullglob
-          FILES=(${PREFIX}_*_${MAT_OS}-${MAT_ARCH}* ${PREFIX}-${MAT_OS}-${MAT_ARCH}.*)
-          if [ ${#FILES[@]} -eq 0 ]; then
-            echo "::error::未找到待上传的构建产物（${PREFIX} ${MAT_OS}-${MAT_ARCH}）。"
-            exit 1
-          fi
+          FILES=("$RELEASE_OUT_DIR"/*)
           gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
       - name: 自动标记预发布徽章
-        if: needs.prepare-release.outputs.is_prerelease == 'true'
+        if: ${{ !inputs.dry_run && needs.prepare-release.outputs.is_prerelease == 'true' }}
         shell: bash
         run: |
           gh release edit "${{ needs.prepare-release.outputs.tag_name }}" --repo "$GITHUB_REPOSITORY" --prerelease || echo "::warning::标记 prerelease 失败"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: 上传试运行目标产物归档
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: dry-run-assets-${{ matrix.id }}
+          path: .release-out/${{ matrix.id }}/*
+          retention-days: 7
+          if-no-files-found: error
+      - name: 清理暂存目录
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/.release-stage/${{ matrix.id }}" "$GITHUB_WORKSPACE/.pengj-release-tools"
 
-  # 阶段 3：汇总全架构发版产物生成 SHA256SUMS.txt，并上传一键安装脚本
+  # 阶段 3：汇总全架构发版产物生成 SHA256SUMS.txt，并上传一键安装脚本（或 dry_run 归档）
   finalize-release:
     name: finalize-release
     needs: [prepare-release, build-release]
@@ -340,22 +615,40 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.prepare-release.outputs.tag_name }}
-      - name: 汇总全架构归档并生成 SHA256SUMS.txt
+          ref: ${{ needs.prepare-release.outputs.checkout_ref }}
+      - name: 下载已上传的 GitHub Release 产物
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare-release.outputs.tag_name }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --pattern '*.zip' --pattern '*.tar.gz'
-          (cd release-assets && sha256sum *.zip *.tar.gz 2>/dev/null | sort -k2 > "$GITHUB_WORKSPACE/SHA256SUMS.txt")
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets
+          rm -f release-assets/SHA256SUMS.txt release-assets/install.ps1 release-assets/install.sh
+      - name: 汇聚试运行构建产物
+        if: ${{ inputs.dry_run }}
+        uses: actions/download-artifact@v7
+        with:
+          pattern: dry-run-assets-*
+          merge-multiple: true
+          path: release-assets
+      - name: 汇总全架构产物并生成 SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          (
+            cd release-assets
+            find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' ! -name 'install.ps1' ! -name 'install.sh' -printf '%f\n' \
+              | LC_ALL=C sort \
+              | xargs -r sha256sum > "$GITHUB_WORKSPACE/SHA256SUMS.txt"
+          )
           if [ ! -s "$GITHUB_WORKSPACE/SHA256SUMS.txt" ]; then
-            echo "::error::未下载到任何 .zip 或 .tar.gz 产物，无法生成 SHA256SUMS.txt。"
+            echo "::error::未收集到任何分发产物，无法生成 SHA256SUMS.txt。"
             exit 1
           fi
           cat "$GITHUB_WORKSPACE/SHA256SUMS.txt"
       - name: 上传校验清单与一键安装脚本至 GitHub Release
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare-release.outputs.tag_name }}
@@ -372,3 +665,36 @@ jobs:
             fi
           fi
           gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+      - name: 打包试运行完整发版校验归档
+        if: ${{ inputs.dry_run }}
+        env:
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          UPLOAD_INSTALLERS: ${{ inputs.upload_installers }}
+        run: |
+          set -euo pipefail
+          cp "$GITHUB_WORKSPACE/SHA256SUMS.txt" release-assets/SHA256SUMS.txt
+          if [ "$UPLOAD_INSTALLERS" = "true" ]; then
+            if [ -f "tools/install.ps1" ]; then
+              cp "tools/install.ps1" release-assets/install.ps1
+            fi
+            if [ -f "tools/install.sh" ]; then
+              cp "tools/install.sh" release-assets/install.sh
+            fi
+          fi
+          {
+            echo "## Dry-Run Release Summary (\`${TAG}\`)"
+            echo ""
+            echo "未创建远端 Tag 与 GitHub Release；以下为本次试运行汇总校验清单："
+            echo ""
+            echo '```text'
+            cat "$GITHUB_WORKSPACE/SHA256SUMS.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: 上传试运行汇总归档
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dry-run-${{ needs.prepare-release.outputs.tag_name }}
+          path: release-assets/*
+          retention-days: 7
+          if-no-files-found: error
