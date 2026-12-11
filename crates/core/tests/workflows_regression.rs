@@ -309,13 +309,10 @@ fn visual_delivery_template_renders_cleanly_in_both_languages() {
         assert!(manifest.contains("[[scenes]]"));
         assert!(manifest.contains(r#"os = "windows""#));
 
-        let preview = std::fs::read_to_string(proj.join(".github/workflows/visual-preview.yml"))
-            .expect("应生成 .github/workflows/visual-preview.yml");
-        assert!(preview.contains("issue_comment:"));
-        assert!(preview.contains("workflow_dispatch:"));
-        assert!(preview.contains("/preview"));
-        assert!(preview.contains("live-desktop-reusable.yml@main"));
-        assert!(preview.contains("human:"));
+        assert!(
+            !proj.join(".github/workflows/visual-preview.yml").exists(),
+            "{name} 不应生成 .github/workflows/visual-preview.yml（云端按需预览由 pengj-cloud-agent 承载）"
+        );
 
         let gate_yml = std::fs::read_to_string(proj.join(".github/workflows/gate.yml"))
             .expect("应生成 .github/workflows/gate.yml");
