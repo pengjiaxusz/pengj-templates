@@ -7875,9 +7875,9 @@ body
 
             let release_just =
                 std::fs::read_to_string(proj.join(".pengj-templates/just/release.just")).unwrap();
-            assert!(release_just.contains("release VERSION="" REF="":"));
-            assert!(release_just.contains("release-draft VERSION="" REF="":"));
-            assert!(release_just.contains("release-dry VERSION="" REF="":"));
+            assert!(release_just.contains(r#"release VERSION="" REF="":"#));
+            assert!(release_just.contains(r#"release-draft VERSION="" REF="":"#));
+            assert!(release_just.contains(r#"release-dry VERSION="" REF="":"#));
             assert!(
                 release_just.contains("release-run.yml")
                     && release_just.contains("ci-worker-")
@@ -7920,9 +7920,9 @@ body
 
             let release_just =
                 std::fs::read_to_string(proj.join(".pengj-templates/just/release.just")).unwrap();
-            assert!(release_just.contains("release VERSION="" REF="":"));
-            assert!(release_just.contains("release-draft VERSION="" REF="":"));
-            assert!(release_just.contains("release-dry VERSION="" REF="":"));
+            assert!(release_just.contains(r#"release VERSION="" REF="":"#));
+            assert!(release_just.contains(r#"release-draft VERSION="" REF="":"#));
+            assert!(release_just.contains(r#"release-dry VERSION="" REF="":"#));
             assert!(
                 release_just.contains("workflow run release.yml")
                     && release_just.contains("tag_name")
