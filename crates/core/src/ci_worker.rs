@@ -314,9 +314,12 @@ pub struct CiWorkerReleaseTarget {
     /// 是否启用 `Swatinem/rust-cache`
     #[serde(default = "default_true")]
     pub rust_cache: bool,
-    /// 可选共享缓存 key
+    /// 可选共享缓存 key（`resolve_release.py` 自动并入 `CARGO_*`/`RUST*` 环境变量短哈希实现 profile 隔离）
     #[serde(default)]
     pub cache_shared_key: Option<String>,
+    /// 是否保留发版工作区 crate 的 `Swatinem/rust-cache` 编译产物（默认 true）
+    #[serde(default = "default_true")]
+    pub cache_workspace_crates: bool,
     /// 是否启用 `sccache`
     #[serde(default = "default_true")]
     pub sccache: bool,
@@ -1549,5 +1552,44 @@ assets = ["dist/*.tar.gz"]
         for d in &en_err.details {
             assert!(!contains_han(&d.message), "unexpected han in {}", d.message);
         }
+    }
+
+    #[test]
+    fn 发版目标工作区缓存开关默认开启且支持显式覆写() {
+        let raw = r#"
+version = 1
+
+[[job]]
+id = "linux-check"
+runs_on = "ubuntu-24.04"
+commands = ["cargo check"]
+
+[release]
+
+[[release.target]]
+id = "linux-x64"
+runs_on = "ubuntu-24.04"
+commands = ["cargo build --release"]
+assets = ["dist/*.tar.gz"]
+
+[[release.target]]
+id = "windows-x64"
+runs_on = "windows-latest"
+cache_workspace_crates = false
+commands = ["cargo build --release"]
+assets = ["dist/*.zip"]
+"#;
+        let parsed: CiWorkerConfig = toml::from_str(raw).expect("解析测试 TOML 失败");
+        let release = parsed.release.as_ref().expect("缺少 release 配置");
+        assert_eq!(release.targets.len(), 2);
+        assert!(release.targets[0].cache_workspace_crates);
+        assert!(!release.targets[1].cache_workspace_crates);
+
+        let root = std::env::temp_dir();
+        let zh_ok = parse_and_validate(&root, raw, Lang::Zh);
+        let en_ok = parse_and_validate(&root, raw, Lang::En);
+        assert_eq!(zh_ok.level, DoctorLevel::Ok);
+        assert_eq!(en_ok.level, DoctorLevel::Ok);
+        assert!(!contains_han(&en_ok.summary));
     }
 }

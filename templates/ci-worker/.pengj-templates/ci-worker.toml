@@ -75,15 +75,16 @@
 #   [task.params]        — optional default parameter values (overridden by workflow `params` JSON or `/ci task`)
 #
 # Optional `[release]` & `[[release.target]]` (for Cloud Release Runner `release-run.yml`):
-#   tag_prefix          — optional Git tag prefix (default: "v")
-#   name_template       — optional GitHub Release title template (default: "{tag}")
-#   stamp_cargo_version — optional boolean updating root Cargo.toml `[package].version` before build (default: true)
-#   public_release_repo — optional public mirror repository (`owner/repo`) to also publish release assets
-#   target.id           — unique release target identifier (ASCII `[a-z0-9_-]`)
-#   target.runs_on      — GitHub-hosted runner label (e.g. `windows-latest`, `ubuntu-24.04`)
-#   target.commands     — build, verify, and packaging commands executed in order
-#   target.assets       — glob patterns of release artifacts to upload (unified `SHA256SUMS.txt` is auto-generated)
-#   target.delta_root   — optional relative path to the packaged flat app root consumed by `[release.delta]`
+#   tag_prefix                    — optional Git tag prefix (default: "v")
+#   name_template                 — optional GitHub Release title template (default: "{tag}")
+#   stamp_cargo_version           — optional boolean updating root Cargo.toml `[package].version` before build (default: true)
+#   public_release_repo           — optional public mirror repository (`owner/repo`) to also publish release assets
+#   target.id                     — unique release target identifier (ASCII `[a-z0-9_-]`)
+#   target.runs_on                — GitHub-hosted runner label (e.g. `windows-latest`, `ubuntu-24.04`)
+#   target.cache_workspace_crates — optional boolean controlling `Swatinem/rust-cache` `cache-workspace-crates` (default: true; `resolve_release.py` also folds a short hash of `CARGO_*`/`RUST*` vars from `[release.env]` and `[release.target.env]` into `cache_shared_key` for profile isolation)
+#   target.commands               — build, verify, and packaging commands executed in order
+#   target.assets                 — glob patterns of release artifacts to upload (unified `SHA256SUMS.txt` is auto-generated)
+#   target.delta_root             — optional relative path to the packaged flat app root consumed by `[release.delta]`
 #
 # Optional `[release.delta]` (incremental update manifest & sliding-window patches via `pengj-updater`):
 #   enabled              — boolean enabling delta manifest/patch generation (default: false)
@@ -178,15 +179,16 @@
 #   [task.params]        —— 可选，默认参数键值表（触发时可由 `params` JSON 或 `/ci task` 覆盖）
 #
 # 可选 `[release]` 与 `[[release.target]]`（供 Cloud Release Runner `release-run.yml` 使用）：
-#   tag_prefix          —— 可选，Git Tag 前缀（默认 `"v"`）
-#   name_template       —— 可选，GitHub Release 标题模板（默认 `"{tag}"`，支持 `{version}` / `{tag}`）
-#   stamp_cargo_version —— 可选，构建前是否同步覆写根 `Cargo.toml` 的 `[package].version`（默认 true）
-#   public_release_repo —— 可选，公开镜像发版仓库（`owner/repo`），同步上传 Release 资产
-#   target.id           —— 发布目标唯一标识（ASCII `[a-z0-9_-]`）
-#   target.runs_on      —— GitHub Actions runner 标签（如 `windows-latest`、`ubuntu-24.04`）
-#   target.commands     —— 按顺序执行的构建、校验与打包命令列表
-#   target.assets       —— 待上传至 GitHub Release 的产物 glob 列表（自动汇总生成 `SHA256SUMS.txt`）
-#   target.delta_root   —— 可选，打包后供 `[release.delta]` 消费的扁平应用根目录相对路径
+#   tag_prefix                    —— 可选，Git Tag 前缀（默认 `"v"`）
+#   name_template                 —— 可选，GitHub Release 标题模板（默认 `"{tag}"`，支持 `{version}` / `{tag}`）
+#   stamp_cargo_version           —— 可选，构建前是否同步覆写根 `Cargo.toml` 的 `[package].version`（默认 true）
+#   public_release_repo           —— 可选，公开镜像发版仓库（`owner/repo`），同步上传 Release 资产
+#   target.id                     —— 发布目标唯一标识（ASCII `[a-z0-9_-]`）
+#   target.runs_on                —— GitHub Actions runner 标签（如 `windows-latest`、`ubuntu-24.04`）
+#   target.cache_workspace_crates —— 可选，控制发版 `Swatinem/rust-cache` 是否保留工作区 crate 产物（默认 true；`resolve_release.py` 自动将 `[release.env]` / `[release.target.env]` 中 `CARGO_*`/`RUST*` 环境变量短哈希并入 `cache_shared_key` 实现 profile 隔离）
+#   target.commands               —— 按顺序执行的构建、校验与打包命令列表
+#   target.assets                 —— 待上传至 GitHub Release 的产物 glob 列表（自动汇总生成 `SHA256SUMS.txt`）
+#   target.delta_root             —— 可选，打包后供 `[release.delta]` 消费的扁平应用根目录相对路径
 #
 # 可选 `[release.delta]`（基于 `pengj-updater` 的增量更新清单与滑动窗口差分配置）：
 #   enabled              —— 是否启用增量清单与差分补丁生成（默认 false）
