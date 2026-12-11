@@ -7835,4 +7835,152 @@ body
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn release_just_dual_track_routing_and_i18n_audit() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("templates");
+        let templates = Templates::new(&root);
+        let tmp = std::env::temp_dir().join(format!(
+            "pengj-release-just-dual-track-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        // 1. 私有仓轨道（含 ci-worker + just）：路由至同组织代理仓 release-run.yml
+        for (name, lang_str, expected_lang) in [
+            ("private_zh", "zh", crate::i18n_audit::Lang::Zh),
+            ("private_en", "en", crate::i18n_audit::Lang::En),
+        ] {
+            let mut options = BTreeMap::new();
+            options.insert("skill_lang".to_string(), serde_json::json!(lang_str));
+            let layers = vec![
+                "common".to_string(),
+                "just".to_string(),
+                "ci-worker".to_string(),
+            ];
+            generate(&templates, name, &layers, options, &tmp).unwrap();
+
+            let proj = tmp.join(name);
+            let justfile = std::fs::read_to_string(proj.join("justfile")).unwrap();
+            assert!(
+                justfile.contains("import '.pengj-templates/just/release.just'"),
+                "{name} 的 justfile 托管块必须自动导入 release.just"
+            );
+
+            let release_just =
+                std::fs::read_to_string(proj.join(".pengj-templates/just/release.just")).unwrap();
+            assert!(release_just.contains("release VERSION="" REF="":"));
+            assert!(release_just.contains("release-draft VERSION="" REF="":"));
+            assert!(release_just.contains("release-dry VERSION="" REF="":"));
+            assert!(
+                release_just.contains("release-run.yml")
+                    && release_just.contains("ci-worker-")
+                    && release_just.contains("CI_WORKER_REPO"),
+                "{name} 必须路由至代理仓 release-run.yml: {release_just}"
+            );
+            assert!(
+                !release_just.contains("workflow run release.yml"),
+                "{name} 不应包含公开仓本仓 release.yml 路由"
+            );
+
+            let audit = crate::i18n_audit::audit_generated(&proj, expected_lang);
+            assert!(
+                !audit.has_violations(),
+                "{name} 双向语言审计违规: {:?}",
+                audit.findings
+            );
+        }
+
+        // 2. 公开仓轨道（含 rust-ci + just，不含 ci-worker）：路由至本仓 release.yml
+        for (name, lang_str, expected_lang) in [
+            ("public_zh", "zh", crate::i18n_audit::Lang::Zh),
+            ("public_en", "en", crate::i18n_audit::Lang::En),
+        ] {
+            let mut options = BTreeMap::new();
+            options.insert("skill_lang".to_string(), serde_json::json!(lang_str));
+            let layers = vec![
+                "common".to_string(),
+                "just".to_string(),
+                "rust-ci".to_string(),
+            ];
+            generate(&templates, name, &layers, options, &tmp).unwrap();
+
+            let proj = tmp.join(name);
+            let justfile = std::fs::read_to_string(proj.join("justfile")).unwrap();
+            assert!(
+                justfile.contains("import '.pengj-templates/just/release.just'"),
+                "{name} 的 justfile 托管块必须自动导入 release.just"
+            );
+
+            let release_just =
+                std::fs::read_to_string(proj.join(".pengj-templates/just/release.just")).unwrap();
+            assert!(release_just.contains("release VERSION="" REF="":"));
+            assert!(release_just.contains("release-draft VERSION="" REF="":"));
+            assert!(release_just.contains("release-dry VERSION="" REF="":"));
+            assert!(
+                release_just.contains("workflow run release.yml")
+                    && release_just.contains("tag_name")
+                    && release_just.contains("target_ref")
+                    && release_just.contains("draft=true")
+                    && release_just.contains("dry_run=true"),
+                "{name} 必须路由至本仓 release.yml 并支持 draft/dry_run/target_ref: {release_just}"
+            );
+            assert!(
+                !release_just.contains("release-run.yml"),
+                "{name} 不应包含代理仓 release-run.yml 路由"
+            );
+
+            let audit = crate::i18n_audit::audit_generated(&proj, expected_lang);
+            assert!(
+                !audit.has_violations(),
+                "{name} 双向语言审计违规: {:?}",
+                audit.findings
+            );
+        }
+
+        // 3. 纯本地项目（仅 common + just，不含任何 CI 层）：不导入 release.just；增量加 ci-worker 后自动导入并切至代理轨道
+        let mut opts = BTreeMap::new();
+        opts.insert("skill_lang".to_string(), serde_json::json!("zh"));
+        generate(
+            &templates,
+            "local_only",
+            &["common".to_string(), "just".to_string()],
+            opts,
+            &tmp,
+        )
+        .unwrap();
+        let local_dir = tmp.join("local_only");
+        let local_just = std::fs::read_to_string(local_dir.join("justfile")).unwrap();
+        assert!(
+            !local_just.contains("import '.pengj-templates/just/release.just'"),
+            "未选任何 CI 层时 justfile 不应导入 release.just"
+        );
+
+        add_layers_to_project(
+            &templates,
+            &local_dir,
+            &["ci-worker".to_string()],
+            &UpdateOptions::default(),
+        )
+        .unwrap();
+        let upgraded_just = std::fs::read_to_string(local_dir.join("justfile")).unwrap();
+        assert!(
+            upgraded_just.contains("import '.pengj-templates/just/release.just'"),
+            "增量加入 ci-worker 层后 justfile 必须自动导入 release.just"
+        );
+        let upgraded_release =
+            std::fs::read_to_string(local_dir.join(".pengj-templates/just/release.just")).unwrap();
+        assert!(
+            upgraded_release.contains("release-run.yml"),
+            "增量加入 ci-worker 层后 release.just 必须切换为代理仓轨道"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }
