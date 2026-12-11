@@ -161,21 +161,12 @@ cargo run -p pengj-templates-cli -- mcp remove renderdoc [--purge]      # 摘注
   - 改动 Rust/模板/构建配置 → 跑 `cargo fmt --check`、`clippy -D warnings`、build、`cargo test --workspace`；只改纯文档则整个 job 跳过。
   - **纯文档改动自动跳过**（根目录 `*.md`、`docs/**`、`.agents/**`），不占 CI 额度；同一分支/PR 连续推送会自动取消上一次未完成的运行。
   - 缓存：Rust 编译缓存（rust-cache，含失败缓存）。
-- **自动版本号 + Release**（`.github/workflows/release.yml`）：
-  - 纯文档改动（与 CI 相同的忽略列表）不触发本流程，只有改动代码/模板/配置时才跑。
-  - `release-please` 读 conventional commits 自动 bump semver，多人改版本号到 root `Cargo.toml`，并创建 release PR；合并后打 tag、建 GitHub Release。发布后由 `sync-lockfile` job 自动把新版本号写回 `Cargo.lock` 并提交，无需手动同步。
-  - 有 `release` 时自动构建发布 CLI。**产物命名统一带「系统-架构」**：`pengj-templates_<版本>_<os>-<arch>_portable.zip`。
-    - 覆盖 Windows x64/arm64、Linux x86_64/arm64、macOS arm64/x86_64（arm 用 GitHub 原生 arm64 runner 构建）。
-    - 每个组合一个便携版 zip，内含 `pengj-templates-cli` 可执行文件与随附的 `templates/` 模板目录。
-    - 同时产出**固定名**资产 `pengj-templates-cli-<os>-<arch>.zip` / `.tar.gz`，一键安装脚本固定指向它，跨版本命中不会失效。
-    - `install.ps1` / `install.sh` 由独立 job 上传到 Release 根目录，`releases/latest/download/install.ps1` 恒定可达。
-  - **全自动发布**：`auto-merge` job 在 release-please 创建 Release PR 后用 PAT 自动合并（无需手动），合并即触发上文构建。
-  - **beta/preview 分阶段**：release-please 原生支持用 commit footer 指定预发布号并自动递增：
-    - 切到某预发布号：正常提交时在其描述加 `Release-As: 0.5.0-beta.1`、`0.5.0-rc.1`、`0.5.0-preview.1` 等；
-    - 之后它会在同阶段自动 +1（`beta.1`→`beta.2`），GitHub Release 会自动标为 **Prerelease**；
-    - 要回到正式版，再提交 `Release-As: 0.5.0` 即可。
-  - **本项目自身的版本号走稳定 semver**：发布的版本号不带 `-beta.N` 后缀。manifest 固定指向上一个已发布 tag，保证 release-please 永远能定位到上次发布；发布稳定版只需在代码/模板/配置类提交的描述里加 `Release-As: <版本>`；需要预发布时用同一个 footer 显式切换即可。
-  - 版本号方案（release-please 规则）：`feat`→minor、`fix`→patch、`BREAKING CHANGE`→major（`0.x` 阶段因 `bump-minor-pre-major=true`，BREAKING 只升 minor 而不跳 major；`feat` 在 `0.x` 也仍升 minor）。
+- **纯手动 Tag 发版与可复用流水线**（`.github/workflows/release.yml` → `.github/workflows/release-manual-reusable.yml`）：
+  - 通过 `workflow_dispatch` 手动传入 `tag_name` 触发发版（不创建 Release PR）；标签包含 `-` 或传入 `prerelease: true` 时自动标记为 GitHub **Prerelease**。
+  - **跨平台矩阵与便携归档**：覆盖 Windows x64/arm64、Linux x86_64/arm64 与 macOS arm64/x86_64，同时产出版本便携包（`<prefix>_<version>_<os>-<arch>_portable.{zip,tar.gz}`）与固定名归档（`<prefix>-<os>-<arch>.{zip,tar.gz}`），并汇总 `SHA256SUMS.txt` 与可选 `install.ps1` / `install.sh`。
+  - **草稿与试运行模式**：可选 `draft: true` 创建草稿 Release 且不推送公开 Tag；可选 `dry_run: true` 跳过创建远端 Tag 与 Release，仍完整执行构建、打包、增量清单校验与 `SHA256SUMS.txt` 汇总并上传工作流归档（`release-dry-run-<tag>`）。
+  - **可选增量更新清单（`delta_enabled: true`，默认 `false`）**：通过 `tools/release_delta.py` 调用 `pengj-updater pack-manifest` / `verify-manifest`，按滑动窗口（`delta_window`，默认 `K=3`）产出 `update-manifest-<target>.json`、`.pjdelta` 与 `.pjlz` 并纳入 `SHA256SUMS.txt`。
+  - **自定义打包与额外资产收集钩子**：可选 `package_cmd`（支持 `matrix.package_cmd` 按目标覆盖）、`skip_default_archive` 与 `extra_asset_globs`（支持 `matrix.extra_asset_globs`），支持桌面应用在同一流水线中产出 Windows 安装包 `.exe` 与 Linux `.deb` 并统一纳入发布资产与 `SHA256SUMS.txt`。
 
 `rust` 层的 `src/main.rs` 在 `update_ignore` 黑名单中：仅首次生成时写入，之后归用户所有，模板更新时跳过（不覆盖、不冲突、不删除上报）。若模板里还有这类「种子文件、后续归用户」的文件，在各 `layer.toml` 的 `update_ignore` 里列出即可。注意黑名单冻结的是**值**、不是说明：文件里的 `PENGJ_TEMPLATE_START/END` 受管说明块仍随模板刷新（已有块原位替换；旧版无块文件置顶插入并列入「待复核」），因为文档一旦冻结在用户手里，模板改了语义它也不会跟着改，只会继续按旧说法误导。没有受管块的黑名单文件整份冻结。
 
