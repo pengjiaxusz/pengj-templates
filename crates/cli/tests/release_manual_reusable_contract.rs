@@ -203,6 +203,13 @@ fn release_manual_reusable_enforces_dry_run_draft_delta_and_packaging_hooks() {
     assert!(content.contains("--install-only"));
     assert!(content.contains("DELTA_WINDOW: ${{ inputs.delta_window }}"));
 
+    // 校验跨平台 Python 解释器探测避免命中 Windows Store 占位符
+    assert!(
+        !content.contains("command -v python3 || command -v python"),
+        "不得使用易命中 Windows Store 占位符的 `command -v python3 || command -v python`"
+    );
+    assert!(content.contains("\"$cand\" --version >/dev/null 2>&1"));
+
     // 校验配套脚本实现 pack-manifest 与 verify-manifest 强校验
     let script_path = root.join("tools").join("release_delta.py");
     let script = std::fs::read_to_string(&script_path).expect("缺少 tools/release_delta.py");
