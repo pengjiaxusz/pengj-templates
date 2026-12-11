@@ -362,7 +362,17 @@ jobs:
           set -euo pipefail
           VER="$(printf '%s' "$TAG" | sed 's/^v//')"
           if [ -f Cargo.toml ] && printf '%s' "$VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'; then
-            PY="$(command -v python3 || command -v python)"
+            PY=""
+            for cand in python python3; do
+              if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+                PY="$cand"
+                break
+              fi
+            done
+            if [ -z "$PY" ]; then
+              echo "::error::未找到可执行的 Python 3 解释器。"
+              exit 1
+            fi
             "$PY" - "$VER" << 'EOF'
           import re, sys
           ver = sys.argv[1]
@@ -474,7 +484,17 @@ jobs:
           RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
         run: |
           set -euo pipefail
-          PY="$(command -v python3 || command -v python)"
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
           "$PY" - << 'EOF'
           import glob, os, shutil, sys
 
@@ -518,7 +538,17 @@ jobs:
           DELTA_UPDATER_INSTALL_ROOT: ${{ runner.temp }}/pengj-updater-bin
         run: |
           set -euo pipefail
-          PY="$(command -v python3 || command -v python)"
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
           DELTA_SCRIPT="tools/release_delta.py"
           if [ -f ".pengj-release-tools/tools/release_delta.py" ]; then
             DELTA_SCRIPT=".pengj-release-tools/tools/release_delta.py"
@@ -550,7 +580,17 @@ jobs:
           DELTA_UPDATER_REV: ${{ inputs.delta_updater_rev }}
         run: |
           set -euo pipefail
-          PY="$(command -v python3 || command -v python)"
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
           DELTA_SCRIPT="tools/release_delta.py"
           if [ -f ".pengj-release-tools/tools/release_delta.py" ]; then
             DELTA_SCRIPT=".pengj-release-tools/tools/release_delta.py"
