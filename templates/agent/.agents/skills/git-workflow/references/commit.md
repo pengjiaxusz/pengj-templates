@@ -75,7 +75,7 @@ Format: `type(scope): subject`
   - ✅ Correct: `feat(cli): 新增参数支持`
 - **Type/Scope in English**:
   - Types: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci` `chore` `revert`
-  - Scope: from the project's `.pengj-templates/gate.toml` `commit.scopes` whitelist when it is not empty.
+  - Scope: concise lower-case module name (`commit.scopes = ["*"]` by default; follow the whitelist only when `.pengj-templates/gate.toml` explicitly pins one; omit if none fits).
 - **Entry points**: host-provided `/commit` commands and hand-written `git commit` must obey the same rule; rewrite auto-generated English subjects before committing.
 {% else %}
 - **Subject in English** (imperative, short, no trailing period; strictly forbidden to contain non-English/CJK characters).
@@ -83,7 +83,7 @@ Format: `type(scope): subject`
   - ✅ Correct: `feat(cli): add new flags`
 - **Type/Scope in English**:
   - Types: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci` `chore` `revert`
-  - Scope: from the project's `.pengj-templates/gate.toml` `commit.scopes` whitelist when it is not empty.
+  - Scope: concise lower-case module name (`commit.scopes = ["*"]` by default; follow the whitelist only when `.pengj-templates/gate.toml` explicitly pins one; omit if none fits).
 - **Entry points**: host-provided `/commit` commands and hand-written `git commit` must obey the same rule; rewrite auto-generated Chinese subjects before committing.
 {% endif %}
 
@@ -189,7 +189,7 @@ doctor 会检查工具链并在不安装任何东西的前提下激活钩子；�
   - ✅ 必须：`feat(cli): 新增参数支持`
 - **type/scope 用英文**：
   - 常用 type：`feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci` `chore` `revert`
-  - scope 参考项目 `.pengj-templates/gate.toml` 的 `commit.scopes` 白名单（空列表表示不限），无合适则省略。
+  - scope 写简洁小写模块名（默认 `commit.scopes = ["*"]` 仅做格式校验；仅当 `.pengj-templates/gate.toml` 显式收紧白名单时按白名单填写，无合适则省略）。
 - **提交入口**：宿主提供的 `/commit` 命令与手写 `git commit` 同样适用；此类命令生成的英文标题必须先改写为中文再提交。
 {% else %}
 - **标题用英文短句**（祈使式），不加句号（硬性要求：必须纯英文，严禁包含汉字）。
@@ -197,7 +197,7 @@ doctor 会检查工具链并在不安装任何东西的前提下激活钩子；�
   - ✅ 必须：`feat(cli): add new flags`
 - **type/scope 用英文**：
   - 常用 type：`feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci` `chore` `revert`
-  - scope 参考项目 `.pengj-templates/gate.toml` 的 `commit.scopes` 白名单（空列表表示不限），无合适则省略。
+  - scope 写简洁小写模块名（默认 `commit.scopes = ["*"]` 仅做格式校验；仅当 `.pengj-templates/gate.toml` 显式收紧白名单时按白名单填写，无合适则省略）。
 - **提交入口**：宿主提供的 `/commit` 命令与手写 `git commit` 同样适用；此类命令生成的中文标题必须先改写为英文再提交。
 {% endif %}
 
