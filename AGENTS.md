@@ -15,7 +15,7 @@
 
 ## 提交与 Rust 规范
 
-- **约定式提交**：`type(scope): 中文标题`（type/scope 英文，白名单见 `.pengj-templates/gate.toml`；由 `crates/gate` 校验）。
+- **约定式提交**：`type(scope): 中文标题`（type/scope 英文小写，规则见 `.pengj-templates/gate.toml`；由 `crates/gate` 校验）。
 - **回复前提交门禁**：凡本轮对话改动文件且通过验证，必须在向用户输出最终回复前完成语义拆分、commit 与 `git push`（无关改动拆分多次提交）。
 - **Rust 规范**：`snake_case` / `CamelCase` / `SCREAMING_SNAKE_CASE`，文档注释中文；使用 `anyhow::Result` / `CoreError`（禁用裸 `unwrap`/`panic`）；CLI 公开类型派生 `Debug, Clone, serde::Serialize`。
 
