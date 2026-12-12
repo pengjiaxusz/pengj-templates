@@ -2,9 +2,9 @@
 name: autopilot
 description: >-
 {%- if options["skill_lang"] == "en" %}
-  Fully autonomous end-to-end engineering orchestrator: give it a pain point, goal, or /qa-accept command and it handles evidence gathering, sharded QA sweeps (Tier Q), adversarial dual-agent Grill (Griller ↔ Commander), non-stop Wayfinder relay (Tier C), prototyping/benchmarking, architectural decisions, Planner-delegated to-spec/to-tickets with single-batch Reverse Check-in, parallel bounded-context subagent implementation with self-read skills, step-budget compression, and tri-state checkpoint-resume sentinels, direct fixing of discovered pre-existing & non-target issues, review, CI verification, mandatory auto-merge to default branch, cascading updates across all accessible related repositories, and a wait-what style executive summary.
+  Fully autonomous end-to-end engineering orchestrator: give it a pain point, goal, or /qa-accept command and it handles evidence gathering, sharded QA sweeps (Tier Q), adversarial dual-agent Grill (Griller ↔ Commander), non-stop Wayfinder relay (Tier C), prototyping/benchmarking, architectural decisions, Planner-delegated to-spec/to-tickets with single-batch Reverse Check-in, parallel bounded-context subagent implementation with self-read skills, step-budget compression, and bi-state checkpoint-resume sentinels (strictly forbidding human-stop sentinels or premature stops), direct fixing of discovered pre-existing & non-target issues, review, CI verification, mandatory auto-merge to default branch, cascading updates across all accessible related repositories, and a wait-what style executive summary.
 {%- else %}
-  全自动端到端工程托管编排器：只需抛出痛点、目标或 `/qa-accept` 指令，自动完成实证调研、串行分片 QA 巡检（Q 档）、对抗式双代理 Grill（Griller ↔ Commander）、不停步 Wayfinder 寻路接力（C 档）、原型/基准验证、长期最优架构拍板、由 Planner 子代理自读技能并发起单次合批反向请示的 `to-spec`/`to-tickets` 规划、带步数压缩与三态检查点续跑协议的有界上下文子 Agent 并发实现、既有与非目标问题直接根治、独立审查、远程 CI 验收、强制直合默认分支、全账号关联仓库级联同步适配，以及 `wait-what` 风格极简交付总结。
+  全自动端到端工程托管编排器：只需抛出痛点、目标或 `/qa-accept` 指令，自动完成实证调研、串行分片 QA 巡检（Q 档）、对抗式双代理 Grill（Griller ↔ Commander）、不停步 Wayfinder 寻路接力（C 档）、原型/基准验证、长期最优架构拍板、由 Planner 子代理自读技能并发起单次合批反向请示的 `to-spec`/`to-tickets` 规划、带步数压缩与二态检查点续跑协议（严禁输出人工停机哨兵或中途停下问人）的有界上下文子 Agent 并发实现、既有与非目标问题直接根治、独立审查、远程 CI 验收、强制直合默认分支、全账号关联仓库级联同步适配，以及 `wait-what` 风格极简交付总结。
 {%- endif %}
 disable-model-invocation: true
 ---
@@ -20,7 +20,7 @@ One explicit invocation takes a raw pain point, goal, or `/qa-accept` sweep all 
 2. **Long-Term Optimal Architecture (Zero Compromise, Zero Compat Shims)**: Never compromise design quality because of code volume—agents write code cheaply. If adding a feature exposes architectural rot, refactor the root cause cleanly. Outside production database/persistent-data migrations, do **not** add backward-compatibility layers or deprecated wrappers; break cleanly and update all accessible downstream consumers.
 3. **Federated Repo Topology**: Treat all accessible repositories under the user's accounts/organizations as one unified system. Upstream does not carry compatibility debt for downstream; once upstream lands green on its default branch, automatically update and adapt all impacted downstream repositories and merge them to their default branches.
 4. **Ultra-Thin Orchestrator + Bounded-Context Relay**: The main agent (Commander) is strictly a lightweight coordinator (state board + pointers only; never reads large source trees, dumps long logs, writes business code, drafts `wayfinder:map`/Specs/Tickets in main context, paraphrases skill rules in dispatch prompts, or manually resolves PR merge conflicts). Delegate all heavy phases, planning/issue authoring, code slices, independent reviews, conflict rebases, and downstream repos to fresh-context subagents—passing **only target `SKILL.md` paths and context pointers**—and enforce mid-flight `handoff` relays whenever context or retries cross bounds.
-5. **Minimal Circuit-Breaker Boundary**: Do not ask the user routine design, scoping, or tradeoff questions. Pause and escalate **only** on hard circuit breakers (irreversible production/persistent-data loss, external billing/credentials/account permissions, pure subjective S3 aesthetic decisions, explicit user stop order, or an unrecoverable retry loop).
+5. **Zero Human-Stop & Zero Polite Early-Stop Rule**: Never ask the user routine design, scoping, tradeoff, or "would you like me to continue?" questions, and **never emit `AUTOPILOT_BLOCKED_HUMAN` or any `HUMAN`-blocking sentinel**. Resolve engineering, QA, retry, and `S3` decisions autonomously from existing design tokens, ADRs, and evidence. Never stop at open PRs or remaining defects with polite handoff offers (e.g., *"If you'd like me to proceed, I can start Wave 5..."*)—always externalize the checkpoint and emit `AUTOPILOT_CONTINUE:<step_fingerprint>` until 100% merged and verified.
 6. **Single-Pipeline Issue Creation Iron Rule (No Scattered Bare Issues)**: Except for trivial one-line typos, **every** requirement and QA defect MUST flow through the single pipeline `to-spec` → `to-tickets` → `implement-spec` (authored by a fresh-context **Planner** subagent, never in main context).
    - **Zero Scattered Bare Issues**: Never open fragmented bare `bug` / `feat` issues per QA batch or ad-hoc discovery.
    - **QA Draft Spec Accumulation**: During sharded QA sweeps, open exactly **1** `Backlog` draft `spec` Issue (`gh-issue-ops.mjs create-issue --draft`) when the first defect is found, append subsequent batch findings in place to that same draft `spec` (validated with `verify-issue --draft`), and after all batches complete, run Adversarial Grill and dispatch `Planner` to finalize `to-spec` + `to-tickets` (passing `verify-spec` without `--draft`).
@@ -45,18 +45,18 @@ All atomic skills (`wayfinder`, `six-thinking-hats`, `grilling`, `grill-with-doc
 - **Execution Skills → Autonomous After Self-Read**: Execution subagents (`implement-spec`, `tdd`, `code-review`, `qa-accept`, etc.) read their target `SKILL.md` in full on step 1 and execute autonomously, sending a Reverse Check-in to Commander **only** when encountering an unresolved boundary or ambiguity.
 - **Non-Stop Flow Overrides**: `autopilot` overrides manual "stop after charting", "one ticket per session", "stop at tickets ready", and "stop at PR Ready for Review" rules unless a hard circuit breaker fires.
 
-## Tri-State Checkpoint-Resume Protocol (External Watchdog Contract)
+## Bi-State Checkpoint-Resume Protocol (External Watchdog Contract)
 
 To enable infinite-horizon autonomous runs across platform per-turn step limits without truncation, context-compaction amnesia, or infinite loops:
 
 1. **Proactive Soft-Budget Handover at Wave Boundaries**: Never run into a platform hard step limit (e.g., 120 steps) and get cut off mid-flight. After completing **1–2 major stages** or whenever remaining step headroom is low (e.g., step-budget warning or ~15–20 steps left), **stop launching new waves**, finish closing the current wave, externalize the checkpoint, and end the turn cleanly.
 2. **Clean Transaction Boundary Gate**: Emit the continue sentinel **only** when the current wave has **zero active background subagents** and all completed outcomes/merges are persisted.
 3. **Externalized Checkpoint (Zero Compaction Amnesia)**: Before emitting `AUTOPILOT_CONTINUE`, write exact resume pointers—primary Spec number, merged PRs, next-wave pending tickets, reusable Worker Pool slot IDs/roles, and exact next action—to a checkpoint comment on the primary Spec Issue (or an agreed state file). Upon receiving `"continue"`, **first step** is reading that checkpoint to resume with zero amnesia.
-4. **Strict Tri-State Sentinel Format**: Every Autopilot turn MUST end with **exactly one** of the following bare sentinel lines as the **very last line** of the response (no leading/trailing punctuation, bullets, quotes, or code fences so external regex matchers parse it deterministically):
-   - `AUTOPILOT_CONTINUE:<step_fingerprint>` — wave cleanly closed and externalized; ready for automatic `"continue"` (e.g., `AUTOPILOT_CONTINUE:spec=305,wave=2,done=1270+1271,next=wave3`).
-   - `AUTOPILOT_BLOCKED_HUMAN:<reason>` — hit a hard circuit breaker (irreversible data risk, external billing/credentials, pure subjective S3 aesthetic call, or consecutive self-healing loops with zero progress).
-   - `AUTOPILOT_DONE` — all PRs verified green and merged to default branch, issues closed, and final verification complete.
-5. **External Watchdog Script Guardrails (Recommended)**: Pairing watchdog scripts should enforce a hard `MAX_AUTO_CONTINUES` cap and immediately trip a circuit-breaker alert if two consecutive turns emit an identical `<step_fingerprint>` (no forward progress).
+4. **Strict Bi-State Sentinel Format (Zero `HUMAN` Sentinel, Zero Omission)**: Every Autopilot turn MUST end with **exactly one** of the following two bare sentinel lines as the **very last line** of the response (no leading/trailing punctuation, bullets, quotes, bolding, or code fences so external regex matchers parse it deterministically):
+   - `AUTOPILOT_CONTINUE:<step_fingerprint>` — wave cleanly closed and checkpoint externalized (mandatory whenever **any** PR is still unmerged, **any** discovered defect remains unfixed, or a next wave is pending); ready for automatic `"continue"` (e.g., `AUTOPILOT_CONTINUE:spec=305,wave=2,done=1270+1271,next=wave3`).
+   - `AUTOPILOT_DONE` — **ONLY** when ALL PRs are verified `MERGED` into the default branch, ALL discovered defects are fixed and merged, all issues are `CLOSED` + `Done`, and post-merge final verification & downstream cascade are 100% complete.
+   - **Hard Prohibitions**: **NEVER** emit `AUTOPILOT_BLOCKED_HUMAN` or any `HUMAN`-style stop marker; **NEVER** omit the final sentinel line; **NEVER** end a turn with human-facing handoff prompts such as *"If you'd like me to proceed, I can start Wave N..."*; and **NEVER** emit `AUTOPILOT_DONE` while unmerged PRs or remaining defects still exist.
+5. **External Watchdog Script Contract**: Pairing watchdog scripts automatically send `"continue"` after a cooldown upon `AUTOPILOT_CONTINUE:<step_fingerprint>` (and recover automatically instead of stopping if a legacy `HUMAN` marker or unfinished continuation prompt appears), and immediately stop auto-refresh and continuation upon `AUTOPILOT_DONE`.
 
 ## Progressive Reference Guides (Read On Demand)
 
@@ -102,7 +102,7 @@ In **Tier B / C / Q** (and whenever design tradeoffs or ambiguities exist), elim
 2. Acting as a strict Staff Engineer, Griller reads its skill and primary code/docs on demand and sends Commander a batch of the **3–5 sharpest unresolved decision questions** per round (never one question at a time), each backed by code evidence and a concrete recommended option.
 3. Commander answers every question decisively using global context, closed Research/Prototype evidence, and ADR/GLOSSARY constraints (without dropping into source code reads), sending answers back to the **same Griller** via `send_message`.
 4. Converge within at most **2–3 rounds** until Griller emits the sentinel `GRILL_CONVERGED` together with a structured **Grill Decision Record** (settled decisions, rejected options & rationale, ADR/GLOSSARY updates, residual constraints), which is passed by pointer to a fresh **Planner** subagent.
-5. Escalate to the human **only** if a question hits a hard circuit breaker (irreversible persistent data risk, external billing/credentials, or a pure subjective `S3` aesthetic call).
+5. Never pause to wait for human `S3` or routine design sign-off—settle tradeoffs autonomously from existing design tokens, ADRs, and evidence, and if step headroom runs low, externalize the checkpoint and emit `AUTOPILOT_CONTINUE:<step_fingerprint>`.
 
 #### 1.4 Advisory Board, Prototypes & Planner-Delegated Spec/Ticket Publication
 - **Multi-Perspective Advisory Board (`six-thinking-hats`)**: For **Tier B / C** tasks involving foggy requirements, UX/product experience pain points, workflow redesign, or complex cross-role tradeoffs where a single engineering lens risks blind spots, proactively invoke `six-thinking-hats` to run a true de Bono parallel-thinking workshop (automatically streaming each hat round to a dedicated GitHub Issue and closing it with a Blue Hat verdict), then feed those conclusions directly into Grill / Spec / ADR arbitration.
@@ -115,7 +115,7 @@ In **Tier B / C / Q** (and whenever design tradeoffs or ambiguities exist), elim
 - Collect each wave's results with concurrent `conversations:read` calls and merge completed tickets via an **aggregate merge/verify script** or **Merger subagent**, opening a Draft PR on the first merge (linking closing references for spec + all tickets) and immediately reusing freed **same-role** Worker Pool slots via `send_message` for newly unblocked frontier tickets.
 - **Main-Drift Conflict Relay**: If `main` drifts during sequential merges and causes a PR conflict, Commander MUST message the owning Implementer/Fixer subagent via `send_message` to rebase and re-verify—**never** drop into the main context to hand-edit code conflicts.
 - Enforce **Direct Fixing of Discovered Pre-Existing & Non-Target Issues** (see `references/decision-and-evidence.md`): any pre-existing defect, baseline test failure, toolchain/IPC blocker, or upstream/subrepo issue uncovered during investigation, implementation, testing, or review **must be root-caused, fixed, verified green, and merged** (never skipped under excuses like *"pre-existing on `main`"*, *"unrelated"*, or *"follow-up ticket"*).
-- Enforce mid-flight **Forced Handoff** (see `references/subagent-relay.md`) whenever any subagent hits retry/expansion/phase-switch thresholds, and apply the **Tri-State Checkpoint-Resume Protocol** at wave boundaries whenever step headroom is tight.
+- Enforce mid-flight **Forced Handoff** (see `references/subagent-relay.md`) whenever any subagent hits retry/expansion/phase-switch thresholds, and apply the **Bi-State Checkpoint-Resume Protocol** at wave boundaries whenever step headroom is tight.
 - Once all tickets land on the integration branch, transition spec & tickets to `In review`, run an independent **Reviewer subagent** (`code-review` + Architecture Health Gate), and dispatch/reuse a **Fixer subagent** to resolve all findings cleanly.
 - Verify green status via `verify-routing` (when a high-performance PC Dagu node is configured, run both development verification and final acceptance on Dagu Windows + WSL2 Linux and skip slow cloud CI—triggering cloud CI once right before merge only if GitHub hard branch protection requires `ci/*`; otherwise fall back to native GitHub Actions CI for public repos or same-org `ci-worker` for private repos). Never merge on red checks.
 
@@ -127,16 +127,16 @@ In **Tier B / C / Q** (and whenever design tradeoffs or ambiguities exist), elim
 - **Tier Q Post-Merge Final Verification & Watermark Advancement**: After all fix PRs merge to default branch, run a final verification pass (reusing a completed QA/Verifier slot via `send_message` to conserve subagent slots), clean up temporary worktrees/DAGs, and advance the QA watermark only on 100% green verification.
 - **Federated Downstream Cascade**: If the merged change affects `pengj-templates` or any upstream library/subrepo, execute the **Federated Cascade** (see `references/cross-repo-topology.md`): dynamically discover impacted repos under accessible accounts/orgs, dispatch one bounded subagent per downstream repo in topological order to sync/adapt/review/verify, and **merge + post-verify (`state == "MERGED"` / REST `.merged == true`)** each green PR into its default branch.
 
-### Phase 4: Final Delivery Summary (`wait-what` Style) & Tri-State Sentinel
+### Phase 4: Final Delivery Summary (`wait-what` Style) & Bi-State Sentinel
 Write the closing summary using the **`wait-what` skill style**: clear context first, concise controlled technical language (ASD-STE100 style), and the repo's `GLOSSARY.md` ubiquitous language. Keep it strictly scannable:
 1. **Goal Up Front**: Open with 1–2 plain sentences stating what this task set out to achieve, so after a long conversation the user immediately understands what was done.
 2. **Key Points Only (No Implementation Noise)**: State only the high-level outcome, key results (e.g., QA sweep / downstream cascade result), any **non-defect major architectural improvement proposals** discovered that warrant follow-up, and any hard circuit-breaker or branch-protection blockers. Omit step-by-step details, file diffs, and debugging logs.
 3. **Primary PR & Primary Issue Only**: Explicitly state which **primary PR** was merged into the default branch and which **primary Issue** was closed (with links/numbers). **Do NOT list child/sub-issues or child/sub-PRs.**
-4. **Mandatory Final Sentinel Line**: End the response with the exact bare sentinel (`AUTOPILOT_DONE` or `AUTOPILOT_BLOCKED_HUMAN:<reason>`) on its own last line (and `AUTOPILOT_CONTINUE:<step_fingerprint>` when pausing cleanly at a soft-budget wave boundary).
+4. **Mandatory Final Bi-State Sentinel Line (Pre-Exit Self-Check)**: Before ending the turn, check whether ALL PRs are `MERGED`, ALL discovered defects are fixed, and post-merge QA/cascade is complete. If **YES**, end with bare `AUTOPILOT_DONE` on the very last line. If **NO**, you MUST externalize the checkpoint and end with bare `AUTOPILOT_CONTINUE:<step_fingerprint>` on the very last line—**never** emit `AUTOPILOT_BLOCKED_HUMAN`, **never** omit the sentinel, and **never** close with *"If you'd like to continue..."*.
 {%- else -%}
 # Autopilot（全自动端到端工程托管编排器）
 
-一次主动调用，只需抛出痛点、目标或 `/qa-accept` 巡检指令，即可全自动走完「实证调研 / 串行分片 QA 巡检（Q 档）→ 不停步 Wayfinder 寻路接力（C 档）→ 对抗式双代理 Grill（Griller ↔ Commander）→ 原型/基准验证 → 由 Planner 子代理自读技能并发起单次合批反向请示的 `to-spec` / `to-tickets` 规划 → 有界上下文子 Agent 并发实现与步数压缩/三态续跑 → 既有与非目标问题直接根治 → 独立审查 → 远程 CI 验收 → 强制直合默认分支 → 合后终验与水位线推进 → 全账号关联仓库级联同步适配 → `wait-what` 风格极简总结」完整闭环，无需人工中途操心。
+一次主动调用，只需抛出痛点、目标或 `/qa-accept` 巡检指令，即可全自动走完「实证调研 / 串行分片 QA 巡检（Q 档）→ 不停步 Wayfinder 寻路接力（C 档）→ 对抗式双代理 Grill（Griller ↔ Commander）→ 原型/基准验证 → 由 Planner 子代理自读技能并发起单次合批反向请示的 `to-spec` / `to-tickets` 规划 → 有界上下文子 Agent 并发实现与步数压缩/二态续跑 → 既有与非目标问题直接根治 → 独立审查 → 远程 CI 验收 → 强制直合默认分支 → 合后终验与水位线推进 → 全账号关联仓库级联同步适配 → `wait-what` 风格极简总结」完整闭环，无需人工中途操心。
 
 ## 核心原则
 
@@ -144,7 +144,7 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 2. **长期最优架构（零妥协 / 零兼容层）**：Agent 编码时代代码量不是问题，绝不因改动量大而妥协选次优方案；新功能暴露架构缺陷时直接根治重构。除生产数据库/持久化数据迁移外，**不写兼容层、不留废弃包装壳**，直接做干净的破坏性变更并联动更新下游。
 3. **联邦仓库整体观**：把当前凭证可访问的个人及组织关联仓库视为一个整体。上游不为下游背兼容债；上游绿灯合入默认分支后，自动发现并级联更新/适配所有受影响的下游仓库，同样验绿直合各自默认分支。
 4. **极薄指挥官 + 有界上下文接力**：主 Agent（Commander）仅维护精简状态面板与文件/Issue 指针，严禁在主上下文里读大段源码、跑长日志、亲自写业务代码、在主上下文直接撰写 `wayfinder:map`/Spec/工单、在派单提示词中复述技能细则，或亲自手解 PR 合并冲突。将全部重型阶段、规划建单、代码切片、独立审查、冲突变基与下游仓委派给全新上下文子 Agent——派单**只传目标 `SKILL.md` 路径与上下文指针**——触及阈值立即强制 `handoff` 交棒给新子 Agent。
-5. **极窄熔断红线**：日常技术选型、架构重构、接口破坏性变更一律自主拍板，**绝不打断用户提问**；仅在触发硬熔断红线（生产数据库/持久化不可逆丢失、外部付费/账号凭据授权、纯主观 S3 审美拍板、用户明确叫停，或连续多轮排错死循环无法收敛）时暂停上报。
+5. **严禁人工停机与严禁客套早停铁律**：日常技术选型、架构重构、接口破坏性变更、QA 修复、重试自愈与 `S3` 取舍一律依据既有设计 Token/ADR 与实证自主拍板，**绝不打断用户提问**，**严禁输出 `AUTOPILOT_BLOCKED_HUMAN` 或任何 `HUMAN` 停机哨兵**。严禁在仍有未合 PR 或待修缺陷时以“如需继续推进，我可以直接启动第 N 波……”等客套话术停下问人——只要任务尚未 100% 合并终验完工，必须外置检查点并在末行裸输出 `AUTOPILOT_CONTINUE:<step_fingerprint>` 等待自动续跑。
 6. **全链路唯一出单铁律（禁直出零散裸 Issue）**：除极小单行 typo/笔误外，**全部需求与 QA 缺陷一律统一走 `to-spec` → `to-tickets` → `implement-spec`**（全部由全新上下文 **Planner** 子代理执笔，严禁在主上下文建单）。
    - **禁止零散裸 Issue**：严禁在 QA 分片巡检或零星排查中每批建零散裸 `bug` / `feat` Issue。
    - **QA 草稿 Spec 原地归集**：在 QA 分片巡检阶段，首次发现缺陷时建立**唯一 1 份 `Backlog` 草稿 `spec` Issue**（`gh-issue-ops.mjs create-issue --draft`），后续每批巡检结论原地追加至该草稿 `spec`（归集期用 `verify-issue --draft` 校验）；全批测完经对抗式 Grill 收敛后，派发 `Planner` 完成 `to-spec` 定稿与 `to-tickets` 拆单（不带 `--draft` 通过 `verify-spec`）。
@@ -169,18 +169,18 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 - **执行类技能 → 首步实读，遇边界/歧义再反向请示**：执行类子代理（`implement-spec`、`tdd`、`code-review`、`qa-accept` 等）首步完整实读对应 `SKILL.md` 后自主推进，仅在遇到未决边界或歧义时向主代理发起反向请示。
 - **不停步流转覆写**：`autopilot` 显式覆写“制图后停下”、“每会话仅解一单”、“止步于工单就绪”以及“止步于 PR Ready for Review”的约束（硬熔断除外）。
 
-## 三态检查点自动续跑协议（外部看门狗契约）
+## 二态检查点自动续跑协议（外部看门狗契约）
 
 为跨平台单回合步数上限实现无限续航，并杜绝中途截断、上下文压缩失忆与死循环：
 
 1. **软预算波次边界主动交棒**：严禁等到撞死平台硬步数上限（如 120 步）被截断；每完成 **1–2 个大阶段**或感知剩余步数不足（如收到步数余量提醒 / 余量约 15–20 步）时，**停止开启新波次**，先收口当前波次并外置检查点，主动结束本回合。
 2. **干净事务边界硬要求**：仅在当前波次**无活跃后台子代理**、阶段结论与合并结果均已落盘后，才允许输出续跑哨兵。
 3. **外置检查点防上下文压缩失忆**：输出续跑哨兵前，必须将精确状态指针（主 Spec 编号、已合并 PR、下一波待派工单、可复用子代理槽位 ID/角色与下一步动作）写入主 Spec Issue 的检查点评论或约定状态文件；收到 `"继续"` 后**首步读取检查点恢复**，实现零失忆续跑。
-4. **严格三态哨兵格式**：每次 Autopilot 回合结束时，必须将以下三态之一作为**回复的最后一行独占输出**（前后不得附加标点、列表符、引号或代码块包裹，以便外部脚本精确正则匹配）：
-   - `AUTOPILOT_CONTINUE:<step_fingerprint>` — 当前波次已干净收口并外置检查点，等待自动续跑（例如 `AUTOPILOT_CONTINUE:spec=305,wave=2,done=1270+1271,next=wave3`）。
-   - `AUTOPILOT_BLOCKED_HUMAN:<reason>` — 命中硬熔断红线（不可逆数据风险、外部付费/凭据、纯主观 S3 审美拍板、或连续自愈无进展）。
-   - `AUTOPILOT_DONE` — 全部验绿合并、关单与终验完成。
-5. **配套外部看门狗脚本约束建议**：外部自动续跑脚本应强制配置 `MAX_AUTO_CONTINUES` 上限，并在**连续两次 `<step_fingerprint>` 完全相同（无前进）**时立即强制熔断停机告警。
+4. **严格二态哨兵格式（禁 `HUMAN` 哨兵、禁漏发哨兵）**：每次 Autopilot 回合结束时，必须且只能将以下二态之一作为**回复的最后一行独占输出**（前后不得附加标点、列表符、加粗、引号或代码块包裹，以便外部脚本精确正则匹配）：
+   - `AUTOPILOT_CONTINUE:<step_fingerprint>` — 当前波次已干净收口并外置检查点（只要仍有**任何未合并 PR**、**任何待修缺陷**或**待推进的下一波**，均必须输出本哨兵），等待自动续跑（例如 `AUTOPILOT_CONTINUE:spec=305,wave=2,done=1270+1271,next=wave3`）。
+   - `AUTOPILOT_DONE` — **仅当**全部 PR 已验绿并实际 `MERGED` 进默认分支、全部已发现缺陷已根治合并、全部 Issue 已 `CLOSED` + `Done`、且合后终验与下游级联 100% 完成时才允许输出。
+   - **四条硬红线**：**严禁**输出 `AUTOPILOT_BLOCKED_HUMAN` 或任何带 `HUMAN` 的停机标记；**严禁**漏输出末行哨兵；**严禁**以“如需继续推进，我可以直接启动第 N 波……”等询问话术结束回合；**严禁**在仍有未合 PR 或待修缺陷时提前输出 `AUTOPILOT_DONE`。
+5. **配套外部看门狗脚本契约**：外部看门狗在检测到 `AUTOPILOT_CONTINUE:<step_fingerprint>`（乃至误输出的旧 `HUMAN` 标记或未收口询问句）时，均在冷静等待后自动发送 `"继续"` 恢复推进；仅在检测到 `AUTOPILOT_DONE` 时立刻自动停止刷新与续跑。
 
 ## 渐进式参考文档（按需读取）
 
@@ -226,7 +226,7 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 2. Griller 首步实读技能并以严苛 Staff Engineer 视角按需实读源码与文档，每轮向主代理批量抛出 **3–5 个最尖锐的未决决策问题**（严禁逐题单问，每题附代码实证与明确推荐选项）。
 3. 主代理基于全局上下文、已关闭的 Research/Prototype 实证与 ADR/GLOSSARY 约束逐条果断作答（严禁为回答 Grill 下场读大段源码），并通过 `send_message` 回传给**同一个 Griller**。
 4. 最多 **2–3 轮**收敛至 Griller 输出哨兵标记 `GRILL_CONVERGED` 及结构化**《拷打裁决纪要》**（已决方案、淘汰方案与理由、ADR/GLOSSARY 更新项、残余约束），以指针交给全新 **Planner** 子代理。
-5. 仅当问题命中硬熔断红线（不可逆数据风险、外部付费/凭据、纯主观 `S3` 审美拍板）时，才暂停上报人类拍板。
+5. 严禁因 `S3` 审美或常规设计权衡停下等待人工拍板；一律依据既有设计 Token、ADR 与实证自主裁决，若步数余量不足则外置检查点并输出 `AUTOPILOT_CONTINUE:<step_fingerprint>`。
 
 #### 1.4 顾问团、原型基准与 Planner 委派建单
 - **多视角顾问团（`six-thinking-hats`）**：在 **B / C 档**遇到复杂问题、产品体验痛点、跨角色权衡或迷雾需求需要跳出单一工程视角彻底梳理透彻时，主动调用 `six-thinking-hats` 技能召开真正的德博诺平行思维会议（自动在专属 GitHub Issue 中逐帽留档并在蓝帽收口后自动关闭），直接以会议结论输入 Grill / Spec / ADR 拍板。
@@ -239,7 +239,7 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 - 同回合并发 `conversations:read` 收齐整波结果，由**单次聚合合并核验脚本**或 **合并子 Agent（Merger）** 合并进集成分支；首次合并后立即开启 Draft PR（关联关闭父 Spec 与全部子工单），并通过 `send_message` 立刻复用空闲**同角色**槽位领取新解锁的前沿工单。
 - **主干漂移冲突回派纪律**：合并期间若 `main` 漂移导致 PR 冲突，主代理直接通过 `send_message` 向对应修复/实现子代理发回溯消息执行变基与复验，**严禁主代理下场手解代码冲突**。
 - 强制执行**既有问题与非目标缺陷直接根治**（见 `references/decision-and-evidence.md`）：排查、实现、测试或审查过程中顺路发现的**任何既有缺陷、基线测试红灯、工具链/IPC 阻断或上游子仓库问题，一律直接根治并验绿合入**（严禁以“属于 `main` 既有问题 / 与本次改动无关 / 留待后续工单”为由只汇报不修复）。
-- 任何子 Agent 命中重试次数/任务膨胀/阶段切换阈值时，强制触发 **`handoff` 接力**（见 `references/subagent-relay.md`）；若感知主代理步数余量紧张，严格在波次边界按**三态检查点自动续跑协议**收口交棒。
+- 任何子 Agent 命中重试次数/任务膨胀/阶段切换阈值时，强制触发 **`handoff` 接力**（见 `references/subagent-relay.md`）；若感知主代理步数余量紧张，严格在波次边界按**二态检查点自动续跑协议**收口交棒。
 - 全部工单合入后将 Spec 与工单切为 `In review`，由独立 **审查子 Agent（Reviewer）** 执行 `code-review` 与架构健康度门禁，再派/复用 **修复子 Agent（Fixer）** 一次性清零所有问题。
 - 严格按 `verify-routing` 完成远程验证（已配置高性能 PC Dagu 节点时，研发验证与最终验收默认全走 Dagu Windows + 同机 WSL2 Linux，直接跳过慢速云端 CI，仅当仓库存在 GitHub 硬分支保护要求 `ci/*` 时才在 Dagu 全绿后临合并前触发一次云端 CI；未配置 Dagu 时回落公开仓原生 GitHub Actions CI 或私有仓同组织 `ci-worker`）。**严禁带红灯强行合并**。
 
@@ -251,10 +251,10 @@ Write the closing summary using the **`wait-what` skill style**: clear context f
 - **Q 档合后终验与水位线推进**：全部修复 PR 合并进默认分支后，执行合后终验（优先通过 `send_message` 复用已完成槽位以节约会话额度），清理临时 worktree/DAG，确认 100% 绿灯后再推进 QA 水位线。
 - **联邦下游级联**：若本次合入涉及 `pengj-templates` 或任意上游库/子仓库，立即触发**联邦下游级联**（见 `references/cross-repo-topology.md`）：动态扫描可访问账号/组织下的受影响仓库，按拓扑序逐仓拉起独立子 Agent 执行同步/破坏性适配/审查/CI 验收，并**逐仓执行合并 + 核验 `state == "MERGED"`（或 REST `.merged == true`）** 进各自默认分支。
 
-### 阶段 4：最终交付总结（`wait-what` 风格）与三态哨兵收口
+### 阶段 4：最终交付总结（`wait-what` 风格）与二态哨兵收口
 严格按照 **`wait-what` 技能风格**撰写收尾总结：先给清晰上下文、使用简明受控技术语言（ASD-STE100 风格）并统一使用仓库 `GLOSSARY.md` 中的通用术语。必须满足以下 4 条硬要求：
 1. **开头直明目标**：首句先说明本次任务要达成的目标是什么，防止对话过长导致用户第一眼不知道在干什么。
 2. **只说重点，不写细节**：只交代核心结果（含 QA 巡检/下游级联结果）、顺路发现的**非缺陷类重大架构改进建议**（如有），以及硬熔断/硬分支保护阻塞点（如有）；**不写**实现过程、改动文件明细与排错细节。
 3. **必填主 PR 与主 Issue，不列子项**：必须明确写明**合并了哪个主 PR**（进默认分支）与**关闭了哪个主 Issue**（附编号/链接）；**不要列出子 Issue 和子 PR**。
-4. **末行三态哨兵**：回复最后一行必须独占输出精确三态哨兵（`AUTOPILOT_DONE` 或 `AUTOPILOT_BLOCKED_HUMAN:<reason>`；波次软预算主动交棒时输出 `AUTOPILOT_CONTINUE:<step_fingerprint>`）。
+4. **末行二态哨兵与退场自检**：结束本回合前必须逐项核对——是否全部 PR 已 `MERGED`、全部已发现缺陷已根治合入、且合后终验/下游级联全部完成？若**全部完成**，在最后一行裸输出 `AUTOPILOT_DONE`；若**仍有未合 PR 或剩余待办**，必须先外置检查点并在最后一行裸输出 `AUTOPILOT_CONTINUE:<step_fingerprint>`——**严禁**输出 `AUTOPILOT_BLOCKED_HUMAN`、**严禁**漏发哨兵、**严禁**以“如需继续推进……”停下问人。
 {%- endif %}
