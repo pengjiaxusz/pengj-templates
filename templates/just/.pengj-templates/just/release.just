@@ -23,13 +23,19 @@ _release-dispatch VERSION REF DRAFT DRY_RUN:
     if ([string]::IsNullOrWhiteSpace($ver)) { $ver = 'auto' }; \
     $workerRepo = $env:CI_WORKER_REPO; \
     if ([string]::IsNullOrWhiteSpace($workerRepo)) { \
-        $owner = (& gh repo view --json owner --jq '.owner.login').Trim(); \
-        if ($LASTEXITCODE -ne 0 -or -not $owner) { exit 1 }; \
-        $repo = (& gh repo view --json name --jq '.name').Trim(); \
-        if ($LASTEXITCODE -ne 0 -or -not $repo) { exit 1 }; \
-        & gh repo view "$owner/ci-worker-$repo" --json name 2>$null | Out-Null; \
+        $remoteUrl = (& git remote get-url origin 2>$null | Out-String).Trim().TrimEnd('/'); \
+        if ($LASTEXITCODE -eq 0 -and $remoteUrl.EndsWith('.git')) { $remoteUrl = $remoteUrl.Substring(0, $remoteUrl.Length - 4) }; \
+        if ($LASTEXITCODE -eq 0 -and $remoteUrl -match '[:/]([^/:]+)/([^/]+)$') { \
+            $owner = $Matches[1]; $repo = $Matches[2] \
+        } else { \
+            $owner = (& gh repo view --json owner --jq '.owner.login' 2>$null | Out-String).Trim(); \
+            if ($LASTEXITCODE -ne 0 -or -not $owner) { Write-Error "{% if options["skill_lang"] | default("zh") == "en" %}Could not resolve current repository owner/name. Set CI_WORKER_REPO=<org>/<worker> to override.{% else %}未能解析当前仓库 owner/name，可设置环境变量 CI_WORKER_REPO=<org>/<worker> 显式指定。{% endif %}"; exit 1 }; \
+            $repo = (& gh repo view --json name --jq '.name' 2>$null | Out-String).Trim(); \
+            if ($LASTEXITCODE -ne 0 -or -not $repo) { Write-Error "{% if options["skill_lang"] | default("zh") == "en" %}Could not resolve current repository owner/name. Set CI_WORKER_REPO=<org>/<worker> to override.{% else %}未能解析当前仓库 owner/name，可设置环境变量 CI_WORKER_REPO=<org>/<worker> 显式指定。{% endif %}"; exit 1 } \
+        }; \
+        & gh api "repos/$owner/ci-worker-$repo" --silent 2>$null | Out-Null; \
         if ($LASTEXITCODE -eq 0) { $workerRepo = "$owner/ci-worker-$repo" } else { \
-            & gh repo view "$owner/ci-worker" --json name 2>$null | Out-Null; \
+            & gh api "repos/$owner/ci-worker" --silent 2>$null | Out-Null; \
             if ($LASTEXITCODE -eq 0) { $workerRepo = "$owner/ci-worker" } else { \
                 Write-Error "{% if options["skill_lang"] | default("zh") == "en" %}Could not find $owner/ci-worker-$repo or $owner/ci-worker. Set CI_WORKER_REPO=<org>/<worker> to override.{% else %}未找到同组织代理仓 $owner/ci-worker-$repo 或 $owner/ci-worker，可设置环境变量 CI_WORKER_REPO=<org>/<worker> 显式指定。{% endif %}"; exit 1 \
             } \
@@ -54,11 +60,18 @@ _release-dispatch VERSION REF DRAFT DRY_RUN:
     [ -n "$VER" ] || VER="auto"; \
     WORKER_REPO="${CI_WORKER_REPO:-}"; \
     if [ -z "$WORKER_REPO" ]; then \
-        OWNER="$(gh repo view --json owner --jq '.owner.login')"; \
-        REPO="$(gh repo view --json name --jq '.name')"; \
-        if gh repo view "${OWNER}/ci-worker-${REPO}" --json name >/dev/null 2>&1; then \
+        REMOTE_URL="$(git remote get-url origin 2>/dev/null || true)"; \
+        REMOTE_URL="${REMOTE_URL%/}"; \
+        REMOTE_URL="${REMOTE_URL%.git}"; \
+        OWNER="$(printf '%s' "$REMOTE_URL" | sed -n -E 's#^.*[:/]([^/:]+)/[^/]+$#\1#p')"; \
+        REPO="$(printf '%s' "$REMOTE_URL" | sed -n -E 's#^.*[:/][^/:]+/([^/]+)$#\1#p')"; \
+        if [ -z "$OWNER" ] || [ -z "$REPO" ]; then \
+            OWNER="$(gh repo view --json owner --jq '.owner.login')"; \
+            REPO="$(gh repo view --json name --jq '.name')"; \
+        fi; \
+        if gh api "repos/${OWNER}/ci-worker-${REPO}" --silent >/dev/null 2>&1; then \
             WORKER_REPO="${OWNER}/ci-worker-${REPO}"; \
-        elif gh repo view "${OWNER}/ci-worker" --json name >/dev/null 2>&1; then \
+        elif gh api "repos/${OWNER}/ci-worker" --silent >/dev/null 2>&1; then \
             WORKER_REPO="${OWNER}/ci-worker"; \
         else \
             printf '%s\n' "{% if options["skill_lang"] | default("zh") == "en" %}Error: could not find ${OWNER}/ci-worker-${REPO} or ${OWNER}/ci-worker. Set CI_WORKER_REPO=<org>/<worker> to override.{% else %}错误：未找到同组织代理仓 ${OWNER}/ci-worker-${REPO} 或 ${OWNER}/ci-worker，可设置环境变量 CI_WORKER_REPO=<org>/<worker> 显式指定。{% endif %}" >&2; \
