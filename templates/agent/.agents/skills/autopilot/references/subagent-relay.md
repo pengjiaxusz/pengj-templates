@@ -29,7 +29,7 @@ Always start each subagent in a **fresh context window** with **pointer-only pro
 
 ## 3. Step-Budget Compression, Worker Pool, Slot Isolation & Forced Handoff Triggers
 
-Never let a single subagent drag on until its context bloats, never exhaust subagent session quotas prematurely, never contaminate cross-skill reasoning by reusing slots across roles, and never burn Commander turn steps on serial housekeeping. Enforce **4 step-budget compression rules**, **cross-skill slot isolation**, **tri-state checkpointing**, and **mid-flight forced handoff**:
+Never let a single subagent drag on until its context bloats, never exhaust subagent session quotas prematurely, never contaminate cross-skill reasoning by reusing slots across roles, and never burn Commander turn steps on serial housekeeping. Enforce **4 step-budget compression rules**, **cross-skill slot isolation**, **bi-state checkpointing**, and **mid-flight forced handoff**:
 
 - **Batching-First (Aggregate Scripts & Same-Turn Concurrency)**:
   - `Planner`'s approved Spec + N ticket creation/linking/status/`verify-spec` pass and Commander's wave-level PR merge + `MERGED` verification + issue closure MUST be executed via **one single aggregate script** (with `set -e`), never serial per-item `gh` calls.
@@ -47,7 +47,7 @@ Never let a single subagent drag on until its context bloats, never exhaust suba
   2. **Scope Expansion**: Mid-task discovery reveals an extra prefactor or larger refactor than originally budgeted.
   3. **Phase Shift / Log Saturation**: A subagent has accumulated heavy source/log inspection and is about to pivot into a different phase (e.g., deep diagnosis → large code rewrite).
 
-## 4. Wave-Boundary External Checkpoint & Tri-State Watchdog Resume
+## 4. Wave-Boundary External Checkpoint & Bi-State Watchdog Resume
 
 When approaching soft step-budget limits (every 1–2 major stages or ~15–20 steps remaining):
 1. **Stop launching new waves** and wait for all active subagents in the current wave to finish (`0` active background subagents required).
@@ -56,7 +56,7 @@ When approaching soft step-budget limits (every 1–2 major stages or ~15–20 s
    - Remaining pending tickets for the next wave (with blocking edges)
    - Reusable Worker Pool slot IDs/roles (`Worker-1..N`; never list `Griller` as reusable for `Planner`)
    - Exact first action to take upon resume
-3. **Emit the bare sentinel** on the very last line of the turn (`AUTOPILOT_CONTINUE:<step_fingerprint>`, `AUTOPILOT_BLOCKED_HUMAN:<reason>`, or `AUTOPILOT_DONE`) with no surrounding punctuation or code fences. External watchdogs should enforce `MAX_AUTO_CONTINUES` and trip a circuit breaker if two consecutive `<step_fingerprint>` values are identical.
+3. **Emit the bare bi-state sentinel** on the very last line of the turn (`AUTOPILOT_CONTINUE:<step_fingerprint>` when any PR/defect/wave remains, or `AUTOPILOT_DONE` only when 100% merged and verified) with no surrounding punctuation, bolding, or code fences. **Never** emit `AUTOPILOT_BLOCKED_HUMAN`, **never** omit the sentinel, and **never** end with human handoff prompts like *"If you'd like me to proceed..."*. External watchdogs automatically continue after a cooldown on `AUTOPILOT_CONTINUE` and automatically stop refresh + continuation upon `AUTOPILOT_DONE`.
 
 ## 5. Standardized Handoff Artifact (Zero Repo Pollution)
 
@@ -118,7 +118,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 
 ## 3. 步数压缩、固定槽位池、跨技能槽位隔离与强制接力触发线
 
-严禁让单个子 Agent 硬撑到上下文臃肿失焦，严禁无节制新开子 Agent 触及会话上限，严禁跨技能混用上下文槽位污染判断，也严禁在串行杂务上浪费主代理步数。必须同时执行 **4 条步数压缩规则**、**跨技能槽位隔离纪律**、**三态检查点续跑**与**事中强制接力**：
+严禁让单个子 Agent 硬撑到上下文臃肿失焦，严禁无节制新开子 Agent 触及会话上限，严禁跨技能混用上下文槽位污染判断，也严禁在串行杂务上浪费主代理步数。必须同时执行 **4 条步数压缩规则**、**跨技能槽位隔离纪律**、**二态检查点续跑**与**事中强制接力**：
 
 - **聚合脚本优先铁律（Batching-First）**：
   - `Planner` 获批后批量建 Spec + N 张工单/挂链/切状态/`verify-spec`，以及主代理整波合并 PR + 核验 `MERGED` + 关单，必须写成**单次聚合脚本（带 `set -e`）一步完成**，严禁逐个串行调用 `gh`。
@@ -136,7 +136,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
   2. **任务膨胀**：做到一半发现需要额外前置重构或改动面明显超出单窗口预算；
   3. **阶段切换 / 日志饱和**：子 Agent 已阅读大量源码或失败日志，即将从“深度排查”转入“大规模改写”。
 
-## 4. 波次边界外置检查点与三态看门狗续跑
+## 4. 波次边界外置检查点与二态看门狗续跑
 
 每完成 1–2 个大阶段或感知主代理剩余步数紧张（约余 15–20 步）时：
 1. **停止开启新波次**，等待当前波次全部活跃后台子代理收口完毕（确保活跃后台子代理为 `0`）。
@@ -145,7 +145,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
    - 下一波待派工单及阻塞关系
    - 可复用同角色 Worker Pool 槽位 ID/角色（`Worker-1..N`；严禁把 `Griller` 标记为可复用于 `Planner`）
    - 恢复后首步精确动作
-3. **末行独占输出三态哨兵**：在回复最后一行裸输出 `AUTOPILOT_CONTINUE:<step_fingerprint>`、`AUTOPILOT_BLOCKED_HUMAN:<reason>` 或 `AUTOPILOT_DONE`（前后无标点与代码块包裹）。配套外部看门狗脚本应配置 `MAX_AUTO_CONTINUES` 上限，并在连续两次 `<step_fingerprint>` 无前进时强制熔断停机告警。
+3. **末行独占输出二态哨兵（禁 `HUMAN`、禁漏发）**：在回复最后一行裸输出 `AUTOPILOT_CONTINUE:<step_fingerprint>`（仍有未合 PR/剩余缺陷/后续波次时）或 `AUTOPILOT_DONE`（仅 100% 合并终验完成时），前后不得有任何标点、加粗或代码块包裹。**严禁**输出 `AUTOPILOT_BLOCKED_HUMAN`，**严禁**漏发哨兵，**严禁**以“如需继续推进……”停下问人。外部看门狗在 `AUTOPILOT_CONTINUE` 后冷静等待自动发“继续”，在 `AUTOPILOT_DONE` 时立即自动停止刷新与续跑。
 
 ## 5. 标准化交接载体（零仓库污染）
 

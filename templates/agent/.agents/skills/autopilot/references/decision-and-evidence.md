@@ -46,16 +46,13 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
   2. **Complex, Multi-Slice, or Upstream/Subrepo Issues**: Fold into the active Spec (or dispatch `Planner` to open a compliant upstream Spec + Ticket via `to-spec` → `to-tickets`, verified via `gh-issue-ops.mjs verify-issue` / `verify-spec`) and dispatch a fresh bounded subagent to root-cause, fix, verify green, merge into the default branch, and close as `Done`. When the root cause lives in an upstream/subrepo, follow strict one-way isolation (fix and merge the upstream repo without leaking downstream context, then sync the parent repo pointer).
   3. **Only Allowed Pause & Non-Defect Vision Proposals**: Pause and escalate **only** if fixing the issue triggers a hard circuit breaker. Only non-defect long-term architectural vision improvements may be recorded as proposal issues (`spec(<scope>): <concise title>`, label `spec`, status `Backlog`, created via `gh-issue-ops.mjs create-issue` and verified via `verify-issue`, using `--draft` only if still an unfinalized idea draft) and surfaced in Phase 4.
 
-## 5. Hard Circuit-Breaker Boundaries (Only Allowed Pauses)
+## 5. Safety Guardrails & Anti-Early-Stop Discipline (Zero `HUMAN` Sentinel)
 
-`autopilot` must resolve 99% of decisions and discovered defects autonomously. Pause and ask the user **only** when one of these hard circuit breakers triggers:
-1. **Irreversible Persistent/Database Data Risk**: Dropping production tables/columns, destructive schema migrations without verified data preservation, or irreversible deletion of persistent user data.
-2. **External Billing, Credentials, or Account Permissions**: Paid services, missing tokens/secrets, OAuth consent, or org-level repository permissions the current token lacks.
-3. **Pure Subjective `S3` Aesthetic Decisions**: Unconstrained visual taste calls (e.g., artistic palette/branding preference with no objective UX/accessibility criterion) that cannot be settled from existing design tokens or ADRs.
-4. **Explicit User Stop Order**: The user explicitly instructs stopping or pausing execution.
-5. **Unrecoverable Convergence Loop**: After exhausting bounded retries and fresh-context handoff relays (e.g., ≥2 full relay cycles / 6 failed attempts on the same blocker), the root cause still cannot be resolved autonomously.
-
-When a circuit breaker triggers, stop immediately and report: (a) what was already completed/merged, (b) the exact blocker and evidence collected, and (c) 1–2 concrete recommended resolutions for the user to approve.
+`autopilot` must resolve engineering, QA, retry, and `S3` tradeoffs autonomously without stopping for routine human approval:
+1. **Irreversible Persistent/Database Data Risk & Missing External Credentials/Billing**: Never execute unverified destructive production database drops or unauthorized external billing actions; isolate that single sub-item, continue merging all safe items, and record the exact prerequisite in the checkpoint.
+2. **`S3` Aesthetic & Design Decisions**: Do **not** stop for human taste calls—settle autonomously from existing design tokens, ADRs, and accessibility/UX evidence.
+3. **Convergence Retries**: If a subagent stalls on the same failure, trigger a fresh-context `handoff` with a new strategy rather than giving up; if step headroom is low, externalize the checkpoint and emit `AUTOPILOT_CONTINUE:<step_fingerprint>`.
+4. **Zero `HUMAN` Sentinel & Zero Polite Early-Stop**: **Never** emit `AUTOPILOT_BLOCKED_HUMAN` (or any `HUMAN` stop marker), **never** omit the final bi-state sentinel, and **never** end a turn asking *"If you'd like me to proceed, I can start Wave N..."* while unmerged PRs or remaining defects exist.
 {%- else -%}
 # 实证决策与架构红线协议（Autopilot 参考文档）
 
@@ -104,14 +101,11 @@ When a circuit breaker triggers, stop immediately and report: (a) what was alrea
   2. **复杂/跨模块或上游子仓库问题**：超出单步顺手修复范围的既有缺陷、基线红灯、工具链/IPC 阻断或上游子仓库问题，归集进当前主 Spec（或派发 `Planner` 在上游仓按 `to-spec` → `to-tickets` 建规范 Spec/工单，经 `gh-issue-ops.mjs verify-issue` / `verify-spec` 校验）并派发全新有界子 Agent 彻底根治、验绿、合并进默认分支并关闭为 `Done`；涉及上游子仓库时严格按单向隔离先修合子仓（不泄漏父仓信息），再同步更新父仓指针。
   3. **唯一允许暂停边界与非缺陷架构提案**：仅当修复过程命中硬熔断红线时才允许暂停上报。仅针对非缺陷类的纯粹远期重大架构演进方向，可记录规范提案 Issue（`spec(<scope>): <简明标题>` + `spec` + `Backlog`，通过 `gh-issue-ops.mjs create-issue` 与 `verify-issue` 校验，仅未定稿想法草稿传 `--draft`），并在**阶段 4 最终总结中一并带出**。
 
-## 5. 硬熔断红线（唯一允许暂停问人的边界）
+## 5. 安全护栏与防早停纪律（严禁 `HUMAN` 哨兵）
 
-`autopilot` 默认全程零打断自决并直接根治已发现问题；**仅**在命中以下硬熔断红线之一时才允许暂停上报：
-1. **生产数据库 / 持久化数据不可逆风险**：删库、破坏性 schema 变更且无可靠数据迁移方案、或不可逆删除用户持久化数据。
-2. **外部付费、缺失凭据或权限不足**：需要开通付费服务、补充新 Token/密钥，或当前 Token 缺乏目标组织/仓库写权限。
-3. **纯主观 `S3` 审美拍板**：无既有设计 Token/ADR 或客观 UX/无障碍标准可裁决的纯视觉品味取舍。
-4. **用户明确叫停**：用户显式指示暂停或中止当前执行。
-5. **验证死循环无法收敛**：同一阻塞点经过完整有界接力重试（如 ≥2 轮跨子 Agent 交接 / 累计 6 次修复尝试）仍无法跑通。
-
-触发熔断时立刻止损并向用户清晰汇报：（1）已完成/已合入的部分；（2）精确阻塞点与已采集日志证据；（3）1–2 个可直接拍板的推荐处置方案。
+`autopilot` 全程自主决策并直接根治已发现问题，**绝不因常规审批、审美取舍或波次切换停下问人**：
+1. **生产数据库不可逆风险与外部付费/缺失凭据**：严禁在无可靠数据保留方案下执行破坏性删库或未授权外部付费操作；遇此类单点硬阻断时，隔离该子项、继续合入其余安全改动并在检查点记录精确前置条件。
+2. **`S3` 审美与设计取舍**：严禁停下等待人工拍板，直接依据既有设计 Token、ADR 与无障碍/UX 实证自主裁决。
+3. **重试收敛**：单个子 Agent 在同一报错受阻时，强制切换策略并触发全新上下文 `handoff` 接力；若主代理步数余量紧张，外置检查点并在末行裸输出 `AUTOPILOT_CONTINUE:<step_fingerprint>`。
+4. **严禁 `HUMAN` 哨兵与严禁客套早停**：**严禁**输出 `AUTOPILOT_BLOCKED_HUMAN`（或任何 `HUMAN` 停机标记），**严禁**漏发末行二态哨兵，**严禁**在仍有未合 PR 或待修缺陷时以“如需继续推进，我可以直接启动第 N 波……”等话术停下。
 {%- endif %}
