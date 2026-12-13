@@ -544,12 +544,12 @@ fn init_link(root: &Path, spec: &LinkSpec, in_git: bool, items: &mut Vec<RepoIte
 }
 
 #[cfg(unix)]
-fn create_dir_link(link: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn create_dir_link(link: &Path, target: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
 
 #[cfg(windows)]
-fn create_dir_link(link: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn create_dir_link(link: &Path, target: &Path) -> std::io::Result<()> {
     match std::os::windows::fs::symlink_dir(target, link) {
         Ok(()) => Ok(()),
         Err(_) => {
@@ -569,7 +569,7 @@ fn create_dir_link(link: &Path, target: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn create_dir_link(_link: &Path, _target: &Path) -> std::io::Result<()> {
+pub(crate) fn create_dir_link(_link: &Path, _target: &Path) -> std::io::Result<()> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "当前平台不支持目录链接",

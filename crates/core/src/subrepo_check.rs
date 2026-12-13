@@ -338,6 +338,9 @@ fn check_entry(
         }
         DependencyMode::Local => check_local(root, entry, lang, items),
     }
+
+    // --- 子仓技能桥接检查（expose_skills） ---
+    check_exposed_skills(root, entry, lang, items);
 }
 
 /// 检查子模块的就绪状态与指针漂移
@@ -617,6 +620,354 @@ fn check_local(root: &Path, entry: &SubrepoEntry, lang: Lang, items: &mut Vec<Ch
             ),
         };
         items.push(CheckItem::fail(&entry.name, detail, Some(remedy)));
+    }
+}
+
+
+// ---------------------------------------------------------------------------
+// 子仓技能桥接（expose_skills）：投影至根仓 `.agents/skills/<skill>` 与断链自愈
+// ---------------------------------------------------------------------------
+
+const POINTER_START: &str = "<!-- PENGJ_TEMPLATE_START -->";
+const POINTER_END: &str = "<!-- PENGJ_TEMPLATE_END -->";
+const EXCLUDE_START: &str = "# PENGJ_TEMPLATE_SUBREPO_SKILLS_START";
+const EXCLUDE_END: &str = "# PENGJ_TEMPLATE_SUBREPO_SKILLS_END";
+
+/// 按 `.pengj-templates/subrepo.toml` 声明的 `expose_skills`，将子仓技能投影到根仓 `.agents/skills/`。
+///
+/// 由 `doctor --fix` 调用：
+/// - 优先复用 `repo::create_dir_link`（Unix 符号链接，Windows 优先符号链接、回落 `mklink /J` 目录联接）；
+/// - 链接创建失败时降级生成带 `PENGJ_TEMPLATE_START/END` 的极薄指针壳 `SKILL.md`；
+/// - 自动清理失效断链并重建（断链自愈），绝不覆盖已存在的非受管目录或指向他处的链接；
+/// - 若处于 git 工作树中，将投影路径同步写入 `info/exclude` 受管区，避免污染 `git status`。
+pub fn sync_exposed_skills(project_dir: &Path) -> Result<()> {
+    let root = absolute(project_dir, Lang::Zh)?;
+    let Some(registry) = SubrepoRegistry::load(&root)? else {
+        return Ok(());
+    };
+
+    let mut all_skills: Vec<String> = Vec::new();
+    for entry in &registry.entries {
+        for skill in &entry.expose_skills {
+            if !all_skills.iter().any(|s| s == skill) {
+                all_skills.push(skill.clone());
+            }
+        }
+    }
+    if all_skills.is_empty() {
+        return Ok(());
+    }
+
+    let skills_root = root.join(".agents").join("skills");
+    std::fs::create_dir_all(&skills_root)?;
+    sync_git_info_exclude(&root, &all_skills);
+
+    for entry in &registry.entries {
+        let base_rel = normalize_rel_path(&entry.path);
+        for skill in &entry.expose_skills {
+            let source_rel = format!("{base_rel}/.agents/skills/{skill}");
+            let src = root.join(&source_rel);
+            if !src.is_dir() {
+                continue;
+            }
+            let dest = skills_root.join(skill);
+            sync_single_exposed_skill(&dest, &src, &source_rel, skill);
+        }
+    }
+
+    Ok(())
+}
+
+fn sync_single_exposed_skill(dest: &Path, src: &Path, source_rel: &str, skill: &str) {
+    match std::fs::symlink_metadata(dest) {
+        Ok(meta) => {
+            if links_to_same_target(dest, src) {
+                return;
+            }
+            // 断链自愈：符号链接（或 Windows 失效目录联接）目标已失效时删除并重建
+            let is_broken_link = (meta.file_type().is_symlink() || is_windows_reparse_point(&meta))
+                && dest.canonicalize().is_err();
+            if is_broken_link {
+                let _ = remove_link_entry(dest);
+            } else if is_managed_pointer_shell(dest, source_rel) {
+                // 已是本工具生成的薄指针壳：若当前环境支持链接则升级为链接，否则刷新指针壳
+                let _ = std::fs::remove_dir_all(dest);
+            } else {
+                // 非受管真实目录或指向其他目标的链接：严禁覆盖
+                return;
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return,
+    }
+
+    if crate::repo::create_dir_link(dest, src).is_err() {
+        let _ = write_managed_pointer_shell(dest, src, source_rel, skill);
+    }
+}
+
+fn check_exposed_skills(
+    root: &Path,
+    entry: &SubrepoEntry,
+    lang: Lang,
+    items: &mut Vec<CheckItem>,
+) {
+    if entry.expose_skills.is_empty() {
+        return;
+    }
+    let base_rel = normalize_rel_path(&entry.path);
+    for skill in &entry.expose_skills {
+        let item_name = format!("{}:skill:{skill}", entry.name);
+        let source_rel = format!("{base_rel}/.agents/skills/{skill}");
+        let src = root.join(&source_rel);
+        if !src.is_dir() {
+            let (detail, remedy) = match lang {
+                Lang::Zh => (
+                    format!("声明暴露的子仓技能不存在：{source_rel}"),
+                    format!(
+                        "确认子仓库 {} 已同步到包含该技能的提交，或从 {} 的 expose_skills 移除 \"{skill}\"",
+                        entry.path,
+                        crate::subrepo::SUBREPO_REGISTRY_REL
+                    ),
+                ),
+                Lang::En => (
+                    format!("declared exposed skill does not exist: {source_rel}"),
+                    format!(
+                        "ensure sub-repository {} is updated to a commit containing this skill, or remove \"{skill}\" from expose_skills in {}",
+                        entry.path,
+                        crate::subrepo::SUBREPO_REGISTRY_REL
+                    ),
+                ),
+            };
+            items.push(CheckItem::fail(item_name, detail, Some(remedy)));
+            continue;
+        }
+
+        let dest = root.join(".agents").join("skills").join(skill);
+        match std::fs::symlink_metadata(&dest) {
+            Ok(meta) => {
+                if links_to_same_target(&dest, &src) {
+                    let detail = match lang {
+                        Lang::Zh => format!("已投影到 .agents/skills/{skill} -> {source_rel}"),
+                        Lang::En => format!("projected to .agents/skills/{skill} -> {source_rel}"),
+                    };
+                    items.push(CheckItem::pass(item_name, detail));
+                } else if is_managed_pointer_shell(&dest, &source_rel) {
+                    let detail = match lang {
+                        Lang::Zh => format!(
+                            "已通过受管指针壳投影到 .agents/skills/{skill} -> {source_rel}"
+                        ),
+                        Lang::En => format!(
+                            "projected via managed pointer shell to .agents/skills/{skill} -> {source_rel}"
+                        ),
+                    };
+                    items.push(CheckItem::pass(item_name, detail));
+                } else if (meta.file_type().is_symlink() || is_windows_reparse_point(&meta))
+                    && dest.canonicalize().is_err()
+                {
+                    let (detail, remedy) = match lang {
+                        Lang::Zh => (
+                            format!(".agents/skills/{skill} 是失效断链"),
+                            "运行 just doctor --fix 自动修复断链".to_string(),
+                        ),
+                        Lang::En => (
+                            format!(".agents/skills/{skill} is a broken link"),
+                            "run `just doctor --fix` to repair the broken link".to_string(),
+                        ),
+                    };
+                    items.push(CheckItem::warn(item_name, detail, Some(remedy)));
+                } else {
+                    let (detail, remedy) = match lang {
+                        Lang::Zh => (
+                            format!(
+                                ".agents/skills/{skill} 已存在且未指向 {source_rel}，不会覆盖"
+                            ),
+                            format!(
+                                "手动清理或重命名 .agents/skills/{skill} 后再运行 just doctor --fix"
+                            ),
+                        ),
+                        Lang::En => (
+                            format!(
+                                ".agents/skills/{skill} already exists and does not point to {source_rel}; will not overwrite"
+                            ),
+                            format!(
+                                "manually resolve or rename .agents/skills/{skill}, then re-run `just doctor --fix`"
+                            ),
+                        ),
+                    };
+                    items.push(CheckItem::fail(item_name, detail, Some(remedy)));
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                let (detail, remedy) = match lang {
+                    Lang::Zh => (
+                        format!("子仓技能尚未投影到 .agents/skills/{skill}"),
+                        "运行 just doctor --fix 自动建立投影链接".to_string(),
+                    ),
+                    Lang::En => (
+                        format!("sub-repository skill is not projected to .agents/skills/{skill}"),
+                        "run `just doctor --fix` to create the projection link".to_string(),
+                    ),
+                };
+                items.push(CheckItem::warn(item_name, detail, Some(remedy)));
+            }
+            Err(err) => {
+                let detail = match lang {
+                    Lang::Zh => format!("无法读取 .agents/skills/{skill}: {err}"),
+                    Lang::En => format!("cannot inspect .agents/skills/{skill}: {err}"),
+                };
+                items.push(CheckItem::fail(item_name, detail, None));
+            }
+        }
+    }
+}
+
+fn links_to_same_target(dest: &Path, src: &Path) -> bool {
+    matches!(
+        (dest.canonicalize(), src.canonicalize()),
+        (Ok(actual), Ok(expected)) if actual == expected
+    )
+}
+
+#[cfg(windows)]
+fn is_windows_reparse_point(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+}
+
+#[cfg(not(windows))]
+fn is_windows_reparse_point(_meta: &std::fs::Metadata) -> bool {
+    false
+}
+
+fn remove_link_entry(path: &Path) -> std::io::Result<()> {
+    std::fs::remove_file(path).or_else(|_| std::fs::remove_dir(path))
+}
+
+fn is_managed_pointer_shell(dest: &Path, source_rel: &str) -> bool {
+    let skill_md = dest.join("SKILL.md");
+    let Ok(content) = std::fs::read_to_string(skill_md) else {
+        return false;
+    };
+    content.contains(POINTER_START)
+        && content.contains(POINTER_END)
+        && content.contains(source_rel)
+}
+
+fn write_managed_pointer_shell(
+    dest: &Path,
+    src: &Path,
+    source_rel: &str,
+    skill: &str,
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(dest)?;
+    let (name, description) = extract_frontmatter_summary(&src.join("SKILL.md"), skill);
+    let body = format!(
+        "---\nname: {name}\ndescription: >-\n  {description}\n---\n\n\
+         {POINTER_START}\n\
+         # {name} (Subrepo Skill Pointer)\n\n\
+         This skill is bridged from `{source_rel}`.\n\
+         Read `{source_rel}/SKILL.md` as the single source of truth before proceeding.\n\
+         {POINTER_END}\n"
+    );
+    std::fs::write(dest.join("SKILL.md"), body)
+}
+
+fn extract_frontmatter_summary(skill_md: &Path, fallback_name: &str) -> (String, String) {
+    let fallback_desc = format!("Bridged skill `{fallback_name}` from sub-repository.");
+    let Ok(text) = std::fs::read_to_string(skill_md) else {
+        return (fallback_name.to_string(), fallback_desc);
+    };
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some("---") {
+        return (fallback_name.to_string(), fallback_desc);
+    }
+    let mut name = fallback_name.to_string();
+    let mut desc_lines: Vec<String> = Vec::new();
+    let mut in_desc = false;
+    for line in lines {
+        if line.trim() == "---" {
+            break;
+        }
+        if let Some(rest) = line.strip_prefix("name:") {
+            in_desc = false;
+            let val = rest.trim().trim_matches('"').trim_matches('\'');
+            if !val.is_empty() {
+                name = val.to_string();
+            }
+        } else if let Some(rest) = line.strip_prefix("description:") {
+            let val = rest.trim();
+            if val == ">-" || val == ">" || val == "|-" || val == "|" {
+                in_desc = true;
+            } else {
+                in_desc = false;
+                let cleaned = val.trim_matches('"').trim_matches('\'');
+                if !cleaned.is_empty() {
+                    desc_lines.push(cleaned.to_string());
+                }
+            }
+        } else if in_desc && (line.starts_with(' ') || line.starts_with('\t')) {
+            desc_lines.push(line.trim().to_string());
+        } else {
+            in_desc = false;
+        }
+    }
+    let desc = if desc_lines.is_empty() {
+        fallback_desc
+    } else {
+        desc_lines.join(" ")
+    };
+    (name, desc)
+}
+
+fn sync_git_info_exclude(root: &Path, skills: &[String]) {
+    let Some(raw_path) = git_output(root, &["rev-parse", "--git-path", "info/exclude"]) else {
+        return;
+    };
+    let rel_or_abs = raw_path.trim();
+    if rel_or_abs.is_empty() {
+        return;
+    }
+    let exclude_path = {
+        let candidate = PathBuf::from(rel_or_abs);
+        if candidate.is_absolute() {
+            candidate
+        } else {
+            root.join(candidate)
+        }
+    };
+    if let Some(parent) = exclude_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let existing = std::fs::read_to_string(&exclude_path).unwrap_or_default();
+
+    let mut block = String::new();
+    block.push_str(EXCLUDE_START);
+    block.push('\n');
+    for skill in skills {
+        block.push_str("/.agents/skills/");
+        block.push_str(skill);
+        block.push('\n');
+    }
+    block.push_str(EXCLUDE_END);
+    block.push('\n');
+
+    let updated = if let (Some(start), Some(end)) =
+        (existing.find(EXCLUDE_START), existing.find(EXCLUDE_END))
+        && start < end
+    {
+        let after_end = end + EXCLUDE_END.len();
+        let tail = existing[after_end..].strip_prefix('\n').unwrap_or(&existing[after_end..]);
+        format!("{}{}{}", &existing[..start], block, tail)
+    } else if existing.is_empty() || existing.ends_with('\n') {
+        format!("{existing}{block}")
+    } else {
+        format!("{existing}\n{block}")
+    };
+
+    if updated != existing {
+        let _ = std::fs::write(exclude_path, updated);
     }
 }
 
@@ -936,6 +1287,134 @@ mod tests {
                 assert!(!crate::contains_han(remedy), "remedy 不应含汉字: {remedy}");
             }
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn expose_skills_投影与断链自愈全链路() {
+        let dir = temp_dir("expose-skills");
+        write(
+            &dir.join("submodules/ui/.agents/skills/design-guide/SKILL.md"),
+            "---\nname: design-guide\ndescription: >-\n  UI design guide.\n---\n# Guide\n",
+        );
+        write(
+            &dir.join(crate::subrepo::SUBREPO_REGISTRY_REL),
+            "[[subrepo]]\nname = \"ui\"\npath = \"submodules/ui\"\nmode = \"fetch\"\nexpose_skills = [\"design-guide\"]\n",
+        );
+
+        // 未投影前：告警提示运行 doctor --fix
+        let before = check_project(&dir).expect("体检应成功");
+        assert!(!before.has_failures());
+        assert!(before.has_warnings());
+        assert!(
+            before
+                .items
+                .iter()
+                .any(|i| i.name == "ui:skill:design-guide" && i.level == CheckLevel::Warn)
+        );
+
+        // sync_exposed_skills 后：自动建立投影且体检通过
+        sync_exposed_skills(&dir).expect("同步技能投影应成功");
+        let after = check_project(&dir).expect("体检应成功");
+        assert!(!after.has_failures(), "投影后不应失败: {:?}", after.items);
+        assert!(!after.has_warnings(), "投影后不应告警: {:?}", after.items);
+        assert!(dir.join(".agents/skills/design-guide/SKILL.md").is_file());
+
+        // 模拟断链：删除投影并替换为指向不存在路径的符号链接（Unix）
+        #[cfg(unix)]
+        {
+            let dest = dir.join(".agents/skills/design-guide");
+            let _ = std::fs::remove_file(&dest).or_else(|_| std::fs::remove_dir_all(&dest));
+            std::os::unix::fs::symlink(dir.join("nonexistent-target"), &dest).unwrap();
+
+            let broken = check_project(&dir).expect("断链体检应成功");
+            assert!(
+                broken
+                    .items
+                    .iter()
+                    .any(|i| i.name == "ui:skill:design-guide" && i.level == CheckLevel::Warn),
+                "断链应报 Warn: {:?}",
+                broken.items
+            );
+
+            sync_exposed_skills(&dir).expect("断链应能自愈");
+            let healed = check_project(&dir).expect("自愈后体检应成功");
+            assert!(!healed.has_failures() && !healed.has_warnings());
+        }
+
+        // 英文模式不含汉字
+        let en_report = check_project_with_lang(&dir, Lang::En).expect("英文体检应成功");
+        for item in &en_report.items {
+            assert!(
+                !crate::i18n_audit::contains_han(&item.detail),
+                "英文输出不得含汉字: {}",
+                item.detail
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn expose_skills_源技能缺失或目标冲突时报错且不覆盖() {
+        let dir = temp_dir("expose-conflict");
+        write(
+            &dir.join("submodules/ui/.agents/skills/existing-skill/SKILL.md"),
+            "# Upstream\n",
+        );
+        // 宿主已存在非受管同名技能目录
+        write(
+            &dir.join(".agents/skills/existing-skill/SKILL.md"),
+            "# Custom host skill\n",
+        );
+        write(
+            &dir.join(crate::subrepo::SUBREPO_REGISTRY_REL),
+            "[[subrepo]]\nname = \"ui\"\npath = \"submodules/ui\"\nmode = \"fetch\"\nexpose_skills = [\"existing-skill\", \"missing-skill\"]\n",
+        );
+
+        sync_exposed_skills(&dir).expect("同步不应崩溃");
+        // 宿主的自定义技能必须原样保留
+        assert_eq!(
+            std::fs::read_to_string(dir.join(".agents/skills/existing-skill/SKILL.md")).unwrap(),
+            "# Custom host skill\n"
+        );
+
+        let report = check_project(&dir).expect("体检应返回报告");
+        assert!(report.has_failures());
+        assert!(
+            report
+                .items
+                .iter()
+                .any(|i| i.name == "ui:skill:existing-skill" && i.level == CheckLevel::Fail)
+        );
+        assert!(
+            report
+                .items
+                .iter()
+                .any(|i| i.name == "ui:skill:missing-skill" && i.level == CheckLevel::Fail)
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn expose_skills_受管薄指针壳识别为通过() {
+        let dir = temp_dir("expose-pointer");
+        let src = dir.join("submodules/ui/.agents/skills/guide");
+        write(
+            &src.join("SKILL.md"),
+            "---\nname: guide\ndescription: >-\n  Guide desc.\n---\n# Body\n",
+        );
+        write(
+            &dir.join(crate::subrepo::SUBREPO_REGISTRY_REL),
+            "[[subrepo]]\nname = \"ui\"\npath = \"submodules/ui\"\nmode = \"fetch\"\nexpose_skills = [\"guide\"]\n",
+        );
+        let dest = dir.join(".agents/skills/guide");
+        write_managed_pointer_shell(&dest, &src, "submodules/ui/.agents/skills/guide", "guide")
+            .unwrap();
+
+        let report = check_project(&dir).expect("体检应成功");
+        assert!(!report.has_failures() && !report.has_warnings());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

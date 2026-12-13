@@ -61,7 +61,7 @@ pub use setup::{
 };
 pub use subrepo::{DependencyMode, SUBREPO_REGISTRY_REL, SubrepoEntry, SubrepoRegistry};
 pub use subrepo_check::{
-    CheckItem, CheckLevel, CheckReport, check_project, check_project_with_lang,
+    CheckItem, CheckLevel, CheckReport, check_project, check_project_with_lang, sync_exposed_skills,
 };
 pub use target_prune::{
     PruneOutcome, PruneTrigger, TargetHealthSnapshot, TargetPruneOptions, TargetPruneReport,

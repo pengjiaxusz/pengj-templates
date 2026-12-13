@@ -93,6 +93,9 @@ pub struct SubrepoEntry {
     /// 该子仓库是否自带工作区定义
     #[serde(default)]
     pub has_workspace: bool,
+    /// 需要桥接投影到宿主根仓 `.agents/skills/` 的子仓技能名列表（可选）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expose_skills: Vec<String>,
 }
 
 /// 一份登记表
@@ -115,6 +118,8 @@ struct RawEntry {
     local_dir: Option<String>,
     #[serde(default)]
     has_workspace: bool,
+    #[serde(default)]
+    expose_skills: Vec<String>,
 }
 
 impl SubrepoRegistry {
@@ -187,6 +192,24 @@ impl SubrepoRegistry {
             }
             DependencyMode::Fetch => {}
         }
+        let mut expose_skills = Vec::with_capacity(item.expose_skills.len());
+        for raw_skill in item.expose_skills {
+            let skill = raw_skill.trim();
+            if skill.is_empty()
+                || skill == "."
+                || skill == ".."
+                || skill.contains('/')
+                || skill.contains('\\')
+            {
+                return Err(CoreError::SubrepoRegistry(format!(
+                    "第 {position} 条登记（{}）的 expose_skills 包含非法技能名: {:?}",
+                    item.name, raw_skill
+                )));
+            }
+            if !expose_skills.iter().any(|s| s == skill) {
+                expose_skills.push(skill.to_string());
+            }
+        }
         Ok(SubrepoEntry {
             name: item.name.trim().to_string(),
             path: item.path.trim().to_string(),
@@ -200,6 +223,7 @@ impl SubrepoRegistry {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty()),
             has_workspace: item.has_workspace,
+            expose_skills,
         })
     }
 
@@ -356,5 +380,33 @@ mode = "vendor-drop"
             let parsed = DependencyMode::parse(mode.as_str()).expect("枚举自身应可解析");
             assert_eq!(parsed, mode);
         }
+    }
+
+    #[test]
+    fn parses_expose_skills_and_deduplicates() {
+        let text = r#"
+[[subrepo]]
+name = "ui"
+path = "submodules/ui"
+mode = "submodule"
+upstream = "origin/main"
+expose_skills = ["design-guide", "settings-design", "design-guide"]
+"#;
+        let registry = SubrepoRegistry::parse(text).expect("含 expose_skills 的登记表应可解析");
+        let ui = registry.find("ui").unwrap();
+        assert_eq!(ui.expose_skills, vec!["design-guide", "settings-design"]);
+    }
+
+    #[test]
+    fn rejects_invalid_expose_skill_name() {
+        let text = r#"
+[[subrepo]]
+name = "ui"
+path = "submodules/ui"
+mode = "fetch"
+expose_skills = ["../escape"]
+"#;
+        let err = SubrepoRegistry::parse(text).expect_err("非法技能名必须报错");
+        assert!(err.to_string().contains("expose_skills"));
     }
 }
