@@ -265,3 +265,16 @@ fn release_delta_python_unit_tests_pass() {
         out.status.code()
     );
 }
+
+#[test]
+fn release_manual_reusable_emits_ed25519_signing_summary_reminder() {
+    let wf_path = repo_root()
+        .join(".github")
+        .join("workflows")
+        .join("release-manual-reusable.yml");
+    let content =
+        std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
+    assert!(content.contains("汇总 Ed25519 更新清单签名状态"));
+    assert!(content.contains("gh secret set RELEASE_ED25519_PRIVATE_KEY_HEX --repo"));
+    assert!(content.contains("GITHUB_STEP_SUMMARY"));
+}
