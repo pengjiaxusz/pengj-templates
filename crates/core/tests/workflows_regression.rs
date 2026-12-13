@@ -233,7 +233,9 @@ fn rust_ci_template_renders_reusable_callers_in_both_languages() {
         );
         assert!(ci_yml.contains("jobs:"));
         assert!(ci_yml.contains("test_filter:"));
-        assert!(ci_yml.contains("prototypes/**"));
+        assert!(ci_yml.contains("workflow_dispatch:"));
+        assert!(!ci_yml.contains("\n  push:"));
+        assert!(!ci_yml.contains("\n  pull_request:"));
         assert!(ci_yml.contains("rust_toolchain: \"\""));
 
         let adhoc_yml = std::fs::read_to_string(proj.join(".github/workflows/adhoc.yml"))
