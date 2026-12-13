@@ -19,7 +19,7 @@ use crate::repo::{RepoItem, RepoStatus, default_links, repo_init, repo_status};
 use crate::setup::{
     NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES, NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES, probe_system_memory,
 };
-use crate::subrepo_check::{CheckLevel, check_project_with_lang};
+use crate::subrepo_check::{CheckLevel, check_project_with_lang, sync_exposed_skills};
 use crate::worktree::{
     SharedTargetState, check_shared_target, conflicting_override, ensure_shared_target,
 };
@@ -181,7 +181,7 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
 
     // 9. subrepo 层：子仓库体检
     if has_layer(&manifest, "subrepo") {
-        items.push(check_subrepo(&root, lang));
+        items.push(check_subrepo(&root, opts.fix, lang));
     }
 
     // 10. worktree 层：共享编译目录
@@ -1378,7 +1378,10 @@ fn map_repo_item(item: &RepoItem, lang: Lang) -> DoctorDetail {
 // subrepo 层：子仓库体检
 // ---------------------------------------------------------------------------
 
-fn check_subrepo(root: &Path, lang: Lang) -> DoctorItem {
+fn check_subrepo(root: &Path, fix: bool, lang: Lang) -> DoctorItem {
+    if fix {
+        let _ = sync_exposed_skills(root);
+    }
     match check_project_with_lang(root, lang) {
         Ok(report) => {
             let details: Vec<DoctorDetail> = report
