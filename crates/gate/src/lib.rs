@@ -25,5 +25,6 @@ pub mod git;
 pub mod hooks;
 pub mod lang_guard;
 pub mod prepush;
+pub mod release_workflow;
 pub mod scanner;
 pub mod test_layout;

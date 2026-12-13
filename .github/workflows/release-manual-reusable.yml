@@ -736,6 +736,32 @@ jobs:
             fi
           fi
           gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+      - name: 汇总 Ed25519 更新清单签名状态
+        if: ${{ inputs.delta_enabled }}
+        env:
+          RELEASE_ED25519_PRIVATE_KEY_HEX: ${{ secrets.RELEASE_ED25519_PRIVATE_KEY_HEX }}
+        run: |
+          set -euo pipefail
+          if [ -n "$RELEASE_ED25519_PRIVATE_KEY_HEX" ]; then
+            {
+              echo "## Ed25519 Release Signing"
+              echo ""
+              echo "✅ 已启用 Ed25519 清单签名（已为 \`update-manifest-*.json\` 签发 \`signature_ed25519_hex\` 并注入编译期公钥 \`UNBOUND_RELEASE_ED25519_PUBLIC_KEY_HEX\`）。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::当前仓库开启了 delta_enabled=true 但未配置 RELEASE_ED25519_PRIVATE_KEY_HEX，本次发版以无签名模式平滑降级。"
+            {
+              echo "## ⚠️ 未启用 Ed25519 更新清单签名（平滑降级）"
+              echo ""
+              echo "当前发版开启了 \`delta_enabled: true\`，但未检测到 Actions Secret \`RELEASE_ED25519_PRIVATE_KEY_HEX\`。本次发版已按无签名模式完成，如需为后续版本开启强制验签，请在本地执行："
+              echo ""
+              echo '```bash'
+              echo "python3 -c 'import secrets; print(secrets.token_hex(32))' | gh secret set RELEASE_ED25519_PRIVATE_KEY_HEX --repo ${GITHUB_REPOSITORY}"
+              echo '```'
+              echo ""
+              echo "同时请确认本仓库 \`.github/workflows/release.yml\` 已配置 \`secrets: inherit\`。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: 打包试运行完整发版校验归档
         if: ${{ inputs.dry_run }}
         env:

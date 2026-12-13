@@ -6,7 +6,9 @@
 //! public entry point of the gate.
 
 use crate::config::Mode;
-use crate::{adr, commit, config, fmt, git, hooks, lang_guard, prepush, test_layout};
+use crate::{
+    adr, commit, config, fmt, git, hooks, lang_guard, prepush, release_workflow, test_layout,
+};
 
 /// The help text, shown by `pengj-templates-cli gate --help`.
 pub const HELP: &str = "\
@@ -193,6 +195,12 @@ fn audit_command(args: &[String]) -> Result<u8, String> {
                 return Ok(adr_code);
             }
         }
+        if !config.is_disabled("release-workflow") {
+            let release_wf_code = release_workflow::check(&cwd)?;
+            if release_wf_code != 0 {
+                return Ok(release_wf_code);
+            }
+        }
         let layout_code = test_layout::check(&cwd, &config)?;
         if layout_code != 0 {
             return Ok(layout_code);
@@ -209,6 +217,12 @@ fn hook_pre_commit() -> Result<u8, String> {
         let adr_code = adr::check(&cwd)?;
         if adr_code != 0 {
             return Ok(adr_code);
+        }
+    }
+    if !config.is_disabled("release-workflow") {
+        let release_wf_code = release_workflow::check(&cwd)?;
+        if release_wf_code != 0 {
+            return Ok(release_wf_code);
         }
     }
     let layout_code = test_layout::check(&cwd, &config)?;
@@ -250,6 +264,12 @@ fn hook_pre_push() -> Result<u8, String> {
         let adr_code = adr::check(&cwd)?;
         if adr_code != 0 {
             return Ok(adr_code);
+        }
+    }
+    if !config.is_disabled("release-workflow") {
+        let release_wf_code = release_workflow::check(&cwd)?;
+        if release_wf_code != 0 {
+            return Ok(release_wf_code);
         }
     }
     let layout_code = test_layout::check(&cwd, &config)?;
