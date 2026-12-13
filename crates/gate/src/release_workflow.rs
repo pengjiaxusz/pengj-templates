@@ -25,15 +25,15 @@ fn is_missing_secret_forwarding(content: &str) -> bool {
         if line.contains("release-manual-reusable.yml") {
             uses_reusable = true;
         }
-        if let Some(val) = line.strip_prefix("delta_enabled:") {
-            if val.trim().eq_ignore_ascii_case("true") {
-                delta_enabled = true;
-            }
+        if let Some(val) = line.strip_prefix("delta_enabled:")
+            && val.trim().eq_ignore_ascii_case("true")
+        {
+            delta_enabled = true;
         }
-        if let Some(val) = line.strip_prefix("secrets:") {
-            if val.trim() == "inherit" {
-                forwards_secret = true;
-            }
+        if let Some(val) = line.strip_prefix("secrets:")
+            && val.trim() == "inherit"
+        {
+            forwards_secret = true;
         }
         if line.starts_with("RELEASE_ED25519_PRIVATE_KEY_HEX:") {
             forwards_secret = true;
