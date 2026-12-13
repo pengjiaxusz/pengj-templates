@@ -553,6 +553,77 @@ jobs:
 
           print(f"Collected {len(collected)} extra asset(s): {', '.join(collected)}")
           EOF
+      - name: 校验并记录主构建产物 SHA-256（即时上传前）
+        shell: bash
+        env:
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_META_DIR: ${{ github.workspace }}/.release-meta
+          TARGET_ID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          FILES=("$RELEASE_OUT_DIR"/*)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "::error::未找到待上传的主构建产物（${{ matrix.id }}）。"
+            exit 1
+          fi
+          ls -lh "$RELEASE_OUT_DIR"
+          mkdir -p "$RELEASE_META_DIR"
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          "$PY" - << 'PY'
+          import hashlib, os
+
+          out_dir = os.environ["RELEASE_OUT_DIR"]
+          meta_dir = os.environ["RELEASE_META_DIR"]
+          target_id = os.environ["TARGET_ID"]
+          sha_path = os.path.join(meta_dir, f"sha256-{target_id}.txt")
+          list_path = os.path.join(meta_dir, f"primary-files-{target_id}.txt")
+
+          names = sorted(
+              n for n in os.listdir(out_dir)
+              if os.path.isfile(os.path.join(out_dir, n))
+              and n not in ("SHA256SUMS.txt", "install.ps1", "install.sh")
+              and not n.startswith(".")
+          )
+          with open(sha_path, "w", encoding="utf-8", newline="\n") as sf, open(list_path, "w", encoding="utf-8", newline="\n") as lf:
+              for name in names:
+                  h = hashlib.sha256()
+                  with open(os.path.join(out_dir, name), "rb") as f:
+                      for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                          h.update(chunk)
+                  sf.write(f"{h.hexdigest()}  {name}\n")
+                  lf.write(f"{name}\n")
+          print(f"Recorded SHA-256 for {len(names)} primary asset(s): {', '.join(names)}")
+          PY
+      - name: 即时上传主构建产物到 GitHub Release（delta 与缓存前）
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          FILES=("$RELEASE_OUT_DIR"/*)
+          gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+      - name: 自动标记预发布徽章
+        if: ${{ !inputs.dry_run && needs.prepare-release.outputs.is_prerelease == 'true' }}
+        shell: bash
+        run: |
+          gh release edit "${{ needs.prepare-release.outputs.tag_name }}" --repo "$GITHUB_REPOSITORY" --prerelease || echo "::warning::标记 prerelease 失败"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: 缓存 pengj-updater CLI
         if: ${{ inputs.delta_enabled }}
         uses: actions/cache@v6
@@ -629,38 +700,79 @@ jobs:
           RAW_DELTA_ROOT="${MATRIX_DELTA_ROOT:-${INPUT_DELTA_ROOT:-$RELEASE_STAGE_DIR}}"
           export DELTA_ROOT="$RAW_DELTA_ROOT"
           "$PY" "$DELTA_SCRIPT" pack
-      - name: 校验待发布资产列表
-        shell: bash
-        env:
-          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          FILES=("$RELEASE_OUT_DIR"/*)
-          if [ ${#FILES[@]} -eq 0 ]; then
-            echo "::error::未找到待上传的构建产物（${{ matrix.id }}）。"
-            exit 1
-          fi
-          ls -lh "$RELEASE_OUT_DIR"
-      - name: 上传构建产物到 GitHub Release
-        if: ${{ !inputs.dry_run }}
+      - name: 记录并即时上传增量更新产物到 GitHub Release（缓存前）
+        if: ${{ inputs.delta_enabled }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          IS_DRY_RUN: ${{ needs.prepare-release.outputs.is_dry_run }}
           RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_META_DIR: ${{ github.workspace }}/.release-meta
+          TARGET_ID: ${{ matrix.id }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          FILES=("$RELEASE_OUT_DIR"/*)
-          gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-      - name: 自动标记预发布徽章
-        if: ${{ !inputs.dry_run && needs.prepare-release.outputs.is_prerelease == 'true' }}
-        shell: bash
-        run: |
-          gh release edit "${{ needs.prepare-release.outputs.tag_name }}" --repo "$GITHUB_REPOSITORY" --prerelease || echo "::warning::标记 prerelease 失败"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          DELTA_LIST="$RELEASE_META_DIR/delta-files-${TARGET_ID}.txt"
+          "$PY" - << 'PY'
+          import hashlib, os
+
+          out_dir = os.environ["RELEASE_OUT_DIR"]
+          meta_dir = os.environ["RELEASE_META_DIR"]
+          target_id = os.environ["TARGET_ID"]
+          sha_path = os.path.join(meta_dir, f"sha256-{target_id}.txt")
+          primary_path = os.path.join(meta_dir, f"primary-files-{target_id}.txt")
+          delta_path = os.path.join(meta_dir, f"delta-files-{target_id}.txt")
+
+          primary = set()
+          if os.path.isfile(primary_path):
+              with open(primary_path, "r", encoding="utf-8") as f:
+                  primary = {line.strip() for line in f if line.strip()}
+
+          new_names = sorted(
+              n for n in os.listdir(out_dir)
+              if os.path.isfile(os.path.join(out_dir, n))
+              and n not in primary
+              and n not in ("SHA256SUMS.txt", "install.ps1", "install.sh")
+              and not n.startswith(".")
+          )
+          with open(sha_path, "a", encoding="utf-8", newline="\n") as sf, open(delta_path, "w", encoding="utf-8", newline="\n") as df:
+              for name in new_names:
+                  h = hashlib.sha256()
+                  with open(os.path.join(out_dir, name), "rb") as f:
+                      for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                          h.update(chunk)
+                  sf.write(f"{h.hexdigest()}  {name}\n")
+                  df.write(f"{os.path.join(out_dir, name)}\n")
+          print(f"Recorded SHA-256 for {len(new_names)} delta asset(s): {', '.join(new_names)}")
+          PY
+          if [ "$IS_DRY_RUN" != "true" ] && [ -s "$DELTA_LIST" ]; then
+            DELTA_FILES=()
+            while IFS= read -r line; do
+              [ -n "$line" ] && DELTA_FILES+=("$line")
+            done < "$DELTA_LIST"
+            if [ ${#DELTA_FILES[@]} -gt 0 ]; then
+              gh release upload "$TAG" "${DELTA_FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            fi
+          fi
+      - name: 上传当前目标轻量 SHA-256 清单
+        if: ${{ !inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-sha256-${{ matrix.id }}
+          path: .release-meta/sha256-${{ matrix.id }}.txt
+          retention-days: 7
+          if-no-files-found: error
       - name: 上传试运行目标产物归档
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@v7
@@ -673,7 +785,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          rm -rf "$GITHUB_WORKSPACE/.release-stage/${{ matrix.id }}" "$GITHUB_WORKSPACE/.pengj-release-tools"
+          rm -rf "$GITHUB_WORKSPACE/.release-stage/${{ matrix.id }}" "$GITHUB_WORKSPACE/.release-meta" "$GITHUB_WORKSPACE/.pengj-release-tools"
 
   # 阶段 3：汇总全架构发版产物生成 SHA256SUMS.txt，并上传一键安装脚本（或 dry_run 归档）
   finalize-release:
@@ -687,16 +799,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare-release.outputs.checkout_ref }}
-      - name: 下载已上传的 GitHub Release 产物
+      - name: 汇聚各平台轻量 SHA-256 清单
         if: ${{ !inputs.dry_run }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+        uses: actions/download-artifact@v7
+        with:
+          pattern: release-sha256-*
+          merge-multiple: true
+          path: release-sha256
+      - name: 合并轻量清单生成 SHA256SUMS.txt（免全量回下）
+        if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
-          mkdir -p release-assets
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets
-          rm -f release-assets/SHA256SUMS.txt release-assets/install.ps1 release-assets/install.sh
+          cat release-sha256/sha256-*.txt | LC_ALL=C sort -u -k2,2 > "$GITHUB_WORKSPACE/SHA256SUMS.txt"
+          if [ ! -s "$GITHUB_WORKSPACE/SHA256SUMS.txt" ]; then
+            echo "::error::未收集到任何平台 SHA-256 清单，无法生成 SHA256SUMS.txt。"
+            exit 1
+          fi
+          cat "$GITHUB_WORKSPACE/SHA256SUMS.txt"
       - name: 汇聚试运行构建产物
         if: ${{ inputs.dry_run }}
         uses: actions/download-artifact@v7
@@ -704,7 +823,8 @@ jobs:
           pattern: dry-run-assets-*
           merge-multiple: true
           path: release-assets
-      - name: 汇总全架构产物并生成 SHA256SUMS.txt
+      - name: 汇总试运行全架构产物并生成 SHA256SUMS.txt
+        if: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           (

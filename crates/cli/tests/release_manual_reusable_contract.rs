@@ -278,3 +278,34 @@ fn release_manual_reusable_emits_ed25519_signing_summary_reminder() {
     assert!(content.contains("gh secret set RELEASE_ED25519_PRIVATE_KEY_HEX --repo"));
     assert!(content.contains("GITHUB_STEP_SUMMARY"));
 }
+
+
+#[test]
+fn release_manual_reusable_uploads_primary_before_delta_and_merges_lightweight_sha256() {
+    let wf_path = repo_root()
+        .join(".github")
+        .join("workflows")
+        .join("release-manual-reusable.yml");
+    let content =
+        std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
+
+    let primary_upload = content
+        .find("name: 即时上传主构建产物到 GitHub Release（delta 与缓存前）")
+        .expect("缺少主产物即时上传步骤");
+    let delta_pack = content
+        .find("name: 生成并校验增量更新清单与滑动窗口差分补丁")
+        .expect("缺少增量清单生成步骤");
+    let delta_upload = content
+        .find("name: 记录并即时上传增量更新产物到 GitHub Release（缓存前）")
+        .expect("缺少增量产物即时上传步骤");
+
+    assert!(
+        primary_upload < delta_pack && delta_pack < delta_upload,
+        "主产物即时上传必须早于 delta 生成，增量产物上传必须紧随 delta 生成"
+    );
+    assert!(
+        !content.contains("gh release download"),
+        "finalize-release 应合并轻量 SHA-256 清单，不应全量回下 Release 产物"
+    );
+    assert!(content.contains("pattern: release-sha256-*"));
+}
