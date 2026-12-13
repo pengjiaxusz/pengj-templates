@@ -25,6 +25,11 @@
 #   manifest_prefix      — filename prefix for generated manifests (default: "update-manifest")
 #   immutable_components — component or relative path prefixes reused across releases when unchanged
 #   delta_targets        — optional relative file paths eligible for binary delta patches
+#
+# Optional Ed25519 signing:
+#   Configure Actions Secret `RELEASE_ED25519_PRIVATE_KEY_HEX` (64-hex 32-byte seed) to
+#   auto-inject `UNBOUND_RELEASE_ED25519_PUBLIC_KEY_HEX` at compile time and emit
+#   `signature_ed25519_hex` in each manifest (see docs/guides/release-ed25519-signing.md).
 {%- else %}
 # .pengj-templates/delta-release.toml —— 增量更新发布配置骨架
 #
@@ -48,6 +53,11 @@
 #   manifest_prefix      —— 生成清单的文件名前缀（默认 `"update-manifest"`）
 #   immutable_components —— 内容不变时跨版本复用不可变 URL 的组件或相对路径前缀列表
 #   delta_targets        —— 可选，参与二进制差分补丁生成的相对文件路径列表
+#
+# 可选 Ed25519 签名：
+#   配置 Actions Secret `RELEASE_ED25519_PRIVATE_KEY_HEX`（64 位十六进制 32 字节私钥种子）后，
+#   CI 自动推导并注入编译期环境变量 `UNBOUND_RELEASE_ED25519_PUBLIC_KEY_HEX` 且为每份清单
+#   签发 `signature_ed25519_hex`（详见 pengj-templates `docs/guides/release-ed25519-signing.md`）。
 {%- endif %}
 # PENGJ_TEMPLATE_END
 

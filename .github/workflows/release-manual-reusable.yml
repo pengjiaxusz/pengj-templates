@@ -189,6 +189,10 @@ on:
         required: false
         type: boolean
         default: true
+    secrets:
+      RELEASE_ED25519_PRIVATE_KEY_HEX:
+        description: "可选：64 位十六进制 Ed25519 发布签名私钥种子（32 字节）；配置后自动推导公钥注入 UNBOUND_RELEASE_ED25519_PUBLIC_KEY_HEX 并为增量清单签发 signature_ed25519_hex"
+        required: false
 
 permissions:
   contents: write
@@ -318,7 +322,7 @@ jobs:
           ref: ${{ needs.prepare-release.outputs.checkout_ref }}
           submodules: ${{ inputs.submodules }}
       - name: 检出增量发布辅助脚本
-        if: ${{ inputs.delta_enabled && github.repository != 'pengjiaxusz/pengj-templates' }}
+        if: ${{ github.repository != 'pengjiaxusz/pengj-templates' }}
         uses: actions/checkout@v7
         with:
           repository: pengjiaxusz/pengj-templates
@@ -385,6 +389,32 @@ jobs:
               print(f"Injected build version: {ver}")
           EOF
           fi
+      - name: 推导 Ed25519 发布公钥（可选）
+        shell: bash
+        env:
+          RELEASE_ED25519_PRIVATE_KEY_HEX: ${{ secrets.RELEASE_ED25519_PRIVATE_KEY_HEX }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RELEASE_ED25519_PRIVATE_KEY_HEX" ]; then
+            echo "Info: RELEASE_ED25519_PRIVATE_KEY_HEX 未配置，保持无签名平滑降级。"
+            exit 0
+          fi
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          DELTA_SCRIPT="tools/release_delta.py"
+          if [ -f ".pengj-release-tools/tools/release_delta.py" ]; then
+            DELTA_SCRIPT=".pengj-release-tools/tools/release_delta.py"
+          fi
+          "$PY" "$DELTA_SCRIPT" --derive-public-key-env
       - name: 构建主二进制产物
         run: cargo build --release -p ${{ inputs.package_name }} --target ${{ matrix.rust_target }}
       - name: 执行可选额外构建命令
@@ -535,6 +565,7 @@ jobs:
         env:
           DELTA_UPDATER_REPO: ${{ inputs.delta_updater_repo }}
           DELTA_UPDATER_REV: ${{ inputs.delta_updater_rev }}
+          RELEASE_ED25519_PRIVATE_KEY_HEX: ${{ secrets.RELEASE_ED25519_PRIVATE_KEY_HEX }}
           DELTA_UPDATER_INSTALL_ROOT: ${{ runner.temp }}/pengj-updater-bin
         run: |
           set -euo pipefail

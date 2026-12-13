@@ -226,5 +226,42 @@ class TestReleaseDelta(unittest.TestCase):
                 self.assertTrue(os.path.isfile(os.path.join(out_dir, fname)))
 
 
+
+
+class TestReleaseDeltaEd25519Signing(unittest.TestCase):
+    def test_ed25519_signing_and_derive_public_key_env(self):
+        import subprocess
+        import release_delta
+        # RFC 8032 Section 7.1 TEST 2
+        seed2 = "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"
+        pub2 = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
+        sig2 = "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"
+        self.assertEqual(release_delta.derive_ed25519_public_key_hex(seed2), pub2)
+        self.assertEqual(release_delta.ed25519_sign(bytes.fromhex(seed2), b"\x72").hex(), sig2)
+        self.assertTrue(release_delta.ed25519_verify(bytes.fromhex(pub2), b"\x72", bytes.fromhex(sig2)))
+        self.assertFalse(release_delta.ed25519_verify(bytes.fromhex(pub2), b"\x73", bytes.fromhex(sig2)))
+
+        # Reject RFC 8032 all-zero test seed
+        with self.assertRaises(ValueError):
+            release_delta.derive_ed25519_public_key_hex("00" * 32)
+
+        script = os.path.join(os.path.dirname(os.path.dirname(__file__)), "release_delta.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            gh_env = os.path.join(tmp, "github.env")
+            env_unset = os.environ.copy()
+            env_unset.pop("RELEASE_ED25519_PRIVATE_KEY_HEX", None)
+            env_unset["GITHUB_ENV"] = gh_env
+            subprocess.run([sys.executable, script, "--derive-public-key-env"], env=env_unset, capture_output=True, text=True, check=True)
+            self.assertFalse(os.path.exists(gh_env))
+
+            env_set = os.environ.copy()
+            env_set["RELEASE_ED25519_PRIVATE_KEY_HEX"] = seed2
+            env_set["GITHUB_ENV"] = gh_env
+            res = subprocess.run([sys.executable, script, "--derive-public-key-env"], env=env_set, capture_output=True, text=True, check=True)
+            self.assertNotIn(seed2, res.stdout)
+            with open(gh_env, "r", encoding="utf-8") as f:
+                self.assertIn(f"UNBOUND_RELEASE_ED25519_PUBLIC_KEY_HEX={pub2}", f.read())
+
+
 if __name__ == "__main__":
     unittest.main()
