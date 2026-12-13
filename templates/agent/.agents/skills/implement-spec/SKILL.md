@@ -18,7 +18,7 @@ The goal is the entire spec implemented on a single **integration branch**, with
 
 The tickets are not a list of steps. They are a **task graph** with blocking relationships between them. This means there is always a **frontier** of tickets which are ready to be grabbed.
 
-Start every subagent with a fresh context window.
+Start every subagent with a fresh context window (manual standalone invocations spawn a fresh subagent per ticket; under a top-level orchestrator such as `/autopilot`, this may be overridden by a bounded same-role Worker Pool subject to its aging ceilings and no-reuse role list).
 
 Communication to and from subagents should be sparse. Communicate primarily through **context pointers**: to the spec, tickets, research notes, and previous commits. Don't duplicate information already available via pointers.
 
@@ -57,7 +57,7 @@ issue tracker 的配置应当已经提供给你；如果没有，请提示用户
 
 这些工单不是线性的步骤清单，而是一张带有阻塞关系的**任务图（task graph）**。这意味着图上始终存在一批已就绪、可立即认领的**前沿（frontier）**工单。
 
-每个 subagent 都必须从全新的上下文窗口启动。
+每个 subagent 都必须从全新的上下文窗口启动（手动独立调用时逐单全新启动；在 `/autopilot` 等上层编排器下允许按其有界同角色槽位池策略覆写，并受老化上限与禁复用角色清单约束）。
 
 与 subagent 之间的通信应当精简。主要通过**上下文指针（context pointers）**通信：指向 spec、工单、调研笔记和先前的提交记录。不要重复复制通过指针即可读取的信息。
 
