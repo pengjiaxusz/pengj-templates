@@ -49,6 +49,15 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
      - **Reject Cleanly**: Low-ROI or unnecessary suggestions—drop them without creating backlog noise.
      - **Truly Massive / Identity-Changing Only (Human-Facing)**: Reserve human-facing follow-up suggestions strictly for massive-scale initiatives that fundamentally alter the project's core positioning or foundational ADR boundaries (e.g., adding PBR or a full 3D engine into a UI framework whose ADR explicitly mandates staying lightweight without a 3D engine). Record only these as `spec` (`Backlog`) proposals via `gh-issue-ops.mjs create-issue` and surface them in Phase 4.
      - **Mandatory Phase 4 Audit Transparency**: Whenever Commander evaluates follow-up suggestions or ADRs, Phase 4 MUST concisely report: **(a) what was evaluated**, **(b) the verdict**, and **(c) what was actually changed (including any amended/superseded ADR)**.
+- **Strict Dichotomy: Direct Fixing of Pre-Existing Issues (Stay in Phase 2) vs. Plan-Level Hard Rollback (`SPEC_INVALIDATED`, Return to Phase 1)**:
+  - **Direct Fixing (Stays in Phase 2)**: Pre-existing `main` bugs, baseline red tests, toolchain/IPC blockers, or local refactors discovered along the way that do **not** overturn the active Spec's core design contract or parallel ticket boundaries -> fix simple ones directly in-flight, or fold complex ones into the active Spec/sub-tickets and continue Phase 2.
+  - **Plan-Level Hard Rollback (`SPEC_INVALIDATED`, Returns to Phase 1)**: Triggered **only** when primary code evidence proves at least one of:
+    1. Core Spec premises, external APIs, or type invariants are falsified by the actual codebase;
+    2. Interface contracts or non-overlapping file boundaries across already-split tickets suffer structural breakage so parallel waves cannot merge under the original plan;
+    3. Only changing architectural direction (or overturning a settled decision/ADR) avoids introducing duct-tape glue.
+  - **Anti-Thrashing Guardrail (Persisted via `spec_invalidated_count` in External Checkpoint)**:
+    - Reaching **2** cumulative `SPEC_INVALIDATED` rollbacks on a single Spec mandates dispatching a fresh `Prototyper` for a throwaway spike verification (or escalating to Tier C `wayfinder` to clear fog)—never thrash endlessly between Phase 1 and Phase 2.
+    - If a **3rd** invalidation still occurs after empirical spike verification, isolate that single invalidated sub-item under Section 5's single-point hard blocker rule, continue merging all remaining safe changes, and record exact blocking evidence in the checkpoint—strictly upholding the bi-state sentinel rule (never emit a `HUMAN` stop sentinel).
 
 ## 5. Safety Guardrails & Anti-Early-Stop Discipline (Zero `HUMAN` Sentinel)
 
@@ -108,6 +117,15 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
      - **不值得做 → 直接驳回舍弃**：低收益或过度设计项直接放弃，不制造 Backlog 噪音。
      - **真正重大/颠覆核心定位 → 唯一面向人类的建议**：仅当建议体量极其庞大或根本性颠覆项目核心定位/底线 ADR（例如：在 ADR 明确要求“UI 框架保持轻量、不塞入 3D 引擎”的前提下提议支持 PBR/3D 引擎）时，才判定为给人类参考的后续建议，按 `gh-issue-ops.mjs create-issue` 记录 `spec`（`Backlog`）并在阶段 4 呈报。
      - **阶段 4 必填自评交代**：凡触发过自主评估（含 ADR 复审），阶段 4 必须清晰输出：**评估了什么 → 结论是什么 → 实际改了什么（含 ADR 变更与合并 PR）**。
+- **“既有问题直接根治（留阶段 2）”与“计划级硬伤硬回退（`SPEC_INVALIDATED` 退回阶段 1）”的严格二分边界**：
+  - **既有问题直接根治（留在阶段 2）**：顺路发现的 `main` 既有 bug、基线红灯、工具链/IPC 问题或局部重构，**未推翻当前 Spec 核心设计契约与并行工单边界** → 简单顺手修，复杂归集追加进当前 Spec/子单继续阶段 2。
+  - **计划级硬伤硬回退（`SPEC_INVALIDATED`，退回阶段 1）**：仅当一手代码实证发现以下任一情况时触发：
+    1. Spec 核心前提、外部 API 或类型不变量被代码实证证伪；
+    2. 已拆工单之间的接口契约或无交集文件边界发生结构性破裂，并行波次无法按原方案合入；
+    3. 唯有改变架构方向或推翻已决方案/ADR 才能避免引入补丁式胶水。
+  - **防抖动上限与跨回合持久化护栏（检查点记录 `spec_invalidated_count`）**：
+    - 单份 Spec 累计触发 `SPEC_INVALIDATED` 达 **2 次**时，强制先派发全新 `Prototyper` 做一次性 Spike 实证（或转入 C 档 `wayfinder` 拆解迷雾），严禁在阶段 1 与阶段 2 之间空转震荡；
+    - 若经实证后仍出现**第 3 次**失效，按第 5 节单点硬阻断规则隔离该失效子项、继续推进合并其余安全改动并在检查点记录精确阻塞证据，严守二态哨兵铁律（严禁输出 `HUMAN` 停机哨兵）。
 
 ## 5. 安全护栏与防早停纪律（严禁 `HUMAN` 哨兵）
 

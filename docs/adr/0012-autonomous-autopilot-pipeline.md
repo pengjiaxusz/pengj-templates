@@ -34,3 +34,17 @@ ADR 0010 引入的 `/ship` 流水线虽然打通了 `to-spec → to-tickets → 
 
 - 所有接入 `agent` 层的下游仓库在执行 `pengj-templates-cli update --sync-skills` 后，会自动清理已移除的 `ship` 技能并安装 `autopilot` 技能及三份参考文档。
 - 领域术语表 `GLOSSARY.md` 同步新增全自动编排相关术语。
+
+## 演进修订注记（2026-12-13）
+
+本注记同步记录 ADR-0012 定稿后的状态机演进及 `#346` 薄主控与有界上下文加固，保持 ADR 与现行 `/autopilot` 协议一致：
+
+1. **状态机与治理口径演进拉齐**：
+   - 自适应分流由初始三档扩展为 **A / B / C / Q 四档**（新增 Q 档串行分片 QA 巡检与唯一草稿 `spec` 归集）；
+   - 既有问题治理口径由“无关坏味道仅记 `Backlog`”升级为**既有问题与非目标缺陷直接根治**（简单顺手修、复杂归集进 Spec/子单根治，后续建议由 `Evaluator` 自主评估并可自主修订/替代过时 ADR）；
+   - 熔断停机口径由“三条人工暂停红线”演进为**二态检查点续跑协议**（`AUTOPILOT_CONTINUE:<step_fingerprint>` / `AUTOPILOT_DONE`，严禁输出 `HUMAN` 停机哨兵；遇不可逆数据或外部凭据/付费硬阻断时仅隔离该单点子项并记录检查点，继续合入其余安全改动）。
+2. **薄主控与有界上下文四项加固（`#346`）**：
+   - **双向精炼回执与 5 态枚举**：除 `Planner` 单次合批反向请示与 `Griller` 对抗拷打外，所有子代理返回 Commander 的最终消息严格 `≤ 15` 行，完整日志/报告外置 `$TMPDIR` 或 PR/Issue 评论，统一采用 `OK` / `NEED_DECISION` / `HANDOFF` / `SPEC_INVALIDATED` / `BLOCKED` 五态枚举；
+   - **`to-spec` 负向实现决策子节**：保持 Spec 7 节顶层结构与 `gh-issue-ops.mjs` 零改动，在 `## 实现决策` 下固化 `### 硬约束与不变量` 与 `### 已否决方案及原因` 两个标准子节；
+   - **计划级硬伤硬回退（`SPEC_INVALIDATED`）与防抖动护栏**：确立与“既有问题直接根治”的严格二分边界，实证推翻 Spec 核心前提或破坏并行契约时退回阶段 1 原地修订（零脚本改动满足 `verify-spec`）并清理集成分支污染提交；在外置检查点持久化 `spec_invalidated_count`，累计 2 次强制 Spike/C 档实证，第 3 次按单点硬阻断隔离；
+   - **Worker Pool 老化上限、跨仓禁复用与诊断收口**：维持 11 角色矩阵不增 `Debugger`，在 `Implementer` 与 `Fixer` 中收紧 CI 诊断并接入 `diagnosing-bugs` 指针；明确 `Implementer`（常规 `≤ 2` / 重型 `1`）、`QA Shard Inspector`（`≤ 2` 批）、`Fixer`（`≤ 2` 轮）无报错老化上限及 3 条重型工单判据，在检查点持久化槽位已执行额度，并明确 `Downstream Propagator` 严格 1 仓 1 全新上下文及其他禁复用角色清单。
