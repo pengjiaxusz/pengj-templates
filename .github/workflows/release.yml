@@ -24,6 +24,7 @@ concurrency:
 jobs:
   release:
     uses: ./.github/workflows/release-manual-reusable.yml
+    secrets: inherit
     with:
       tag_name: ${{ inputs.tag_name }}
       prerelease: ${{ inputs.prerelease }}
