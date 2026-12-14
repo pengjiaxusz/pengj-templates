@@ -21,6 +21,7 @@ Whenever an upstream change lands on its default branch (template updates, share
 ## 2. Cascading Update & Breaking Adaptation Rules
 
 - **Upstream First, Zero Downstream Compat Debt**: Land and verify the upstream repository on its default branch first. Never add temporary compatibility shims in upstream just to delay downstream updates.
+- **Interface-Ready Pipeline Pre-warm**: Once upstream core public interfaces/schemas stabilize on the integration branch (e.g. only independent UI tail tickets or final remote checks remain), Commander may pre-warm downstream isolated branches and read-only adaptation prep; as soon as upstream advances its default branch, bump submodule/dependencies immediately to eliminate pure cross-repo serial wait.
 - **One Bounded Subagent Per Downstream Repo**:
   - For repositories at the same topological level, dispatch independent **Downstream Propagator subagents** in parallel (respecting single-runner limits when Dagu is used).
   - **Template Cascade (`pengj-templates` changed)**: Run `pengj-templates-cli update --sync-skills` (or equivalent sync), automatically resolve `needs_review` / `conflicted` items and breaking template changes, stage precisely (never `git add .`), and commit in the target repo's configured `commit_zh` language.
@@ -70,6 +71,7 @@ If a pain point originates in a **private** downstream application repo and requ
 ## 2. 级联更新与破坏性适配规则
 
 - **上游先行、零下游兼容债**：上游先验绿合入默认分支；绝不在上游为了照顾下游而写临时兼容壳。
+- **跨仓流水线预热（Interface-Ready Pre-warm）**：当上游核心公开接口/Schema 已在集成分支稳定（例如上游仅剩独立 UI 尾单或远程收尾阶段）时，允许提前拉起下游仓库的隔离分支与只读适配调研准备；上游默认分支一推进，立即 bump submodule/依赖并直接运行适配实现与验收，消除纯粹的跨仓串行等待窗口。
 - **单仓独立有界子 Agent**：
   - 同一拓扑层的多个下游仓并行派发独立的 **下游传播子 Agent（Downstream Propagator）**（涉及 Dagu 本机节点时遵守串行排队）。
   - **模板级联（`pengj-templates` 变更）**：执行 `pengj-templates-cli update --sync-skills`（或等价同步），自动裁决 `needs_review` / `conflicted` 与破坏性模板变更，精准暂存（严禁 `git add .`），按目标仓 `manifest.json` 的 `commit_zh` 语言提交。
