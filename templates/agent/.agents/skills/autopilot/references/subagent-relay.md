@@ -68,6 +68,8 @@ Never let a single subagent drag on until its context bloats, never exhaust suba
   - **Compound Remote Commands, Log Redirection & One-Shot `rustfmt`**: Combine remote verification (clippy + targeted nextest + smoke) into one compound `sync-exec` command; redirect verbose build logs to remote `/tmp/*.log` and return only failure summaries (e.g., `--tail 80` and `cargo clippy --message-format=short`). Never hand-edit formatting across multiple remote round-trips—run `rustfmt` on changed files remotely and apply the returned diff in one shot (or check with `rustfmt --skip-children --check <file>`).
   - **Zero LLM Polling**: Never launch a background remote compile and poll with LLM `sleep` + log-check turns; always wait synchronously inside the client (`devbox sync-exec`) so waiting burns zero LLM turns/tokens.
   - **Light Implementation + Single FinalVerify (No Per-Ticket `--workspace --all-targets`)**: During per-ticket implementation, run only minimal incremental checks (`cargo check -p <crate>` + the ticket's targeted test name)—never run `cargo clippy --workspace --all-targets` on every ticket. Run full workspace clippy/verify **once** on the merged integration branch.
+  - **Sub-Crate Unit Tests First**: During incremental implementation, place unit tests in L1/L2 sub-crates whenever feasible (`cargo nextest run -p <sub-crate>`) to keep compile/link loops fast and avoid mega root-crate link timeouts.
+  - **Submodule Bump Full-Lib Regression**: Whenever a PR advances a git submodule pointer, `FinalVerify` MUST run the host's full `--lib` regression suite (e.g., `cargo nextest run --lib`) to catch cross-boundary breakage.
   - **Review Before FinalVerify (Never Race Ahead)**: Always finish the fast read-only `Reviewer` pass and `Fixer` cleanup **before** launching `FinalVerify`, so review-driven edits never invalidate a heavy compile.
   - **Sticky Hot-Runner Relay (`run_id`)**: For Wave 2, `Fixer`, and rebase passes on the same integration PR, pass the warm runner's `run_id` from Commander so the successor reuses the hot `target/` cache (1–3 min incremental builds instead of cold-machine stalls).
   - **Fast-Track Post-Rebase Verification**: After a pure `main`-drift rebase with no new feature changes, run only `cargo check --lib --bins` + the Spec's dedicated regression test, push, and `gh pr merge` immediately to avoid a second drift collision.
@@ -90,7 +92,7 @@ Trigger thresholds, clean-boundary gating (`0` active background subagents), bar
 
 ## 5. Standardized Handoff Artifact (Zero Repo Pollution)
 
-Write handoff notes and research notes to `~/.cache/autopilot/<run-slug>/` (`%LOCALAPPDATA%\autopilot\<run-slug>\` on Windows) so artifacts persist across turns without OS `/tmp` cleanup and **never** pollute the tracked repository workspace; strip all secrets/tokens.
+Write handoff notes, review reports, and research notes that need cross-subagent or cross-session consumption to a shared persistent directory outside the tracked repository workspace (e.g., `~/workspace/.agent-tmp/<spec>/` or `~/.cache/autopilot/<run-slug>/`; `%LOCALAPPDATA%\autopilot\<run-slug>\` on Windows — zero repo pollution) or post them directly as a Draft PR / Issue comment and pass the URL, ensuring every successor across isolated containers/sandboxes can read them reliably (avoiding container-local `/tmp/*.md` broken links); strip all secrets/tokens.
 
 ```markdown
 # Handoff: <task / ticket / repo name>
@@ -187,6 +189,8 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
   - **远程复合命令、日志重定向与 `rustfmt` 一次回传**：把远程 clippy + 定向 nextest + smoke 合并为单条复合 `sync-exec` 命令；冗长日志重定向至远端 `/tmp/*.log`，stdout 仅回传失败摘要（配合 `--tail 80` 与 `cargo clippy --message-format=short`）。严禁 Agent 肉眼手改空格多轮重跑 `rustfmt`——在热机侧对变动文件直接跑 `rustfmt` 并一次回传 diff 应用（或用 `rustfmt --skip-children --check <file>` 校验）。
   - **严禁 LLM 亲自轮询编译**：严禁后台启动远程编译后再由模型发起多轮 `sleep` + 查日志回合；所有编译等待与心跳保活一律在客户端同步完成（如 `devbox sync-exec`），做到等待零模型回合、零额外 Token。
   - **轻实现 + 单次全量终检（禁逐单 `--workspace --all-targets`）**：子工单实现阶段只跑最小增量检查（`cargo check -p <受影响crate>` + 本工单新增精确单测名），严禁每个子工单都跑 `--workspace --all-targets`；全量 clippy/终检只在集成分支合拢后跑 **1 次**。
+  - **单测优先下沉至 L1/L2 子 crate**：增量实现阶段优先将单测下沉至 L1/L2 子 crate（`cargo nextest run -p <子crate>`），保持编译链接轻快，避开巨型根 crate 链接超时。
+  - **子模块指针升级必跑宿主全量 lib 回归**：凡 PR 升级 git submodule 指针，`FinalVerify` 必跑宿主全量 `--lib` 回归测试（如 `cargo nextest run --lib`），拦截跨边界破坏。
   - **先 Review 后终检（严禁抢跑 FinalVerify）**：先由 2–7 分钟的只读 `Reviewer` 出结论、`Fixer` 一次性修完并 `rebase` 后，再启动唯一一次 `FinalVerify`，杜绝审查打回导致重型编译作废。
   - **粘性热机复用（透传 `run_id`）**：同一条集成 PR 的后续波次、`Fixer` 与变基复验，由 Commander 优先透传已有最新 `target/` 缓存的热机 `run_id` 接力（而非随机重新 `acquire`），将增量编译压至 1–3 分钟。
   - **冲突变基后走极速复验通道直合**：因 `main` 漂移触发的纯变基同步，只跑 `cargo check --lib --bins` + 本 Spec 专属回归测试，推完立刻 `gh pr merge`，把二次撞车窗口压到最低。
@@ -209,7 +213,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 
 ## 5. 标准化交接载体（零仓库污染）
 
-交接文件与调研笔记一律写入 `~/.cache/autopilot/<run-slug>/`（Windows 为 `%LOCALAPPDATA%\autopilot\<run-slug>\`），跨回合持久化且免受系统 `/tmp` 清理影响，**严禁写入仓库工作区**，并严格脱敏（零 Token/密钥）：
+需要跨子代理或跨会话消费的报告、审查清单与交接文件，优先写入共享持久化、仓库工作区外的统一临时目录（如 `~/workspace/.agent-tmp/<spec>/` 或 `~/.cache/autopilot/<run-slug>/`；Windows 为 `%LOCALAPPDATA%\autopilot\<run-slug>\`，零仓库污染），或直接作为 Draft PR / Issue 评论发布并传递 URL，确保独立容器/沙箱内的继任者稳定可读（避免独立容器 `/tmp/*.md` 跨沙箱断链），并严格脱敏（零 Token/密钥）：
 
 ```markdown
 # Handoff: <任务 / 工单 / 仓库名>

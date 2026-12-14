@@ -5438,6 +5438,14 @@ description = \"x\"
         assert!(just_zh.contains("pengj-templates-cli target prune --auto --dir ."));
         assert!(crate::i18n_audit::contains_han(&just_zh));
 
+        // 校验 fmt-diff 与 fmt-diff-check 配方在单 crate 与 workspace 模板中均生效且双语无串语
+        for rendered in [&just_en, &just_zh] {
+            assert!(rendered.contains("fmt-diff:"));
+            assert!(rendered.contains("fmt-diff-check:"));
+            assert!(rendered.contains("origin/main..HEAD -- '*.rs'"));
+            assert!(rendered.contains("--config-path rustfmt.toml"));
+        }
+
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
