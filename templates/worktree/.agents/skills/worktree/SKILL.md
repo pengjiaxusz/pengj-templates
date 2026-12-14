@@ -24,6 +24,12 @@ just wt-create feature-a
 
 That one command creates the branch, the sibling directory (`<main-repo>-feature-a`, same parent as the main repo), wires the shared build directory, and fills in submodules through the repository init entry point. It refuses to run when the directory or the branch already exists — it never reuses or overwrites an existing worktree.
 
+When manually creating a worktree via `git worktree add` in a repository with submodules, pass `--reference` to reuse the main worktree's local object store and avoid re-cloning over the network:
+
+```sh
+git submodule update --init --reference <main-repo-submodule-path>
+```
+
 ## How the shared directory works
 
 The path is **the main worktree's `target/`**. Detection compares `git rev-parse --git-dir` with `--git-common-dir`: when they are equal you *are* the main worktree (plain repo, submodule, `--separate-git-dir` all land here) and `--show-toplevel` gives the root; only a linked worktree reads the first entry of `git worktree list --porcelain`. Every worktree of the same repository therefore derives the same value — a feature branch computes the main worktree's path, not its own. The `just` build recipes inject it as `CARGO_TARGET_DIR`, and the health check reads the same value — there is exactly one derivation.
@@ -65,6 +71,12 @@ just wt-create feature-a
 ```
 
 一条命令建分支、建同级目录（`<主仓名>-feature-a`，与主仓同级）、接线共享编译目录，并通过仓库初始化入口把子模块补齐。目录或分支已存在时它直接报错——不复用、不覆盖已有工作树。
+
+在带子模块的仓库中手动使用 `git worktree add` 新建工作树时，初始化子模块请加上 `--reference` 复用主仓本地对象库，避免重复走网络克隆：
+
+```sh
+git submodule update --init --reference <主仓子模块路径>
+```
 
 ## 共享目录怎么来的
 
