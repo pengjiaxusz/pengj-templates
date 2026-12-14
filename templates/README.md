@@ -24,7 +24,7 @@
 - `bque` 层**不产出任何配方**，只做声明：把 `bque` 技能并入技能清单、让 doctor 检测本机 bque 是否安装。原先的 `.pengj-templates/just/bque.just`（`q-run` / `q-bench` / `queue-*`）已撤掉——`just` 包装只能转发命令，传不进 bque 自己的 `--cwd` / `--observer` / `--priority`，适配不了真实调用；重型命令请在项目专属区的配方里直接写 `bque run -- <cmd>`，临时命令在终端里直接调 `bque`。
 - 环境自检与钩子激活已内置在 `pengj-templates-cli doctor`（`just` 层在根 justfile 里提供跨平台单条 `doctor` 配方直调它），`common` 层只保留 `.pengj-templates/scripts/doctor.d/` 扩展点说明，不再产出 `doctor.sh` / `doctor.ps1`。`just doctor --fix`（或 `pengj-templates-cli doctor --fix`）是生成项目**唯一的初始化入口**（不提供独立的 setup 配方）：doctor 读取 `.pengj-templates/manifest.json`，检查已选层与技能实际用到的工具（`git` / `just` / `pwsh` / `cargo` / `bque` / `node`）并在进程内执行 `gate` 钩子检查、`agent` 工作区链接、`subrepo` 子仓库体检与 `worktree` 共享编译目录检查；`--fix` 永不联网，只在本地进程内激活钩子（也可单独执行 `pengj-templates-cli gate hooks install`）、创建 `.trae` / `.claude/skills` / `.workbuddy/skills` 工作区链接（`.trae` 整目录链到 `.agents`，另两条只链 `skills`，因为 `.claude` / `.workbuddy` 里还有客户端自己的状态；链接路径由 agent 层的 `.gitignore` 忽略，Trae 写进 `.agents/` 的 `specs|plans|documents` 由随附的 `.agents/.gitignore` 挡住）、补齐仓库级 Git 配置（存在 `.gitmodules` 时开启 `submodule.recurse`，跟踪符号链接时开启 `core.symlinks`）、初始化尚未初始化的子模块并准备共享编译目录。用户把自定义检查与修复脚本放进 `.pengj-templates/scripts/doctor.d/` 即可扩展（退出码非 0 记为失败），契约见该目录的 `README.md`。
 - `options["just_recipes"]`：`"rust"` / `"workspace"` 显式指定语言配方；`"none"` 关闭语言配方导入（已有自定义编排的项目只接入排队基础设施）；未设置时按所选层自动推断。
-- 层与技能的联动是**声明式**的：在 `layer.toml` 里写 `skills = [...]`，勾该层时这些技能会自动并入 `options["skills"]`（生成 / 纳管 / 更新 / 增量加层四个入口一致），避免「有配方没文档」的半接入（`bque` → `bque`、`just` → `write-just`、`subrepo` → `subrepo-sync`、`worktree` → `worktree`、`delta-release` → `delta-release`；显式空技能列表仍然不注入任何技能）；勾 `gate` 层时会自动并入 `ci` 层，保证「未装 CLI 的机器由服务端 CI 兜底」始终成立；`audit` 对半接入、以及缺少 justfile 托管块的项目给出配置提示。
+- 层与技能的联动是**声明式**的：在 `layer.toml` 里写 `skills = [...]`，勾该层时这些技能会自动并入 `options["skills"]`（生成 / 纳管 / 更新 / 增量加层四个入口一致），避免「有配方没文档」的半接入（`bque` → `bque`、`just` → `write-just`、`subrepo` → `subrepo-sync`、`worktree` → `worktree`、`delta-release` → `delta-release`、`visual-delivery` → `qa-accept` + `visual-boards`；显式空技能列表仍然不注入任何技能）；勾 `gate` 层时会自动并入 `ci` 层，保证「未装 CLI 的机器由服务端 CI 兜底」始终成立；`audit` 对半接入、以及缺少 justfile 托管块的项目给出配置提示。
 - 存量项目加层走 `add-layer --dir <项目> --layers just,bque`：只合并层清单并重跑 `update`，不做全量重纳管。
 - bque 是 Windows 全局锁；`[unix]` 分支的同一批配方直接透传，CI 与 Unix 裸跑属预期行为。
 
@@ -36,8 +36,9 @@
 
 ## 视觉交付（`visual-delivery`）
 
-- `visual-delivery` 层依赖 `common`、`ci`，并通过 `layer.toml` 声明式联动 `qa-accept` 技能；产出 `.github/visual-manifest.toml`（列入 `update_ignore`：顶部双语受管说明块随模板刷新、块下 `ui_paths` / `[defaults]` / `[overlay]` / `[[scenes]]` 归项目所有）；云端按需网页直连预览由 `pengj-cloud-agent` 统一承载，不纳入业务仓模板。
-- 配套 `ci` 层 `gate.yml` 与 `.github/workflows/gate-reusable.yml` 均内置基于 `.github/visual-manifest.toml` `ui_paths` 的服务端视觉门禁：未配置清单或改动未命中 `ui_paths` 时自动放行；命中时校验 PR 正文或评论存在 GitHub 原生 `user-attachments` 链接（`gh >= v2.107.0 --attach`），纯重构支持 `[skip-visual: <理由>]` 显式豁免。完整契约见 `docs/spec/visual-delivery-manifest.md`。
+- `visual-delivery` 层依赖 `common`、`ci`，并通过 `layer.toml` 声明式联动 `qa-accept` 与 `visual-boards` 技能（`visual-boards` 物理归属 `templates/visual-delivery/.agents/skills/visual-boards/`，含双语 `SKILL.md` 与 100% 纯 ASCII 确定性原地同步脚本 `scripts/sync-visual-board.mjs`，仅勾选该层时下发，对非 GUI 仓库零增量污染）；产出 `.github/visual-manifest.toml`（列入 `update_ignore`：顶部双语受管说明块随模板刷新，块下 `ui_paths` / `[defaults]` / `[overlay]` / `[visual_status]` / `[[visual_boards]]` / `[[scenes]]` 归项目所有，原生兼容 `single-board` 与 `hub-and-boards` 双模式）。云端按需网页直连预览由 `pengj-cloud-agent` 统一承载，不纳入业务仓模板。
+- 全链路统一省流量媒体红线（静态图 WebP `q=82–85`、目标 `< 300 KB`、硬上限 `1 MiB`，画廊硬拦截 PNG；短视频高压缩 H.264 MP4、`<= 20s`、目标 `< 1.5 MiB`、硬上限 `4 MiB`，硬拦截 WebM/GIF）、全展开零 `<details>` 纯展示画廊铁律与 6 项采图即 QA 视觉门禁。
+- 配套 `ci` 层 `gate.yml` 与 `.github/workflows/gate-reusable.yml` 均内置基于 `.github/visual-manifest.toml` `ui_paths` 的服务端视觉门禁：未配置清单或改动未命中 `ui_paths` 时自动放行；命中时保持向后兼容校验 PR 正文或评论存在 GitHub 原生 `user-attachments` 链接（`gh >= v2.107.0 --attach`）或 `[skip-visual: <理由>]` 显式豁免，提示文案与 PR 模板统一指向 WebP / 高压缩 H.264 MP4 口径。完整契约见 `docs/spec/visual-delivery-manifest.md`。
 
 ## 增量更新发布（`delta-release`）
 
