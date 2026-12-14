@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -116,7 +116,7 @@ if (args[0] === "remote" && args[1] === "get-url" && args[2] === "origin") {
 process.exit(1);
 `;
 
-  spawnSync("mkdir", ["-p", binDir]);
+  mkdirSync(binDir, { recursive: true });
   const ghPath = join(binDir, "gh");
   const gitPath = join(binDir, "git");
   writeFileSync(ghPath, ghScript, "utf8");
@@ -267,7 +267,7 @@ test("auto-infers --repo from gh repo view and falls back to git remote origin",
     assert.ok(edit1.includes("org-one/sample-gui"), `expected inferred repo in ${edit1}`);
 
     const dir2 = join(dir, "fallback");
-    spawnSync("mkdir", ["-p", dir2]);
+    mkdirSync(dir2, { recursive: true });
     const { env: envGit, readState: readGit } = setupFakeBin(dir2, {
       ghRepoFails: true,
       gitOrigin: "git@github.com:org-two/another-app.git",
@@ -491,7 +491,7 @@ test("supports bilingual formatting (--lang zh|en & auto-detect), custom --platf
 
     // Custom platforms + English auto-detect + --replace-image-left / --replace-video-pair + scene upsert
     const dirEn = join(dir, "en");
-    spawnSync("mkdir", ["-p", dirEn]);
+    mkdirSync(dirEn, { recursive: true });
     const { env: envEn, readState: readEn } = setupFakeBin(dirEn, { initialBody: "# Gallery\n" });
     const createEn = runCli(
       [
@@ -539,4 +539,102 @@ test("supports bilingual formatting (--lang zh|en & auto-detect), custom --platf
     assert.match(replacedEnBody, new RegExp(URL_F));
     assert.match(replacedEnBody, /aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/);
   });
+});
+
+test("parseManifest supports TOML single-quoted strings and rejects invalid mode values", () => {
+  withTempDir((dir) => {
+    const singleQuotedManifest = join(dir, "single-quoted.toml");
+    writeFileSync(
+      singleQuotedManifest,
+      `schema_version = 1
+[visual_status]
+issue_title = '[Visual Status]'
+issue_number = 200
+mode = 'hub-and-boards'
+
+[[visual_boards]]
+id = 'canvas'
+name = 'Canvas View'
+issue_number = 201
+`,
+      "utf8",
+    );
+
+    const okRes = runCli([
+      "--manifest",
+      singleQuotedManifest,
+      "--board",
+      "canvas",
+      "--dry-run",
+      "--scene",
+      "zoom",
+      "--title",
+      "Zoom Controls",
+      "--image",
+      `Default Zoom|Crisp canvas rendering.|${URL_A}`,
+    ]);
+    assert.equal(okRes.status, 0, okRes.stderr);
+    assert.match(okRes.stdout, /#201/);
+    assert.match(okRes.stdout, /Canvas View/);
+
+    const badModes = [
+      ["typo double-quoted", 'mode = "hub-and-board"'],
+      ["unknown single-quoted", "mode = 'multi-board'"],
+      ["empty string", 'mode = ""'],
+      ["unquoted token", "mode = single-board"],
+    ];
+    for (const [label, modeLine] of badModes) {
+      const badManifest = join(dir, `bad-${label.replace(/\s+/g, "-")}.toml`);
+      writeFileSync(
+        badManifest,
+        `schema_version = 1
+[visual_status]
+issue_title = "[Visual Status]"
+issue_number = 42
+${modeLine}
+`,
+        "utf8",
+      );
+      const res = runCli([
+        "--manifest",
+        badManifest,
+        "--dry-run",
+        "--scene",
+        "s1",
+        "--title",
+        "Main",
+        "--image",
+        `View|Clean view.|${URL_A}`,
+      ]);
+      assert.notEqual(res.status, 0, `${label} should fail`);
+      assert.match(res.stderr, /Invalid \[visual_status\]\.mode/, `${label} stderr mismatch: ${res.stderr}`);
+    }
+  });
+});
+
+test("parsePlatforms rejects platform labels with pure-display noise", () => {
+  const badPlatformCases = [
+    ["Win2025", "Win2025,Linux", /environment noise/i],
+    ["Lavapipe", "Windows,Lavapipe", /environment noise/i],
+    ["details tag", "<details>,Linux", /details/i],
+    ["PR ref", "Windows,PR #12", /PR or Spec/i],
+    ["ISO date", "2026-12-15,Linux", /ISO date/i],
+  ];
+  for (const [label, platformsArg, pattern] of badPlatformCases) {
+    const res = runCli([
+      "--issue",
+      "10",
+      "--dry-run",
+      "--platforms",
+      platformsArg,
+      "--scene",
+      "s1",
+      "--title",
+      "Clean",
+      "--image-pair",
+      `Split|Side by side.|${URL_A}|${URL_B}`,
+    ]);
+    assert.notEqual(res.status, 0, `${label} should be rejected`);
+    assert.match(res.stderr, pattern, `${label} stderr mismatch: ${res.stderr}`);
+  }
 });

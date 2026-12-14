@@ -81,6 +81,9 @@ function parsePlatforms(raw) {
   if (parts.length !== 2 || parts[0].toLowerCase() === parts[1].toLowerCase()) {
     throw new Error(`Invalid --platforms value (expected two distinct labels 'Left,Right'): ${raw}`);
   }
+  for (const label of parts) {
+    validatePureDisplayText(label, "--platforms label");
+  }
   return parts;
 }
 
@@ -296,6 +299,26 @@ function stripTomlComment(line) {
   return line;
 }
 
+const VALID_MODES = new Set(["single-board", "hub-and-boards"]);
+
+function parseTomlString(raw) {
+  if (raw.length < 2) {
+    return null;
+  }
+  if (raw.startsWith('"') && raw.endsWith('"')) {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (raw.startsWith("'") && raw.endsWith("'")) {
+    const inner = raw.slice(1, -1);
+    return inner.includes("'") ? null : inner;
+  }
+  return null;
+}
+
 function parseManifest(manifestPath) {
   const rawText = readFileSync(resolve(manifestPath), "utf8").replace(/\r\n/g, "\n");
   const lines = rawText.split("\n");
@@ -348,22 +371,27 @@ function parseManifest(manifestPath) {
 
     if (currentSection === "visual_status") {
       if (key === "issue_title") {
-        const m = val.match(/^"([^"]*)"$/);
-        if (m) visualStatus.issueTitle = m[1];
+        const parsed = parseTomlString(val);
+        if (parsed !== null) visualStatus.issueTitle = parsed;
       } else if (key === "mode") {
-        const m = val.match(/^"([^"]*)"$/);
-        if (m) visualStatus.mode = m[1];
+        const parsed = parseTomlString(val);
+        if (parsed === null || !VALID_MODES.has(parsed)) {
+          throw new Error(
+            `Invalid [visual_status].mode in ${manifestPath} (expected 'single-board' or 'hub-and-boards'): ${val}`,
+          );
+        }
+        visualStatus.mode = parsed;
       } else if (key === "issue_number") {
         const m = val.match(/^(\d+)$/);
         if (m) visualStatus.issueNumber = Number(m[1]);
       }
     } else if (currentSection === "visual_boards" && currentBoard) {
       if (key === "id") {
-        const m = val.match(/^"([^"]+)"$/);
-        if (m) currentBoard.id = m[1];
+        const parsed = parseTomlString(val);
+        if (parsed) currentBoard.id = parsed;
       } else if (key === "name") {
-        const m = val.match(/^"([^"]+)"$/);
-        if (m) currentBoard.name = m[1];
+        const parsed = parseTomlString(val);
+        if (parsed) currentBoard.name = parsed;
       } else if (key === "issue_number") {
         const m = val.match(/^(\d+)$/);
         if (m) currentBoard.issueNumber = Number(m[1]);
@@ -575,14 +603,17 @@ function renderDualPlatformTable(name, leftUrl, rightUrl, platforms) {
   ].join("\n");
 }
 
-function replaceSingleItem(body, raw, isVideo) {
-  const { name, caption, url } = parseTriple(raw, isVideo ? "--replace-video" : "--replace-image", true);
-  const escapedName = escapeRegExp(name);
-  const mediaPattern = isVideo ? ASSET_URL_PATTERN : `!\\[[^\\]]*\\]\\(${ASSET_URL_PATTERN}\\)`;
-  const matcher = new RegExp(
-    `(\\*\\*${escapedName}\\*\\*(?:${FULLWIDTH_COLON}|:\\s*))([^\\n]+)(\\n\\n)(${mediaPattern})`,
+function buildItemMatcher(labelPattern, bodyPattern) {
+  return new RegExp(
+    `(\\*\\*${labelPattern}\\*\\*(?:${FULLWIDTH_COLON}|:\\s*))([^\\n]+)(\\n\\n)${bodyPattern}`,
     "i",
   );
+}
+
+function replaceSingleItem(body, raw, isVideo) {
+  const { name, caption, url } = parseTriple(raw, isVideo ? "--replace-video" : "--replace-image", true);
+  const mediaPattern = isVideo ? ASSET_URL_PATTERN : `!\\[[^\\]]*\\]\\(${ASSET_URL_PATTERN}\\)`;
+  const matcher = buildItemMatcher(escapeRegExp(name), `(${mediaPattern})`);
 
   if (!matcher.test(body)) {
     throw new Error(`Could not find ${isVideo ? "video" : "image"} item '**${name}**' in board body`);
@@ -600,18 +631,15 @@ function replaceDualPlatformImage(body, raw, mode, platforms, flagName) {
   const escapedLeft = escapeRegExp(left);
   const escapedRight = escapeRegExp(right);
   const cellPattern = `(?:!\\[[^\\]]*\\]\\(${ASSET_URL_PATTERN}\\)|_[^|\\n]+_)`;
+  const tableHeaderPattern =
+    `\\|\\s*${escapedLeft}\\s*\\|\\s*${escapedRight}\\s*\\|\\n` +
+    `\\|[^\\n]+\\|\\n` +
+    `\\|\\s*`;
 
   if (mode === "image-pair") {
     const { name, caption, leftUrl, rightUrl } = parseQuadPair(raw, "--replace-image-pair", platforms, true);
-    const escapedName = escapeRegExp(name);
-    const tablePattern =
-      `\\|\\s*${escapedLeft}\\s*\\|\\s*${escapedRight}\\s*\\|\\n` +
-      `\\|[^\\n]+\\|\\n` +
-      `\\|\\s*${cellPattern}\\s*\\|\\s*${cellPattern}\\s*\\|`;
-    const matcher = new RegExp(
-      `(\\*\\*${escapedName}\\*\\*(?:${FULLWIDTH_COLON}|:\\s*))([^\\n]+)(\\n\\n)(${tablePattern})`,
-      "i",
-    );
+    const tablePattern = `${tableHeaderPattern}${cellPattern}\\s*\\|\\s*${cellPattern}\\s*\\|`;
+    const matcher = buildItemMatcher(escapeRegExp(name), `(${tablePattern})`);
     if (!matcher.test(body)) {
       throw new Error(`Could not find dual-platform (${left}/${right}) image table for '**${name}**'`);
     }
@@ -623,19 +651,18 @@ function replaceDualPlatformImage(body, raw, mode, platforms, flagName) {
 
   const isLeft = mode === "image-left";
   const { name, caption, url } = parseTriple(raw, flagName || (isLeft ? "--replace-image-left" : "--replace-image-right"), true);
-  const escapedName = escapeRegExp(name);
-  const matcher = new RegExp(
-    `(\\*\\*${escapedName}\\*\\*(?:${FULLWIDTH_COLON}|:\\s*))([^\\n]+)(\\n\\n\\|\\s*${escapedLeft}\\s*\\|\\s*${escapedRight}\\s*\\|\\n\\|[^\\n]+\\|\\n\\|\\s*)(${cellPattern})(\\s*\\|\\s*)(${cellPattern})(\\s*\\|)`,
-    "i",
+  const matcher = buildItemMatcher(
+    escapeRegExp(name),
+    `(${tableHeaderPattern})(${cellPattern})(\\s*\\|\\s*)(${cellPattern})(\\s*\\|)`,
   );
   if (!matcher.test(body)) {
     throw new Error(`Could not find dual-platform (${left}/${right}) image table for '**${name}**'`);
   }
-  return body.replace(matcher, (_full, prefix, oldCaption, headerPrefix, oldLeft, mid, oldRight, suffix) => {
+  return body.replace(matcher, (_full, prefix, oldCaption, sep, tableHeader, oldLeft, mid, oldRight, suffix) => {
     const finalCaption = caption || oldCaption;
     const newLeft = isLeft ? `![${name} - ${left}](${url})` : oldLeft;
     const newRight = isLeft ? oldRight : `![${name} - ${right}](${url})`;
-    return `${prefix}${finalCaption}${headerPrefix}${newLeft}${mid}${newRight}${suffix}`;
+    return `${prefix}${finalCaption}${sep}${tableHeader}${newLeft}${mid}${newRight}${suffix}`;
   });
 }
 
@@ -643,10 +670,7 @@ function replaceSingleVideoForPlatform(body, name, platform, caption, url) {
   const escapedName = escapeRegExp(name);
   const escapedPlatform = escapeRegExp(platform);
   const suffixPattern = `(?:${FULLWIDTH_LPAREN}${escapedPlatform}${FULLWIDTH_RPAREN}|\\s*\\(${escapedPlatform}\\))`;
-  const matcher = new RegExp(
-    `(\\*\\*${escapedName}${suffixPattern}\\*\\*(?:${FULLWIDTH_COLON}|:\\s*))([^\\n]+)(\\n\\n)(${ASSET_URL_PATTERN})`,
-    "i",
-  );
+  const matcher = buildItemMatcher(`${escapedName}${suffixPattern}`, `(${ASSET_URL_PATTERN})`);
   if (!matcher.test(body)) {
     throw new Error(`Could not find video item for '**${name}**' (${platform}) in board body`);
   }
