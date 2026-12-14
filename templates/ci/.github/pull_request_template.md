@@ -4,7 +4,7 @@
 
 ## {% if options["skill_lang"] | default("zh") == "en" %}Evidence{% else %}验证证据{% endif %}
 
-<!-- {% if options["skill_lang"] | default("zh") == "en" %}When changes match `.github/visual-manifest.toml` `ui_paths`, attach 1-3 curated visuals (PNG comparison/diagnostic overlay or <=20s, <=10 MiB H.264 MP4) via `gh >= v2.107.0 --attach` (or state `[skip-visual: <reason>]` for pure non-visual refactors).{% else %}改动命中 `.github/visual-manifest.toml` 中的 `ui_paths` 时，须通过 `gh >= v2.107.0 --attach` 附 1–3 个精选原生 `user-attachments` 视觉证据（PNG 对比/诊断叠加图或 <=20s、<=10 MiB H.264 MP4）；纯重构请注明 `[skip-visual: <理由>]`。{% endif %} -->
+<!-- {% if options["skill_lang"] | default("zh") == "en" %}When changes match `.github/visual-manifest.toml` `ui_paths`, attach 1-3 curated data-saving visuals (WebP screenshot, target < 300 KB, <= 1 MiB, PNG only when lossless pixel comparison is explicitly required; or high-compression H.264 MP4, <= 20s, <= 4 MiB) via `gh >= v2.107.0 --attach` (or state `[skip-visual: <reason>]` for pure non-visual refactors).{% else %}改动命中 `.github/visual-manifest.toml` 中的 `ui_paths` 时，须通过 `gh >= v2.107.0 --attach` 附 1–3 个精选省流量原生 `user-attachments` 视觉证据（WebP 截图，目标 < 300 KB、硬上限 <= 1 MiB，无损像素级诊断比对可特例附 PNG；或高压缩 H.264 MP4 短视频，<= 20s、<= 4 MiB）；纯重构请注明 `[skip-visual: <理由>]`。{% endif %} -->
 
 ## {% if options["skill_lang"] | default("zh") == "en" %}Checklist{% else %}自查清单{% endif %}
 

@@ -2,10 +2,10 @@
 name: qa-accept
 description: >-
 {% if options["skill_lang"] == "en" %}
-  Generic Agent QA acceptance and self-healing workflow across L1/L2 unit tests, L3 headless/GPU rendering, and L3.5 Cloud Desktop Live DevBox (Windows 2025 VDD 1080p / Ubuntu Xvfb :99 with Mesa Lavapipe, live-desktop /screenshot, /uia, /burst-shot, ffmpeg MP4 recording, Pillow debug overlays, and hot incremental rebuild). Supports standalone manual mode (sharded sweep → single draft spec → to-tickets, stop for review) and /autopilot /qa-accept (or /qa-accept --auto) Tier-Q full autonomous loop, with zero-damage hardware guardrails, pre-capture sanitization, and gh >= v2.107.0 --attach native visual delivery.
+  Generic Agent QA acceptance and self-healing workflow across L1/L2 unit tests, L3 headless/GPU rendering, and L3.5 Cloud Desktop Live DevBox (Windows 2025 VDD 1080p / Ubuntu Xvfb :99 with Mesa Lavapipe, live-desktop /screenshot, /uia, /burst-shot, ffmpeg high-compression H.264 MP4 recording, Pillow debug overlays, and hot incremental rebuild). Supports standalone manual mode (sharded sweep → single draft spec → to-tickets, stop for review) and /autopilot /qa-accept (or /qa-accept --auto) Tier-Q full autonomous loop, with zero-damage hardware guardrails, pre-capture sanitization, 6-point Capture-as-QA visual veto gates with auto defect triage, bandwidth-friendly WebP/MP4 gh >= v2.107.0 --attach delivery, and visual-boards gallery delegation.
   Triggers: /qa-accept, qa-accept, qa, visual acceptance, desktop qa, live-desktop qa, self-heal.
 {% else %}
-  通用 Agent 自动化验收与自愈工作流：串联 L1/L2 单元测试、L3 无头/GPU 渲染回归与 L3.5 云端桌面热机（软光栅实机 / Live DevBox：Windows 2025 VDD 1080p 副屏或 Ubuntu Xvfb :99 + Mesa Lavapipe + live-desktop 实时 /screenshot、/uia 控件树、/burst-shot 连拍、ffmpeg 录屏、Pillow 调试叠加与热工作区增量重编），支持单独手动模式（分片巡检 → 唯一草稿 Spec 归集 → 拆单停在人工审阅）与 `/autopilot /qa-accept`（或 `/qa-accept --auto`）Q 档全自动闭环，内置物理显卡实机零破坏安全红线、采集前脱敏门禁与 `gh >= v2.107.0 --attach` 原生视觉交付规范。
+  通用 Agent 自动化验收与自愈工作流：串联 L1/L2 单元测试、L3 无头/GPU 渲染回归与 L3.5 云端桌面热机（软光栅实机 / Live DevBox：Windows 2025 VDD 1080p 副屏或 Ubuntu Xvfb :99 + Mesa Lavapipe + live-desktop 实时 /screenshot、/uia 控件树、/burst-shot 连拍、ffmpeg 高压缩 H.264 MP4 录屏、Pillow 调试叠加与热工作区增量重编），支持单独手动模式（分片巡检 → 唯一草稿 Spec 归集 → 拆单停在人工审阅）与 `/autopilot /qa-accept`（或 `/qa-accept --auto`）Q 档全自动闭环，内置物理显卡实机零破坏安全红线、采集前脱敏门禁、6 项采图即 QA 一票否决视觉门禁与自动缺陷分流、省流量 WebP/MP4 `gh >= v2.107.0 --attach` 原生交付及 `visual-boards` 画廊委派规范。
   Triggers: /qa-accept, qa-accept, 自动化验收, 桌面验收, 视觉验收, 批量自愈.
 {% endif %}
 ---
@@ -55,8 +55,8 @@ Avoid ambiguous "real machine" wording; strictly distinguish **Cloud Desktop Liv
    - `window list/focus/maximize/restore/move` to verify real Win32 windowing and cross-monitor 1080p layout;
    - `uia` to dump the live Windows UI Automation control tree (`name`, `automation_id`, `rect`, `enabled`, `focused`) before clicking—never guess blind coordinates when UIA exposes them;
    - `input click/double_click/right_click/drag/wheel/keys` to drive real user interactions;
-   - `screenshot --mode display2|window` for crisp single-frame PNGs, `burst-shot --count 5 --interval-ms 250` for flicker/settle checks, and `ffmpeg` H.264 MP4 recording (`yuv420p`, `<= 20s`, `15–30fps`, `<= 10 MiB`) for interactive/drag/zoom/3D flows;
-   - **Two-Layer Debug Overlay**: Use host-side Pillow input/drag trace + viewport ruler overlays by default (`[overlay].bridge_input_trace = true`), and enable `[overlay].app_debug_env` when inspecting internal control hitboxes/safe areas, outputting **dual frames (clean final PNG + diagnostic overlay PNG)** for hitbox/focus/drag/avoidance changes;
+   - `screenshot --mode display2|window` (transcoded to bandwidth-friendly **WebP `q=82–85`**, target `< 300 KB`, hard cap `1 MiB`) or Pillow Before/After collages, `burst-shot --count 5 --interval-ms 250` for flicker/settle checks, and `ffmpeg` high-compression **H.264 MP4** recording (`libx264`, `yuv420p`, `CRF 28`, `15–20fps`, `-movflags +faststart`, `-an` when silent, `<= 20s`, target `< 1.5 MiB`, hard cap `4 MiB`) for interactive/drag/zoom/3D flows;
+   - **Two-Layer Debug Overlay**: Use host-side Pillow input/drag trace + viewport ruler overlays by default (`[overlay].bridge_input_trace = true`), and enable `[overlay].app_debug_env` when inspecting internal control hitboxes/safe areas, outputting **dual frames (clean final WebP + diagnostic overlay WebP; PNG only as a PR exception when lossless pixel-level comparison is explicitly required)** for hitbox/focus/drag/avoidance changes;
    - **Hot Incremental Rebuild**: After pushing a fix, run `git-sync --ref <branch>` + `exec "<incremental build cmd>"` inside the same warm runner instead of cold-starting a new CI job.
 3. **Pool-First Teardown**: Return the warm worker to the pool via `release --owner <agent-id>` (or call `shutdown` when intentionally scaling down); **never** raw-cancel the workflow (`gh run cancel`).
 
@@ -70,12 +70,12 @@ Avoid ambiguous "real machine" wording; strictly distinguish **Cloud Desktop Liv
   2. Never silently skip missing target windows or controls—missing expected UI is an `S1` failure (`optional_when_absent: false`).
   3. Always verify both positive triggers and negative/cleanup states (e.g., close/restore/hover-out/auto-hide/uninstall cleanup).
 
-## 7. PR Visual Delivery (`gh >= v2.107.0 --attach` & Native `user-attachments`)
+## 7. Bandwidth-Friendly Visual Delivery (`gh >= v2.107.0 --attach` & Native `user-attachments`)
 
-- **Trigger & Media Contract (Driven by `.github/visual-manifest.toml`)**:
+- **Trigger & Unified Media Spec (Driven by `.github/visual-manifest.toml`)**:
   - When PR changes match `ui_paths` in `.github/visual-manifest.toml`, deliver **1–3 curated final visuals** via **`gh >= v2.107.0 --attach`** (GitHub native `user-attachments`—never use draft release `untagged-*` links or orphan branches).
-  - **Static comparisons & diagnostics**: **PNG** (`< 10 MiB`), including Before/After collages and clean + diagnostic overlay dual frames for hitbox/focus/drag/avoidance changes.
-  - **Dynamic interactions / drag / zoom / animations / 3D rotation**: **H.264 MP4** (`yuv420p`, `<= 20s`, `15–30fps`, `<= 10 MiB`); discontinue large GIFs.
+  - **Static images (comparisons & diagnostics)**: Unified **WebP (`q=82–85`)**, target **`< 300 KB`**, hard cap **`1 MiB`** (including Before/After collages and clean + diagnostic overlay dual frames). Gallery sync (`sync-visual-board.mjs --check-file`) hard-blocks PNG; PR diagnostic overlays may attach PNG **only** as an explicit exception when lossless pixel-level comparison is required.
+  - **Short videos (dynamic interactions / drag / zoom / animations / 3D rotation)**: Unified **high-compression H.264 MP4** (`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart`, add `-an` when silent), **`<= 20s`**, target **`< 1.5 MiB`**, hard cap **`4 MiB`**, bare URL on its own line (never `#alt`, never inside Markdown tables); **WebM and GIF are strictly rejected**.
   - Pure non-visual refactors touching `ui_paths` must state `[skip-visual: <reason>]` in the PR body or comment; non-UI PRs skip automatically.
 - **Pre-Capture Sanitization & Private Repo Isolation (Hard Redlines)**:
   - Before capturing any screenshot or recording, clear the screen and keep only the target application window visible—**never** allow PATs, secrets, environment variables, or unrelated windows into frame.
@@ -85,9 +85,29 @@ Avoid ambiguous "real machine" wording; strictly distinguish **Cloud Desktop Liv
   - On repeated iterations of the same PR, update the single visual comment in place (`--edit-last`) instead of stacking duplicate comments.
 - **Cloud Desktop Operational Guardrails**:
   1. **Split `live-desktop` into Short Steps**: Never bundle dispatch + wait + app start + capture + shutdown into one long synchronous command; split into short steps.
-  2. **No `#alt` on Video Attachments**: `gh --attach` accepts `#alt` for images (`--attach shot.png#caption`), but **rejects `#alt` on video files** (`cannot set alt text on video`). Pass videos bare (`--attach demo.mp4`) on their own line without `![...](demo.mp4)`.
+  2. **No `#alt` or Tables on Video Attachments**: `gh --attach` accepts `#alt` for images (`--attach shot.webp#caption`), but **rejects `#alt` on video files** (`cannot set alt text on video`). Pass videos bare (`--attach demo.mp4`) on their own line without `![...](demo.mp4)` and never embed videos inside Markdown tables.
   3. **Lavapipe Render Settle Time**: Under Lavapipe CPU rasterization, wait for frame convergence (3–6s or `wait_stable` / `burst-shot` `changed_from_prev`) after launch or resize before capturing final visuals.
   4. **Idempotent `shutdown`**: Treat HTTP `404` on `shutdown` as already cleanly closed.
+
+## 8. Capture-as-QA 6-Point Veto Gate, Auto Defect Triage & `visual-boards` Delegation
+
+Treat every screenshot and recording capture as a quality gate—**never blind-upload** raw outputs:
+
+- **6-Point Veto Visual QA Gate** (every single image/video MUST pass visual inspection before attaching to a PR or syncing to a visual board):
+  1. **Glyph Completeness**: Zero missing glyphs, tofu boxes, garbled characters, or clipped labels across all scripts and numbers.
+  2. **Icons & Theme Materials Intact**: Zero missing/white-box icons, broken SVGs, black/transparent artifact patches, or light/dark theme tearing.
+  3. **100% Scene Accuracy**: The frame matches the exact declared scene, state, and focus/selection target—zero wrong pages, empty placeholders, or mid-transition renders.
+  4. **Zero Abnormal Environment Pollution**: Zero unexpected error banners, crash dialogs, stray debug HUDs (except explicit diagnostic frames), or unrelated windows/secrets in frame.
+  5. **Authentic Platform Labels**: Platform labels (`Windows` / `Linux` or custom platform pairs) strictly match the actual OS/environment that produced the frame—never reuse one platform's capture for another.
+  6. **Bandwidth-Friendly Format & Size Compliance**: WebP (`q=82–85`, target `< 300 KB`, hard cap `1 MiB`, no PNG on boards) or high-compression H.264 MP4 (`libx264`, `yuv420p`, `CRF 28`, `15–20fps`, `+faststart`, `<= 20s`, target `< 1.5 MiB`, hard cap `4 MiB`, no WebM/GIF), passing `sync-visual-board.mjs --check-file`.
+- **Automatic Defect Triage**:
+  - **Capture script or runner environment defect**: Fix the script or environment on the spot and re-capture until all 6 gates pass.
+  - **Real product rendering or UI bug**: **Strictly forbidden** to upload a defective capture to a visual board as filler; leave the slot marked `_Pending capture after fix_` and aggregate the confirmed bug into the single `Backlog` draft `spec` Issue per Section 2.
+- **Four-Skill Responsibility Boundary & `visual-boards` Delegation**:
+  - **`qa-accept` (this skill)**: Warm-runner acceptance, L1–L4 sweeps, raw capture & transcoding, 6-point Capture-as-QA gate, and automatic defect triage; **never** duplicates persistent gallery layout maintenance. Once captures pass all 6 gates and `--check-file`, delegate persistent gallery updates to **`visual-boards`** (running `sync-visual-board.mjs` with `--qa-checked`).
+  - **`visual-boards`**: Persistent gallery layout (single/multi-board, single/dual-platform), pre-publish 6-point visual gate, 5 pure-display rules (full-expanded, zero `<details>`, zero engineering metadata noise), and deterministic in-place sync.
+  - **`pr`**: Attaches 1–3 curated bandwidth-friendly `user-attachments` PR visuals to pass `gate.yml`; does not maintain persistent main-branch galleries.
+  - **`autopilot`**: End-to-end orchestration; posts the 4-section Visual Closure Brief and delegates persistent gallery updates to `visual-boards` when UI changes merge or UI parent `spec` issues close (no `<details>` hand-edits).
 {% else %}
 # QA Accept — 通用四级验收、视觉交付与安全红线
 
@@ -132,8 +152,8 @@ Avoid ambiguous "real machine" wording; strictly distinguish **Cloud Desktop Liv
    - `window list/focus/maximize/restore/move` 实测真实 Win32 窗口协议与跨屏 1080p 布局；
    - 优先调用 `uia` 导出窗口 UI Automation 控件树（`name`、`automation_id`、`rect`、`enabled`、`focused`）获取精确控件坐标，避免盲估像素；
    - 使用 `input click/double_click/right_click/drag/wheel/keys` 驱动真实交互；
-   - 静态图用 `screenshot --mode display2|window` 或 Pillow Before/After 拼图，闪烁检测用 `burst-shot --count 5 --interval-ms 250`，动态交互/拖拽/缩放/动画/3D 旋转用 `ffmpeg` 录制 H.264 MP4（`yuv420p`、`<= 20s`、`15–30fps`、`<= 10 MiB`）；
-   - **调试叠加层双层协作**：默认由热机侧 Pillow 通用叠加鼠标点击点、拖拽轨迹与视口标尺（`[overlay].bridge_input_trace = true`），涉及控件内部几何热区/安全区时按需开启 `[overlay].app_debug_env`，统一输出**干净成品图 + 调试诊断叠加图**双帧对照；
+   - 静态图用 `screenshot --mode display2|window`（转码为省流量 **WebP `q=82–85`**，目标 `< 300 KB`、硬上限 `1 MiB`）或 Pillow Before/After 拼图，闪烁检测用 `burst-shot --count 5 --interval-ms 250`，动态交互/拖拽/缩放/动画/3D 旋转用 `ffmpeg` 录制高压缩 **H.264 MP4**（`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart`，无声加 `-an`，`<= 20s`，目标 `< 1.5 MiB`、硬上限 `4 MiB`）；
+   - **调试叠加层双层协作**：默认由热机侧 Pillow 通用叠加鼠标点击点、拖拽轨迹与视口标尺（`[overlay].bridge_input_trace = true`），涉及控件内部几何热区/安全区时按需开启 `[overlay].app_debug_env`，统一输出**干净成品图 + 调试诊断叠加图**双帧对照（默认 WebP，仅在 PR 明确要求无损像素级比对时可特例附 PNG）；
    - **热工作区增量重编**：推送修复提交后，直接执行 `git-sync --ref <branch>` + `exec "<增量构建命令>"` 原地复验，避免反复冷启动 Runner。
 3. **归还优先退场**：验收完毕优先调用 `release --owner <agent-id>` 归还热机复用（仅在主动缩容时调用 `shutdown` 优雅退出并自动销毁 `ci-live-sessions` 握手资产）；**严禁**直接 `gh run cancel` 强杀工作流。
 
@@ -147,12 +167,12 @@ Avoid ambiguous "real machine" wording; strictly distinguish **Cloud Desktop Liv
   2. 严禁静默跳过找不到的窗口或控件——预期元素缺失一律判 `S1` 阻断（显式 `optional_when_absent: false`）；
   3. 正反例双验：除验证正向交互生效外，必须验证关闭、还原、移出悬停、静置自动隐藏或卸载清理后的状态回收。
 
-## 7. PR 视觉交付规范（`gh >= v2.107.0 --attach` 原生 `user-attachments`）
+## 7. 省流量视觉交付规范（`gh >= v2.107.0 --attach` 原生 `user-attachments`）
 
-- **按 `.github/visual-manifest.toml` `ui_paths` 触发与媒介分工**：
+- **按 `.github/visual-manifest.toml` `ui_paths` 触发与统一媒体口径**：
   - 仅当 PR 改动命中 `ui_paths` 时，通过 **`gh >= v2.107.0 --attach`** 上传 **1–3 个精选成品视觉文件**至目标仓 GitHub 原生 `user-attachments`（**彻底废弃**草稿 Release `untagged-*` 链接与孤儿分支方案）。
-  - **静态对比与诊断图**：统一使用 **PNG**（`< 10 MiB`）；热区/焦点/拖拽/避让改动额外附 1 张“干净图 + 轨迹/热区叠加”诊断图。
-  - **动态交互/拖拽/缩放/动画/3D 旋转**：统一使用 **H.264 MP4**（`yuv420p`、`<= 20s`、`15–30fps`、`<= 10 MiB`），不再使用大体积 GIF。
+  - **静态图（对比图与诊断图）**：统一使用 **WebP（`q=82–85`）**，单张目标 **`< 300 KB`**、硬上限 **`1 MiB`**（含 Before/After 拼图及热区/焦点/拖拽/避让双帧诊断图）。画廊端 `sync-visual-board.mjs --check-file` **硬拦截 PNG**；PR 诊断图仅在明确要求无损像素级比对时可特例附 PNG。
+  - **短视频（动态交互/拖拽/缩放/动画/3D 旋转）**：统一使用**高压缩 H.264 MP4**（`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart`，无声加 `-an`），时长 **`<= 20s`**、目标 **`< 1.5 MiB`**、硬上限 **`4 MiB`**，裸链接独占一行（严禁 `#alt`、严禁进 Markdown 表格）；**硬拦截 WebM 与 GIF**。
   - 纯重构等无视觉变化改动须在 PR 正文或评论中显式声明 `[skip-visual: <理由>]` 豁免；未命中 `ui_paths` 的纯后端/CI/文档 PR 自动放行。
 - **采集前脱敏门禁与私有仓零泄漏红线**：
   - 截录前强制清屏且仅保留目标应用窗口，**严禁** PAT、密钥、环境变量或非目标窗口入镜。
@@ -162,8 +182,28 @@ Avoid ambiguous "real machine" wording; strictly distinguish **Cloud Desktop Liv
   - 同一 PR 多轮迭代时通过 `--edit-last` 原地更新唯一视觉验收评论，严禁重复盖楼。
 - **云端桌面热机实操避坑铁律**：
   1. **分段短步执行，禁单条长阻塞**：不要把 `live-desktop` 派发 + 等待握手 + 启动程序 + 截屏 + 关机塞进一条 3 分钟同步命令，拆成“派发 → 握手启动 → 抓图关机”短步执行。
-  2. **`gh --attach` 视频严禁带 `#alt`**：图片支持 `--attach a.png#说明`，但视频（`.mp4`/`.mov`/`.webm`）带 `#alt` 会报错 `cannot set alt text on video`；视频须裸传 `--attach demo.mp4` 且裸链接独占一行，正文不用 `![...](demo.mp4)` 语法。
+  2. **`gh --attach` 视频严禁带 `#alt` 或进表格**：图片支持 `--attach a.webp#说明`，但视频（`.mp4`/`.mov`/`.webm`）带 `#alt` 会报错 `cannot set alt text on video`；视频须裸传 `--attach demo.mp4` 且裸链接独占一行，正文不用 `![...](demo.mp4)` 语法，且严禁嵌入 Markdown 表格。
   3. **Lavapipe 软光栅收敛等待**：在 Lavapipe 软光栅下启动程序或缩放窗口后，预留 3–6 秒（或配合 `wait_stable` / `burst-shot` 观察 `changed_from_prev`）再抓成品图，避免截到未绘制完的过渡帧。
   4. **`shutdown` 幂等容忍 `404`**：若会话已因空闲超时自动退出并清理握手文件，`shutdown` 返回 `404` 视为已安全关闭，不判失败。
+
+## 8. 采图即 QA 6 项一票否决门禁、自动缺陷分流与 `visual-boards` 画廊委派
+
+将每次截图与录屏采集视为带一票否决权的质量关卡——**严禁盲传**原始产出：
+
+- **6 项一票否决视觉 QA 门禁**（每张静态图与每段短视频在附入 PR 或上墙画廊前，必须逐项通过肉眼验收）：
+  1. **字形完整**：无缺字、豆腐块（□）、乱码或文字裁切（覆盖中/英/数字与状态标签）。
+  2. **图标与主题材质完整**：无白方块/缺失图标、SVG 破损、黑块/透明噪斑或明暗主题撕裂。
+  3. **页面 100% 对号入座**：画面严格匹配声明的场景、状态与焦点/选中目标，无错页、空占位或未绘制完的过渡帧。
+  4. **零异常环境污染**：画面内无意外报错条、崩溃弹窗、非诊断帧的调试 HUD 残留，以及非目标窗口或敏感凭据。
+  5. **平台标签真实一致**：平台标注（`Windows` / `Linux` 或自定义平台对）与实际产图环境 100% 一致，严禁拿单平台截图冒充另一平台。
+  6. **省流量格式与体积达标**：静态图为 WebP（`q=82–85`，目标 `< 300 KB`、硬上限 `1 MiB`，画廊禁 PNG），短视频为高压缩 H.264 MP4（`libx264`、`yuv420p`、`CRF 28`、`15–20fps`、`+faststart`、`<= 20s`，目标 `< 1.5 MiB`、硬上限 `4 MiB`，禁 WebM/GIF），并通过 `sync-visual-board.mjs --check-file` 预检。
+- **自动缺陷分流**：
+  - **采图脚本或热机环境问题**：当场自修脚本或环境并重采，直至 6 项门禁全部通过。
+  - **产品真实渲染或 UI 缺陷**：**严禁将残次图硬塞画廊充数**；保持对应槽位为 `_待修复后补采_`，并按本技能第 2 节规则归集进唯一 `Backlog` 草稿 `spec` Issue。
+- **四技能职责边界与 `visual-boards` 委派**：
+  - **`qa-accept`（本技能）**：负责热机验收、L1–L4 巡检、原始截录与转码、6 项采图即 QA 门禁与自动缺陷分流，**不重复维护**常驻画廊排版；采集通过全部 6 项门禁与 `--check-file` 后，统一委派 **`visual-boards`**（带 `--qa-checked` 调用 `sync-visual-board.mjs`）原地更新画廊。
+  - **`visual-boards`**：负责常驻画廊展示维度与排版（单板/多板、单/双平台）、上墙前 6 项一票否决视觉门禁、5 条纯展示铁律（全展开、零 `<details>`、零工程噪声）与确定性原地换图。
+  - **`pr`**：仅在 PR 正文或评论放 1–3 个精选省流量 `user-attachments` 视觉证据以通过 `gate.yml`，不维护主干常驻画廊。
+  - **`autopilot`**：负责端到端编排；涉及 UI 改动合入或父 `spec` 关单时发布 4 段式《视觉收口简报》并委派 `visual-boards` 更新画廊（不再手写 `<details>` 折叠面板）。
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
