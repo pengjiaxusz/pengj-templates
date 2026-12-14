@@ -25,7 +25,7 @@ disable-model-invocation: true
    - **严禁借口搁置**：**严禁以“属于 `main` 既有问题 / 与本次改动无关 / 留待后续工单”为由只汇报不修复**或推给 Backlog 吃灰。
    - **简单/局部问题**：直接在当前分支顺手一并根治并验绿。
    - **复杂/跨模块或上游子仓库问题**：归集进当前主 Spec（或派发 `Planner` 按 `to-spec` → `to-tickets` 在上游仓建立规范 Spec/工单，经 `verify-issue` / `verify-spec` 校验）并派发有界子 Agent 彻底根治、验绿并合并进默认分支（涉及上游子仓库时严格按单向隔离先修合子仓，再同步父仓指针）。
-   - **后续建议归主代理自评与 ADR 自主复审铁律（严禁把常规建议甩给人就 `AUTOPILOT_DONE`）**：执行中浮现的任何后续建议或非缺陷改进，默认都是**给主代理（Commander）的建议，而非给人类用户的建议**。在输出 `AUTOPILOT_DONE` 前，必须派发全新上下文 **Evaluator（独立评估子代理）** 评估其投入产出比、改动面与架构收益——即使评估触及既有 **ADR** 约束，也无需人类参与，直接由子代理自主评估该 ADR 是否过时、是否值得修订或替代。凡评估值得做且非颠覆定位的改进，必须直接排入实现、验绿合入默认分支（同步更新/替代对应 ADR）后再完工；不值得做的直接驳回舍弃。**唯有真正大规模或颠覆项目核心定位的建议**（例如：在 ADR 明确限定“保持轻量、不塞入 3D 引擎”的 UI 框架中提议支持 PBR/3D 引擎）才属于给人类参考的后续建议（记录 `spec` `Backlog` 并在阶段 4 列出）。
+   - **后续建议归主代理自评与 ADR 自主复审铁律（严禁把常规建议甩给人就 `AUTOPILOT_DONE`）**：执行中浮现的任何后续建议或非缺陷改进，默认都是**给主代理（Commander）的建议，而非给人类用户的建议**。当执行中确实沉淀出未决后续建议或潜在 ADR 冲突时，输出 `AUTOPILOT_DONE` 前派发全新上下文 **Evaluator（独立评估子代理）** 评估其投入产出比、改动面与架构收益（若零遗留建议且无 ADR 冲突则直接跳过 `Evaluator` 收口）——即使评估触及既有 **ADR** 约束，也无需人类参与，直接由子代理自主评估该 ADR 是否过时、是否值得修订或替代。凡评估值得做且非颠覆定位的改进，必须直接排入实现、验绿合入默认分支（同步更新/替代对应 ADR）后再完工；不值得做的直接驳回舍弃。**唯有真正大规模或颠覆项目核心定位的建议**（例如：在 ADR 明确限定“保持轻量、不塞入 3D 引擎”的 UI 框架中提议支持 PBR/3D 引擎）才属于给人类参考的后续建议（记录 `spec` `Backlog` 并在阶段 4 列出）。
 9. **步数压缩 4 条规则（完整细则见 `references/subagent-relay.md` 第 3 节）**：
    - **聚合脚本优先（Batching-First）**：批量建单与整波合并 PR + 核验 `MERGED` + 关单必须走**单次带 `set -e` 聚合脚本**；派发整波子代理与 `conversations:read` 强制同回合并发。
    - **短生命周期有界槽位池（4–5 槽位）+ 跨技能隔离**：每波并发限 **4–5 槽位**，保留 `implement-spec` 1 单/1 轮 1 全新上下文隔离，**跨技能角色（尤其是 `Griller` 与 `Planner`）严禁混用槽位**；调研拆 2–3 包、QA 分片 3–5 批（各角色复用上限、禁复用清单与工具经济性护栏见 `references/subagent-relay.md` 第 3 节）。
@@ -61,9 +61,10 @@ disable-model-invocation: true
 
 ## 自适应四档执行状态机
 
-### 阶段 0：强制实证进场（全档位必经）
-1. 拉起全新上下文的 **侦察子 Agent（Scout）** 读取目标仓库 `AGENTS.md`、`GLOSSARY.md`、相关 ADR、问题代码路径与 `verify-routing` 环境分级，将精炼事实写入 `~/.cache/autopilot/<run-slug>/` 持久化笔记（若为 `/autopilot /qa-accept` 或 `/qa-accept --auto`，直接进入 **Q 档**）。
-2. 按复杂度与不确定性自动分流至四档之一：
+### 阶段 0：强制实证进场与直通车分流
+1. **已定稿 Spec 直通车（Pre-planned Fast Path）**：若入口已明确指向通过 `verify-spec` 的已定稿 Spec 与 `Todo` 子工单（且关联 ADR / 术语已锁定），直接跳过 `Scout`、阶段 1 的 `Research / Griller / Planner`，由主代理直接创建集成分支进入 **阶段 2**（实现 Worker 在各自 worktree 内按需直读仓库规范与源码）。
+2. 其余场景拉起全新上下文的 **侦察子 Agent（Scout）** 读取目标仓库 `AGENTS.md`、`GLOSSARY.md`、相关 ADR、问题代码路径与 `verify-routing` 环境分级，将精炼事实写入 `~/.cache/autopilot/<run-slug>/` 持久化笔记（若为 `/autopilot /qa-accept` 或 `/qa-accept --auto`，直接进入 **Q 档**）。
+3. 按复杂度与不确定性自动分流至四档之一：
 
 | 档位 | 命中条件 | 执行路径 |
 | :--- | :--- | :--- |
@@ -107,7 +108,7 @@ disable-model-invocation: true
 
 ### 阶段 2：有界上下文实现、既有问题直接根治与远程验收
 - 创建集成分支（或按严格无交集文件边界并发独立 PR 分支），同回合并发派发 **固定槽位池（Worker Pool）实现子 Agent**（只传目标 `SKILL.md` 路径与工单指针；独立 worktree、`tdd`、真正动工时切 `In progress`），要求每个子代理首步实读技能并在 `git push` 开 PR 前强制执行 `git fetch && git rebase` 至目标分支最新 tip。
-- 同回合并发 `conversations:read` 收齐整波结果，由**单次聚合合并核验脚本**或 **合并子 Agent（Merger）** 合并进集成分支；首次合并后立即开启 Draft PR（关联关闭父 Spec 与全部子工单），并通过 `send_message` 立刻复用空闲**同角色**槽位领取新解锁的前沿工单。
+- 同回合并发 `conversations:read` 收齐整波结果：无冲突或可快进的分支优先由主代理通过**单次聚合合并核验脚本**直接并入集成分支（仅存在三方冲突或复杂编排时才拉起 **Merger** 子代理）；同仓低耦合、总量不超单个上下文窗口的连续切片允许合并派发给同一 Worker 连续落盘。首次合并后立即开启 Draft PR（关联关闭父 Spec 与全部子工单），并通过 `send_message` 立刻复用空闲**同角色**槽位领取新解锁的前沿工单。
 - **主干漂移冲突回派纪律**：合并期间若 `main` 漂移导致 PR 冲突，主代理直接通过 `send_message` 向对应修复/实现子代理发回溯消息执行变基与复验，**严禁主代理下场手解代码冲突**。
 - 强制执行**既有问题与非目标缺陷直接根治**（见 `references/decision-and-evidence.md`）：排查、实现、测试或审查过程中顺路发现的**任何既有缺陷、基线测试红灯、工具链/IPC 阻断或上游子仓库问题，一律直接根治并验绿合入**（严禁以“属于 `main` 既有问题 / 与本次改动无关 / 留待后续工单”为由只汇报不修复）。
 - 强制执行**计划级硬伤硬回退（`SPEC_INVALIDATED`）**（见 `references/decision-and-evidence.md` 与 `references/subagent-relay.md`）：若一手代码实证推翻 Spec 核心前提或破坏并行工单边界，实现子代理立即停手（严禁就地魔改绕过 Spec）、实证落盘 `~/.cache/autopilot/<run-slug>/` 并回传 `SPEC_INVALIDATED`；主代理挂起本波新派单，退回阶段 1 原地修订 Spec/工单并重跑 `verify-spec`，清理集成分支受污染提交，且受跨回合持久化的 2 次防抖动上限约束（第 2 次强制 Spike/C 档实证，第 3 次按单点硬阻断隔离）。
