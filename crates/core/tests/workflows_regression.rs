@@ -310,6 +310,12 @@ fn visual_delivery_template_renders_cleanly_in_both_languages() {
         assert!(manifest.contains("ui_paths"));
         assert!(manifest.contains("[[scenes]]"));
         assert!(manifest.contains(r#"os = "windows""#));
+        assert!(manifest.contains(r#"mode = "single-board""#));
+        assert!(manifest.contains(r#"media = "webp""#));
+        assert!(
+            !manifest.contains("<details>"),
+            "{name} visual-manifest.toml 不应再包含 <details> 折叠刷新规范"
+        );
 
         assert!(
             !proj.join(".github/workflows/visual-preview.yml").exists(),
@@ -325,6 +331,23 @@ fn visual_delivery_template_renders_cleanly_in_both_languages() {
         assert!(
             proj.join(".agents/skills/qa-accept/SKILL.md").is_file(),
             "{name} 应通过 layer.toml 联动生成 qa-accept 技能"
+        );
+
+        let vb_skill = std::fs::read_to_string(proj.join(".agents/skills/visual-boards/SKILL.md"))
+            .expect("应通过 layer.toml 联动生成 visual-boards 技能");
+        assert!(vb_skill.contains("name: visual-boards"));
+        assert!(vb_skill.contains("sync-visual-board.mjs"));
+        assert!(vb_skill.contains("--qa-checked"));
+
+        let vb_script = std::fs::read_to_string(
+            proj.join(".agents/skills/visual-boards/scripts/sync-visual-board.mjs"),
+        )
+        .expect("应生成 visual-boards 同步脚本 sync-visual-board.mjs");
+        assert!(vb_script.contains("--check-file"));
+        assert!(vb_script.contains("--qa-checked"));
+        assert!(
+            vb_script.is_ascii(),
+            "{name} sync-visual-board.mjs 源码必须为 100% 纯 ASCII"
         );
 
         let audit = audit_generated(&proj, lang_enum);
