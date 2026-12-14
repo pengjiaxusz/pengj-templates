@@ -5,7 +5,7 @@
 
 Long contexts degrade model focus. The **main orchestrator agent (Commander)** must stay razor-thin across the entire run:
 - **Allowed in main context**: Compact state board (current tier/phase, ticket DAG status, fixed Worker Pool slot registry, pointer paths/URLs to specs, checkpoints, handoff notes, and PRs), pointer-only subagent dispatch (passing **only target `SKILL.md` path(s) and context pointers**), wave-level aggregate merge/verify scripts, concurrent dispatch/collection of waves, answering Griller rounds, and approving Planner Reverse Check-ins.
-- **Forbidden in main context**: Reading large source files (including to answer Griller), running verbose build/test logs, authoring production code, drafting `wayfinder:map`/Specs/Tickets directly in main context, paraphrasing or reciting skill instructions in dispatch prompts, calling `gh` serially per ticket/PR, debugging multi-step failures, or manually resolving PR merge conflicts directly. Delegate all heavy and planning work to fresh-context subagents.
+- **Forbidden in main context**: Reading large source files (including to answer Griller), running verbose build/test logs, diagnosing compiler errors, editing tests, running multi-round remote build/test loops, authoring production code, drafting `wayfinder:map`/Specs/Tickets directly in main context, paraphrasing or reciting skill instructions in dispatch prompts, calling `gh` serially per ticket/PR, debugging multi-step failures, or manually resolving PR merge conflicts directly. Delegate all heavy, verification, and planning work to short-lived fresh-context subagents.
 - **Subagent -> Commander Concise Receipt Mandate & 5-State Protocol (Bidirectional Thinness)**:
   - **Hard <= 15-Line Ceiling**: Except for the **only two structured dialogue exemptions**—(1) `Planner`'s single-batch Reverse Check-in (testing seams + 7-section Spec skeleton + proposed ticket table) and (2) `Griller`'s adversarial grill rounds (3–5 sharp questions + code evidence + recommended options)—every subagent's final message returned to Commander MUST be **strictly <= 15 lines** (compact bullets or table).
   - **Externalize Detailed Artifacts**: Full troubleshooting logs, evaluation reports, review checklists, and diff analyses from `Scout`/`Researcher`, `Evaluator`, `QA Shard Inspector`, `Prototyper`, `Reviewer`, `Implementer`, `Merger`, `Fixer`, and `Downstream Propagator` MUST be written to `$TMPDIR` (`%TEMP%` on Windows) or posted as PR/Issue comments; the final message to Commander keeps only the structured receipt and path/URL pointers.
@@ -47,11 +47,12 @@ Never let a single subagent drag on until its context bloats, never exhaust suba
   - Dispatching a wave of subagents and calling `conversations:read` to collect a finished wave's outputs MUST happen concurrently in the same turn.
 - **Fixed 4–5 Slot Worker Pool & Cross-Skill Slot Isolation**:
   - **Cross-Skill Slot Isolation (Hard Rule)**: Cross-skill roles—especially **`Griller` and `Planner`**—MUST **NEVER** share or reuse the same context slot. Always spawn `Planner` in a fresh context so adversarial debate history cannot bias spec/ticket structure.
-  - **Same-Role Wave Reuse, Zero-Error Aging Ceilings & No-Reuse Role Matrix**: Maintain a fixed pool of **4–5 reusable execution slots** (e.g., `Worker-1..4`). Only the following execution-pool roles may be reused across waves via `send_message`, strictly subject to **zero-error aging ceilings** (retire and spawn a fresh slot upon hitting the cap even with zero errors):
-    - `Implementer`: **<= 2 regular slice tickets** OR **1 heavy ticket** (lightweight `rebase`/re-test on its *own current PR* does not consume a new ticket quota).
-    - `QA Shard Inspector`: **<= 2 QA shard batches**.
-    - `Fixer`: **<= 2 focused fix passes** (lightweight `rebase`/re-test on its *own current PR* does not consume a new quota).
-    - **Objective "Heavy Ticket" Criteria (hitting any 1 counts as full quota `1/1` -> retire)**: (1) triggered deep troubleshooting or heavy CI log retrieval (including invoking `diagnosing-bugs`); (2) spanned multiple modules/crates with substantial diff scale (e.g., `>= 10` files or `>= 500` net changed lines); (3) executed an expand-contract major refactoring slice.
+  - **Fresh-by-Default Short-Lived Subagents & Role Decoupling (Prevent Context Snowball)**: Never bundle coding + multi-round remote build/test + conflict rebase + PR merge into one 100+ step mega-subagent. Decouple **Coding (`Implementer`)**, **Remote Verification (`Verifier`)**, and **PR Rebase/Merge (`Merger`)**, and default to **1 fresh context per ticket / verification pass / fix pass**:
+    - `Implementer`: **1 ticket = 1 fresh context** (retire immediately after completing its code slice/PR; only lightweight `rebase`/re-test on its *own current PR* may reuse the slot via `send_message`).
+    - `Verifier` (Remote Runner): **<= 3 `sync-exec` round-trips per fresh context**; if not converged after 3 round-trips, persist concise failure summary to `$TMPDIR` and retire for a fresh successor.
+    - `Fixer`: **1 focused fix pass = 1 fresh context** (retire after the pass lands; only lightweight `rebase`/re-test on its *own current PR* may reuse the slot via `send_message`).
+    - `QA Shard Inspector`: **<= 2 lightweight QA shard batches** (retire after 1 batch if it hit deep troubleshooting or large logs).
+    - Maintain at most **4–5 concurrent active slots** per wave (`Worker-1..4`) so token cost stays bounded and parallel waves stay fast.
     - **Strictly Non-Reusable Roles (Always Fresh Context)**: `Scout`/`Researcher`, `Griller`, `Evaluator`, `Prototyper`, `Planner`, `Reviewer`, `Merger` (retires after its single wave merge), and **`Downstream Propagator` (strictly 1 repo = 1 fresh context to eliminate public/private cross-repo context bleed and privacy leaks)**.
   - Keep QA sharding within **3–5 serial batches** and bundle same-crate / same-`giant_file_locks` / same-config-family micro-fixes into 1 ticket per `to-tickets`.
 - **Mandatory Pre-Push Rebase & Main-Drift Conflict Relay**:
@@ -59,9 +60,14 @@ Never let a single subagent drag on until its context bloats, never exhaust suba
   - If `main` still drifts during sequential PR merges and causes a conflict on a queued PR, Commander MUST send a follow-up message via `send_message` to the **owning Implementer/Fixer slot** to rebase onto latest `main`, re-verify green, and force-push. Commander must **never** check out code or manually resolve code conflicts in the main context.
 - **Pre-sizing rule**: 1 subagent assignment = 1 atomic phase, OR 1 QA batch, OR 1 vertical (or same-boundary bundled) ticket, OR 1 downstream repo. Never bundle exploration + implementation + review + downstream propagation into one continuous prompt.
 - **Mid-flight Forced Handoff triggers** (stop immediately, write handoff note, retire slot, spawn a fresh successor):
-  1. **Retry Cap**: Fixing the same test/CI/build failure reaches **3 consecutive attempts** without converging.
+  1. **Retry Cap**: Fixing the same test/CI/build failure reaches **2 consecutive attempts** without converging.
   2. **Scope Expansion**: Mid-task discovery reveals an extra prefactor or larger refactor than originally budgeted.
   3. **Phase Shift / Log Saturation**: A subagent has accumulated heavy source/log inspection and is about to pivot into a different phase (e.g., deep diagnosis → large code rewrite).
+- **Tool Economy & Pre-Edit Verification (Fast, Low-Token Execution)**:
+  - **Pre-Edit Signature Lookup & Zero-Compile Local Preflight**: Before writing new tests or cross-crate edits, run one targeted `grep` for exact enum/struct/method signatures; before handing off to a remote hot runner, run all zero-compile local checks (e.g., `dep-guard.py`, line-count ratchets, static gate scripts) locally in <1s.
+  - **Compound Remote Commands, Log Redirection & One-Shot `rustfmt`**: Combine remote verification (clippy + targeted nextest + smoke) into one compound `sync-exec` command; redirect verbose build logs to remote `/tmp/*.log` and return only failure summaries (e.g., `--tail 80` and `cargo clippy --message-format=short`). Never hand-edit formatting across multiple remote round-trips—run `rustfmt` on changed files remotely and apply the returned diff in one shot (or check with `rustfmt --skip-children --check <file>`).
+  - **Zero LLM Polling**: Never launch a background remote compile and poll with LLM `sleep` + log-check turns; always wait synchronously inside the client (`devbox sync-exec`) so waiting burns zero LLM turns/tokens.
+  - **Pointer-Only Dispatch**: Pass Issue numbers, file paths, and line ranges—never inline full Spec text or large source files in subagent prompts.
 - **Plan-Level Hard Rollback (`SPEC_INVALIDATED`) & Wave Suspension**:
   1. When primary code evidence falsifies core Spec premises, external APIs/type invariants, or parallel ticket file/interface boundaries (see `references/decision-and-evidence.md` Section 4), `Implementer` MUST stop immediately (never hack around or silently bypass the Spec), persist primary evidence and falsified premises to `$TMPDIR`, and return a `<= 15`-line `SPEC_INVALIDATED` receipt.
   2. Commander verifies the evidence and **suspends new wave dispatches**: independent in-flight slots unaffected by the broken contract may finish cleanly, while in-flight slots contaminated by the invalidated contract stop merging immediately.
@@ -77,7 +83,7 @@ When approaching soft step-budget limits (every 1–2 major stages or ~15–20 s
    - Primary Spec `#N`, merged PRs, and closed tickets so far
    - Remaining pending tickets for the next wave (with blocking edges)
    - `spec_invalidated_count: <0|1|2>` (persisted across `AUTOPILOT_CONTINUE` turns to enforce the 2-rollback anti-thrashing guardrail)
-   - Reusable Worker Pool slot IDs, roles, and consumed aging quotas (e.g., `Worker-1 (Implementer, 1/2)`; never list non-reusable roles such as `Griller`, `Planner`, `Reviewer`, `Merger`, or `Downstream Propagator`)
+   - Active/reusable slot IDs only if a PR still needs lightweight rebase/re-test or a `QA Shard Inspector` has remaining quota (e.g., `Worker-1 (QA Shard, 1/2)`; never list retired single-ticket slots or non-reusable roles)
    - Exact first action to take upon resume
 3. **Emit the bare bi-state sentinel** on the very last line of the turn (`AUTOPILOT_CONTINUE:<step_fingerprint>` when any PR/defect/wave remains, or `AUTOPILOT_DONE` only when 100% merged and verified) with no surrounding punctuation, bolding, or code fences. **Never** emit `AUTOPILOT_BLOCKED_HUMAN`, **never** omit the sentinel, and **never** end with human handoff prompts like *"If you'd like me to proceed..."*. External watchdogs automatically continue after a cooldown on `AUTOPILOT_CONTINUE` and automatically stop refresh + continuation upon `AUTOPILOT_DONE`.
 
@@ -117,7 +123,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 
 上下文越长，模型越容易分心与退化。**主编排 Agent（Commander）**全程必须保持极薄上下文：
 - **主上下文只保留**：精简状态面板（当前档位/阶段、工单 DAG 状态、固定 Worker Pool 槽位表、Spec/检查点/交接文件/PR 的路径与 URL 指针）、纯指针派单（**只传目标 `SKILL.md` 路径与上下文指针**）、波次级聚合合并核验脚本、整波并发派发/回收、对 Griller 轮次的裁决作答，以及对 Planner 反向请示的批复。
-- **主上下文严禁**：直接通读大段源码（含为回答 Grill 读源码）、拉取冗长 CI 日志、亲自编写业务代码、在主上下文直接撰写 `wayfinder:map`/Spec/工单、在派单提示词中转述/复述技能细则、逐个串行调用 `gh` 建单或合并、在主循环里多轮排错，或亲自下场手解 PR 合并冲突——全部重型与规划建单工作一律委派给全新上下文子 Agent。
+- **主上下文严禁**：直接通读大段源码（含为回答 Grill 读源码）、拉取冗长 CI 日志、在主上下文排查编译报错/改写测试/跑多轮远程构建测试循环、亲自编写业务代码、在主上下文直接撰写 `wayfinder:map`/Spec/工单、在派单提示词中转述/复述技能细则、逐个串行调用 `gh` 建单或合并、在主循环里多轮排错，或亲自下场手解 PR 合并冲突——全部重型、验证与规划建单工作一律委派给短生命周期全新上下文子 Agent。
 - **子 → 主汇报精炼度硬约束与固定 5 态回执协议（双向薄主控）**：
   - **硬长度红线（≤ 15 行）**：除**唯一两类结构化对话豁免**——① `Planner` 的单次合批反向请示（测试接缝 + Spec 7 节骨架 + 拟拆工单表）与 ② `Griller` 的对抗拷打轮次（每轮 3–5 题 + 源码实证 + 推荐选项）——外，所有子代理返回 Commander 的最终消息**严格不超过 15 行**（精简要点或紧凑表格）。
   - **详细产物外置指针**：`Scout`/`Researcher`、`Evaluator`、`QA Shard Inspector`、`Prototyper`、`Reviewer`、`Implementer`、`Merger`、`Fixer`、`Downstream Propagator` 的完整排查日志、评估报告、审查清单或 diff 分析一律落盘至 `$TMPDIR`（Windows `%TEMP%`）或 PR/Issue 评论，返回 Commander 的最终消息仅保留结构化回执与路径/URL 指针。
@@ -159,11 +165,12 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
   - 派发整波子代理与 `conversations:read` 读取整波结果强制在**同一回合并发**发出。
 - **固定 4–5 槽位复用子代理池与跨技能槽位隔离**：
   - **跨技能槽位隔离铁律**：跨技能角色——尤其是 **`Griller` 与 `Planner`**——**严禁混用同一上下文槽位**。`Planner` 必须以全新上下文启动，防止前序对抗辩论上下文污染 Spec 与工单结构判断。
-  - **同角色跨波次复用、无报错老化上限与禁复用角色矩阵**：优先维护 **4–5 个固定执行槽位**（如 `Worker-1..4`）。每波结束后仅允许对以下执行池角色通过 `send_message` 同角色复用，且严格服从**无报错老化上限**（即便零报错，达上限必须强制退休换新）：
-    - `Implementer`：连续完成 **≤ 2 张常规切片工单**，或 **1 张重型工单**后强制退休换新（仅对本人当前 PR 执行轻量 `rebase`/补测不计新额度）；
-    - `QA Shard Inspector`：连续完成 **≤ 2 个 QA 分片批次**后强制退休换新；
-    - `Fixer`：连续完成 **≤ 2 轮集中修复**后强制退休换新（本人当前 PR 轻量 `rebase`/补测不计新额度）。
-    - **“重型工单”客观判据（命中任一即按 `1/1` 计满退休）**：① 曾触发深度排错或拉取大段 CI 日志（含调用 `diagnosing-bugs`）；② 单单改动跨多模块/crate 且规模显著（如 `≥ 10` 文件或 `≥ 500` 行净变更）；③ 属扩展—收缩（expand–contract）大重构切片。
+  - **默认短生命周期全新子代理与职责拆薄（杜绝百步上下文滚雪球）**：严禁把「改代码 + 多轮热机 `sync-exec` 编译/排错 + 冲突 rebase + PR 合并」全塞进同一个 100+ 步重型子代理。将**编码（`Implementer`）**、**热机验证（`Verifier`）**与**PR 变基/合并（`Merger`）**彻底拆开，默认 **1 张工单 / 1 轮验证 / 1 轮修复 = 1 个全新上下文**：
+    - `Implementer`：**1 张工单 = 1 个全新上下文**（完成本单代码/PR 即退休；仅对本人当前 PR 做轻量 `rebase`/补测时允许经 `send_message` 复用）；
+    - `Verifier`（热机验证）：单个全新上下文硬上限 **≤ 3 轮 `sync-exec` 往返**；超限未收敛即落盘精简失败摘要至 `$TMPDIR` 并换新上下文接力；
+    - `Fixer`：**1 轮集中修复 = 1 个全新上下文**（修完即退休；仅对本人当前 PR 做轻量 `rebase`/补测时允许经 `send_message` 复用）；
+    - `QA Shard Inspector`：连续完成 **≤ 2 个轻量 QA 分片批次**后退休（若单批触发深度排错或大日志则 `1/1` 即退）；
+    - 每波并发活跃槽位控制在 **4–5 个**（如 `Worker-1..4`），兼顾并发吞吐与低 Token 成本。
     - **严禁跨任务/跨仓复用角色（每次全新上下文）**：`Scout`/`Researcher`、`Griller`、`Evaluator`、`Prototyper`、`Planner`、`Reviewer`、`Merger`（单波合并后即退），以及 **`Downstream Propagator`（严格 1 仓 1 全新上下文，杜绝公私仓上下文串台与隐私泄露）**。
   - QA 分片严格控制在 **3–5 批**，同 crate / 同 `giant_file_locks` / 同类配置文件的小改动按 `to-tickets` 合包为 1 张工单。
 - **推送前强制 `rebase` 与主干漂移冲突回派**：
@@ -171,9 +178,14 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
   - 合并期间若 `main` 仍漂移导致后续 PR 冲突，主代理必须直接向对应修复/实现槽位发送 `send_message` 回溯消息执行变基、复验与推送；**严禁主代理在主上下文里拉代码手解冲突**。
 - **事前切分铁律**：单次子 Agent 派单 = 1 个原子阶段，或 1 个 QA 分片批次，或 1 张切片/同边界合包工单，或 1 个下游仓库。严禁把「调研 + 编码 + 审查 + 下游同步」塞进同一个连续提示词。
 - **事中强制接力触发条件**（命中任意一条立即停手、落盘交接文件、退休当前槽位并拉起全新继任者）：
-  1. **重试封顶**：同一个构建/测试/CI 报错连续修复达 **3 轮**仍未收敛；
+  1. **重试封顶**：同一个构建/测试/CI 报错连续修复达 **2 轮**仍未收敛；
   2. **任务膨胀**：做到一半发现需要额外前置重构或改动面明显超出单窗口预算；
   3. **阶段切换 / 日志饱和**：子 Agent 已阅读大量源码或失败日志，即将从“深度排查”转入“大规模改写”。
+- **工具经济性与编辑前预检（低 Token 高速执行）**：
+  - **编辑前查准签名 + 本地零编译秒检前置**：新增测试或跨 crate 改动前，先做 1 次精准 `grep` 核对枚举/结构体/方法签名；提交热机编译前，纯编码 Worker 必须在本地跑完所有零编译秒级门禁（如 `dep-guard.py`、行数棘轮、静态脚本检查），0.5 秒内前置拦截。
+  - **远程复合命令、日志重定向与 `rustfmt` 一次回传**：把远程 clippy + 定向 nextest + smoke 合并为单条复合 `sync-exec` 命令；冗长日志重定向至远端 `/tmp/*.log`，stdout 仅回传失败摘要（配合 `--tail 80` 与 `cargo clippy --message-format=short`）。严禁 Agent 肉眼手改空格多轮重跑 `rustfmt`——在热机侧对变动文件直接跑 `rustfmt` 并一次回传 diff 应用（或用 `rustfmt --skip-children --check <file>` 校验）。
+  - **严禁 LLM 亲自轮询编译**：严禁后台启动远程编译后再由模型发起多轮 `sleep` + 查日志回合；所有编译等待与心跳保活一律在客户端同步完成（如 `devbox sync-exec`），做到等待零模型回合、零额外 Token。
+  - **纯指针派单**：只传 Issue 号、文件路径与行号范围，严禁在子代理提示词里内联整篇 Spec 或大段源码。
 - **计划级硬伤硬回退（`SPEC_INVALIDATED`）与波次挂起流程**：
   1. 当一手代码实证推翻 Spec 核心前提、外部 API/类型不变量或并行工单文件/接口边界（二分边界见 `references/decision-and-evidence.md` 第 4 节）时，`Implementer` 必须立即停手（严禁就地魔改或静默绕过 Spec），将代码实证与失效前提落盘 `$TMPDIR`，并回传 `≤ 15` 行 `SPEC_INVALIDATED` 精炼回执。
   2. Commander 复核属实后**挂起本波新派单**：同波无冲突的独立在途槽位可等收口，受失效契约污染的在途槽位立即停止合并。
@@ -189,7 +201,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
    - 主 Spec 编号、已合并 PR 与已关工单列表
    - 下一波待派工单及阻塞关系
    - `spec_invalidated_count: <0|1|2>`（随 `AUTOPILOT_CONTINUE` 跨回合持久化，强制落实 2 次防抖动上限）
-   - 可复用同角色 Worker Pool 槽位 ID、角色与已执行额度（例如 `Worker-1 (Implementer, 1/2)`；严禁将 `Griller`、`Planner`、`Reviewer`、`Merger`、`Downstream Propagator` 等禁复用角色列为可复用）
+   - 仅记录尚需对本 PR 做轻量变基/补测或在额度内的 `QA Shard Inspector` 槽位 ID（例如 `Worker-1 (QA Shard, 1/2)`；已退休的单工单槽位及禁复用角色严禁列为可复用）
    - 恢复后首步精确动作
 3. **末行独占输出二态哨兵（禁 `HUMAN`、禁漏发）**：在回复最后一行裸输出 `AUTOPILOT_CONTINUE:<step_fingerprint>`（仍有未合 PR/剩余缺陷/后续波次时）或 `AUTOPILOT_DONE`（仅 100% 合并终验完成时），前后不得有任何标点、加粗或代码块包裹。**严禁**输出 `AUTOPILOT_BLOCKED_HUMAN`，**严禁**漏发哨兵，**严禁**以“如需继续推进……”停下问人。外部看门狗在 `AUTOPILOT_CONTINUE` 后冷静等待自动发“继续”，在 `AUTOPILOT_DONE` 时立即自动停止刷新与续跑。
 
