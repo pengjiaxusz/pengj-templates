@@ -176,7 +176,7 @@ jobs:
           GITHUB_REPO: {% raw %}${{ github.repository }}{% endraw %}
           GH_TOKEN: {% raw %}${{ github.token }}{% endraw %}
           SUMMARY_TITLE: "{% if options["skill_lang"] | default("zh") == "en" %}Visual delivery gate failed{% else %}视觉交付门禁未通过{% endif %}"
-          SUMMARY_HINT: "{% if options["skill_lang"] | default("zh") == "en" %}Attach PNG comparisons/diagnostic overlays or an H.264 MP4 (<= 20s, <= 10 MiB) via `gh >= v2.107.0 --attach`, or declare `[skip-visual: <reason>]` for pure non-visual refactors.{% else %}请使用 `gh >= v2.107.0 --attach` 上传 PNG 对比/诊断图或 `<= 20s, <= 10 MiB` H.264 MP4；若为无视觉变化的纯重构，请在 PR 正文或评论中显式声明 `[skip-visual: <理由>]`。{% endif %}"
+          SUMMARY_HINT: "{% if options["skill_lang"] | default("zh") == "en" %}Attach data-saving WebP screenshots (target `< 300 KB`, `<= 1 MiB`; PNG only when lossless pixel comparison is explicitly required) or a high-compression H.264 MP4 (`<= 20s, <= 4 MiB`) via `gh >= v2.107.0 --attach`, or declare `[skip-visual: <reason>]` for pure non-visual refactors.{% else %}请使用 `gh >= v2.107.0 --attach` 上传省流量 WebP 截图（目标 `< 300 KB`、硬上限 `<= 1 MiB`；无损像素级诊断比对可特例附 PNG）或高压缩 H.264 MP4 短视频（`<= 20s, <= 4 MiB`）；若为无视觉变化的纯重构，请在 PR 正文或评论中显式声明 `[skip-visual: <理由>]`。{% endif %}"
         run: |
           python3 - << 'PY'
           import json, os, re, subprocess, sys, tomllib, urllib.request
