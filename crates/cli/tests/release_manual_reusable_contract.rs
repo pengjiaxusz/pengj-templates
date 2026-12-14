@@ -61,6 +61,12 @@ fn release_manual_reusable_inputs_are_optional_and_backward_compatible() {
 
     // 校验新增可选输入及其向后兼容默认值
     let expected_defaults = [
+        (
+            "tag_name",
+            "required: false",
+            "type: string",
+            "default: \"auto\"",
+        ),
         ("draft", "required: false", "type: boolean", "default: false"),
         (
             "dry_run",
@@ -308,4 +314,8 @@ fn release_manual_reusable_uploads_primary_before_delta_and_merges_lightweight_s
         "finalize-release 应合并轻量 SHA-256 清单，不应全量回下 Release 产物"
     );
     assert!(content.contains("pattern: release-sha256-*"));
+    assert!(
+        content.contains("git/matching-refs/tags/v"),
+        "release-manual-reusable.yml 必须支持 tag_name=auto 自动计算下一个补丁版本"
+    );
 }
