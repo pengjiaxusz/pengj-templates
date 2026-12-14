@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve, dirname } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -16,6 +17,36 @@ const TEMPLATE_SCRIPT = resolve(
   REPO_ROOT,
   "templates/agent/.agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs"
 );
+
+// Every shipped copy of the helper, so a partial fix cannot pass the suite.
+const SCRIPT_COPIES = [
+  TEMPLATE_SCRIPT,
+  resolve(REPO_ROOT, ".agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs"),
+];
+
+// Build a path that reaches the script through a link, forcing the direct-entry
+// guard to resolve the real file. Windows uses a directory junction (no elevated
+// privileges required), other platforms use a file symbolic link.
+function createLinkedScriptPath(scriptPath, tempDir) {
+  if (process.platform === "win32") {
+    const linkDir = join(tempDir, "junction-link");
+    symlinkSync(dirname(scriptPath), linkDir, "junction");
+    return join(linkDir, "gh-issue-ops.mjs");
+  }
+  const linkPath = join(tempDir, "symlink-link.mjs");
+  symlinkSync(scriptPath, linkPath);
+  return linkPath;
+}
+
+// Run the helper and report what it produced without throwing on a non-zero exit.
+function runHelp(scriptPath) {
+  const result = spawnSync(process.execPath, [scriptPath, "--help"], { encoding: "utf8" });
+  return {
+    status: result.status,
+    stdout: result.stdout || "",
+    stderr: result.stderr || "",
+  };
+}
 
 function makeEnglishSpecBody(overrides = {}) {
   const sections = {
@@ -500,4 +531,42 @@ test("create-issue --draft allows draft spec preflight without 7 sections", () =
     { requireStatus: false, draft: true }
   );
   assert.equal(res.ok, true, `Draft create-issue preflight should pass: ${res.violations.join("; ")}`);
+});
+
+test("gh-issue-ops.mjs prints usage when reached through a junction or symlink path", () => {
+  for (const scriptPath of SCRIPT_COPIES) {
+    const tempDir = mkdtempSync(join(tmpdir(), "gh-issue-ops-link-"));
+    try {
+      const linkedScript = createLinkedScriptPath(scriptPath, tempDir);
+      const result = runHelp(linkedScript);
+      assert.equal(
+        result.status,
+        0,
+        `Linked invocation of ${scriptPath} should exit 0, got ${result.status}: ${result.stderr}`
+      );
+      assert.ok(
+        result.stdout.trim().length > 0,
+        `Linked invocation of ${scriptPath} produced no output; the entry guard skipped the run`
+      );
+      assert.match(result.stdout, /Usage: node gh-issue-ops\.mjs/);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("gh-issue-ops.mjs prints usage when reached through a normal absolute path", () => {
+  for (const scriptPath of SCRIPT_COPIES) {
+    const result = runHelp(scriptPath);
+    assert.equal(
+      result.status,
+      0,
+      `Absolute-path invocation of ${scriptPath} should exit 0, got ${result.status}: ${result.stderr}`
+    );
+    assert.ok(
+      result.stdout.trim().length > 0,
+      `Absolute-path invocation of ${scriptPath} produced no output`
+    );
+    assert.match(result.stdout, /Usage: node gh-issue-ops\.mjs/);
+  }
 });
