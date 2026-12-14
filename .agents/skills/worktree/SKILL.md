@@ -21,10 +21,14 @@ just wt-create feature-a
 
 一条命令建分支、建同级目录（`<主仓名>-feature-a`，与主仓同级）、接线共享编译目录，并通过仓库初始化入口把子模块补齐。目录或分支已存在时它直接报错——不复用、不覆盖已有工作树。
 
-在带子模块的仓库中手动使用 `git worktree add` 新建工作树时，初始化子模块请加上 `--reference` 复用主仓本地对象库，避免重复走网络克隆：
+在带子模块的仓库中手动使用 `git worktree add` 新建工作树时，先探测主仓子模块是否为浅克隆（`git -C <主仓子模块路径> rev-parse --is-shallow-repository` 为 `true`，或其 git 目录下存在 `shallow` 文件）。非浅克隆时传 `--reference` 复用本地对象库；主仓子模块为浅克隆时跳过 `--reference`，改用 `--depth 1` 初始化：
 
 ```sh
+# 非浅克隆子模块：复用主仓本地对象库
 git submodule update --init --reference <主仓子模块路径>
+
+# 浅克隆子模块（或默认轻量初始化）：跳过 --reference
+git submodule update --init --depth 1
 ```
 
 ## 共享目录怎么来的
