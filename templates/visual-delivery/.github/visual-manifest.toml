@@ -10,15 +10,24 @@
 # 2. Cloud Desktop Live DevBox (`qa-accept`) capture & recording: declares the
 #    default OS (`windows` = Windows 2025 VDD 1080p, `linux` = Ubuntu Xvfb :99),
 #    launch command, debug overlay policy, and `[[scenes]]` matrix.
-# 3. Pinned `[Visual Status]` live issue updates: maps each scene's `module` to
-#    its collapsible section updated in place when a parent `spec` closes.
+# 3. Pure-display visual galleries (`visual-boards`): supports both `single-board`
+#    (one pinned `[Visual Status]` issue) and `hub-and-boards` (1 minimal directory
+#    issue + N persistent module gallery issues via `[[visual_boards]]`). All
+#    gallery issues stay fully expanded with zero engineering metadata noise and
+#    are updated in place via `scripts/sync-visual-board.mjs`.
 #
-# Media rules:
-# - Upload exclusively via `gh >= v2.107.0 --attach` (GitHub native user-attachments).
-# - Static comparisons & diagnostic overlays: PNG (`< 10 MiB`).
-# - Interactive flows / drag / zoom / 3D rotation: H.264 MP4 (`yuv420p`, `<= 20s`, `15-30fps`, `<= 10 MiB`).
-# - Pre-capture sanitization: clear screen / target window only; never capture tokens or secrets.
-# - Update in place (`--edit-last` / `gh issue edit`) instead of stacking duplicate comments.
+# Low-bandwidth media rules:
+# - Upload exclusively via `gh >= v2.107.0 --attach` (GitHub native user-attachments;
+#   for private repos, upload directly to the target private repo).
+# - Static images: WebP (`q=82-85`, target `< 300 KB`, hard cap `1 MiB`); gallery
+#   sync (`--check-file`) hard-blocks PNG (PR diagnostic overlays may attach PNG
+#   only when lossless pixel-level inspection is explicitly required).
+# - Short videos: high-compression H.264 MP4 (`libx264`, `yuv420p`, `CRF 28`,
+#   `15-20fps`, `-movflags +faststart`, `-an` when silent, `<= 20s`, target
+#   `< 1.5 MiB`, hard cap `4 MiB`), bare URL on its own line (never inside
+#   Markdown tables; gallery sync hard-blocks WebM and GIF).
+# - Capture-as-QA: sanitize screen before capture, visually pass all 6 veto gates
+#   with `--qa-checked`, and update issue bodies in place without comment spam.
 #
 # Full schema reference: docs/spec/visual-delivery-manifest.md (in pengj-templates).
 # The header above is refreshed by `pengj-templates-cli update`; values below belong to this project.
@@ -32,13 +41,19 @@
 # 2. 云端桌面热机（软光栅实机 / Live DevBox，`qa-accept`）截录采集：声明默认系统
 #    （`windows` = Windows 2025 VDD 1080p 副屏，`linux` = Ubuntu Xvfb :99）、启动命令、
 #    调试叠加层开关与 `[[scenes]]` 核心场景矩阵。
-# 3. 置顶 `[Visual Status]` 活文档 Issue 原地刷新：通过 `module` 字段将各场景映射至
-#    置顶总览的对应折叠区块，随涉及 UI 的父 `spec` 关单自动刷新。
+# 3. 纯展示视觉画廊（`visual-boards`）：同时支持 `single-board`（单置顶 `[Visual Status]`
+#    Issue）与 `hub-and-boards`（1 个极简目录 Issue + `[[visual_boards]]` 声明的 N 个常驻
+#    模块画廊 Issue）；画廊正文全展开、零折叠、零工程元信息噪声，由 `sync-visual-board.mjs`
+#    原地更新。
 #
-# 媒体红线：
-# - 统一通过 `gh >= v2.107.0 --attach` 上传 GitHub 原生 `user-attachments`（严禁使用草稿 Release 链接）。
-# - 静态对比与热区/轨迹诊断统一用 PNG（`< 10 MiB`）；动态交互/拖拽/缩放/3D 旋转用 H.264 MP4（`yuv420p`、`<= 20s`、`15–30fps`、`<= 10 MiB`）。
-# - 采集前强制脱敏（清屏 / 仅保留目标窗口，严禁令牌与环境变量入镜）；同 PR 原地更新禁盖楼。
+# 省流量媒体红线：
+# - 统一通过 `gh >= v2.107.0 --attach` 直传目标仓原生 `user-attachments`（私有仓严禁上传至公开代理仓）。
+# - 静态图：统一 WebP（`q=82–85`，单张目标 `< 300 KB`、硬上限 `1 MiB`）；画廊预检 `--check-file`
+#   硬拦截 PNG（仅 PR 诊断图在明确要求无损像素级比对时可特例附 PNG）。
+# - 短视频：统一高压缩 H.264 MP4（`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart`，
+#   无声加 `-an`，`<= 20s`、目标 `< 1.5 MiB`、硬上限 `4 MiB`），裸链接独占一行（严禁进 Markdown 表格；
+#   画廊预检硬拦截 WebM 与 GIF）。
+# - 采图即 QA：采集前强制脱敏，逐张通过 6 项一票否决视觉门禁并传入 `--qa-checked` 原地更新，严禁刷评论区。
 #
 # 完整 Schema 说明见 pengj-templates 的 `docs/spec/visual-delivery-manifest.md`。
 # 顶部受管说明块随 `pengj-templates-cli update` 刷新；下方配置值归本项目所有（已列入 update_ignore）。
@@ -69,15 +84,30 @@ bridge_input_trace = true
 app_debug_env = ""
 
 [visual_status]
-# {% if options["skill_lang"] | default("zh") == "en" %}Pinned live overview issue title prefix; updated in place when a UI parent spec closes.{% else %}仓库唯一置顶活文档 Issue 标题前缀；随涉及 UI 的父 spec 关单原地刷新对应模块。{% endif %}
+# {% if options["skill_lang"] | default("zh") == "en" %}Pinned visual gallery overview issue title prefix.{% else %}仓库置顶视觉总览 Issue 标题前缀。{% endif %}
 issue_title = "[Visual Status]"
+# {% if options["skill_lang"] | default("zh") == "en" %}Optional issue number for single-board mode (or the hub directory issue in hub-and-boards mode).{% else %}可选 Issue 编号：单板模式下为画廊 Issue 编号，多板模式下为极简目录 Issue 编号。{% endif %}
+# issue_number = 0
+# {% if options["skill_lang"] | default("zh") == "en" %}Gallery mode: "single-board" or "hub-and-boards" (defaults to "hub-and-boards" when [[visual_boards]] is declared).{% else %}画廊模式："single-board"（单板）或 "hub-and-boards"（目录+多画廊；缺省按是否配置 [[visual_boards]] 自动推断）。{% endif %}
+mode = "single-board"
+# {% if options["skill_lang"] | default("zh") == "en" %}Label applied to persistent gallery issues.{% else %}常驻视觉画廊 Issue 使用的标签名。{% endif %}
+label = "visual-board"
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Declarative visual scenes consumed by `qa-accept` and `[Visual Status]` refreshes.{% else %}供 `qa-accept` 采集与 `[Visual Status]` 刷新消费的声明式视觉场景矩阵。{% endif %}
+# {% if options["skill_lang"] | default("zh") == "en" %}Optional multi-board declarations for "hub-and-boards" mode (uncomment and set issue_number per module board).{% else %}可选多板声明（启用 "hub-and-boards" 模式时取消注释并按模块填写 issue_number）。{% endif %}
+# [[visual_boards]]
+# id = "core-workspace"
+# name = "{% if options["skill_lang"] | default("zh") == "en" %}Core Workspace{% else %}核心工作区{% endif %}"
+# issue_number = 0
+
+# {% if options["skill_lang"] | default("zh") == "en" %}Declarative visual scenes consumed by `qa-accept` and `visual-boards`.{% else %}供 `qa-accept` 采集与 `visual-boards` 更新消费的声明式视觉场景矩阵。{% endif %}
 [[scenes]]
 id = "main-overview"
 module = "Core Workspace"
+# {% if options["skill_lang"] | default("zh") == "en" %}Optional board ID mapping for "hub-and-boards" mode.{% else %}可选画廊映射 ID（"hub-and-boards" 模式下对应 [[visual_boards]].id）。{% endif %}
+# board = "core-workspace"
 description = "{% if options["skill_lang"] | default("zh") == "en" %}Default startup layout at 1080p{% else %}1080p 默认启动主界面终态{% endif %}"
-media = "png"
+# {% if options["skill_lang"] | default("zh") == "en" %}Recommended values: "webp" or "mp4" (legacy "png" remains accepted for backward compatibility).{% else %}推荐取值："webp" 或 "mp4"（旧值 "png" 仍兼容解析但已不推荐）。{% endif %}
+media = "webp"
 viewport = "1920x1080"
 overlay = false
 script = ""
