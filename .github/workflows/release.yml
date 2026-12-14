@@ -5,9 +5,10 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "目标发布版本标签（如 v0.98.0，缺省前导 v 时自动补全）"
-        required: true
+        description: "目标发布版本标签（默认 auto 自动计算下一个补丁版本 vX.Y.(Z+1)，也可手动指定如 v0.98.0）"
+        required: false
         type: string
+        default: "auto"
       prerelease:
         description: "是否强制标记为预发布（tag 含 '-' 时也会自动标记）"
         required: false

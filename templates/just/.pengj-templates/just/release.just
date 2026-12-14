@@ -92,12 +92,8 @@ _release-dispatch VERSION REF DRAFT DRY_RUN:
     $ref = '{% raw %}{{REF}}{% endraw %}'; \
     $draft = '{% raw %}{{DRAFT}}{% endraw %}'; \
     $dryRun = '{% raw %}{{DRY_RUN}}{% endraw %}'; \
-    if ([string]::IsNullOrWhiteSpace($ver) -and (Test-Path 'Cargo.toml')) { \
-        $m = Select-String -Path 'Cargo.toml' -Pattern '^\s*version\s*=\s*"([^"]+)"' | Select-Object -First 1; \
-        if ($m) { $ver = $m.Matches[0].Groups[1].Value } \
-    }; \
-    if ([string]::IsNullOrWhiteSpace($ver)) { Write-Error "{% if options["skill_lang"] | default("zh") == "en" %}VERSION is required (could not read version from Cargo.toml). Example: just release v0.1.0{% else %}必须提供 VERSION（未能从 Cargo.toml 自动读取版本号），例如：just release v0.1.0{% endif %}"; exit 1 }; \
-    $tag = if ($ver.StartsWith('v')) { $ver } else { "v$ver" }; \
+    if ([string]::IsNullOrWhiteSpace($ver)) { $ver = 'auto' }; \
+    $tag = if ($ver -ieq 'auto') { 'auto' } elseif ($ver.StartsWith('v')) { $ver } else { "v$ver" }; \
     $refLabel = if ([string]::IsNullOrWhiteSpace($ref)) { '{% if options["skill_lang"] | default("zh") == "en" %}<default>{% else %}<默认分支>{% endif %}' } else { $ref }; \
     Write-Host "{% if options["skill_lang"] | default("zh") == "en" %}Dispatching release.yml on current repository (tag_name=$tag, target_ref=$refLabel, draft=$draft, dry_run=$dryRun)...{% else %}正在触发本仓 release.yml（tag_name=$tag, target_ref=$refLabel, draft=$draft, dry_run=$dryRun）...{% endif %}"; \
     $ghArgs = @('workflow', 'run', 'release.yml', '-f', "tag_name=$tag"); \
@@ -116,14 +112,8 @@ _release-dispatch VERSION REF DRAFT DRY_RUN:
     REF='{% raw %}{{REF}}{% endraw %}'; \
     DRAFT='{% raw %}{{DRAFT}}{% endraw %}'; \
     DRY_RUN='{% raw %}{{DRY_RUN}}{% endraw %}'; \
-    if [ -z "$VER" ] && [ -f Cargo.toml ]; then \
-        VER="$(sed -n -E 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)"; \
-    fi; \
-    if [ -z "$VER" ]; then \
-        printf '%s\n' "{% if options["skill_lang"] | default("zh") == "en" %}Error: VERSION is required (could not read version from Cargo.toml). Example: just release v0.1.0{% else %}错误：必须提供 VERSION（未能从 Cargo.toml 自动读取版本号），例如：just release v0.1.0{% endif %}" >&2; \
-        exit 1; \
-    fi; \
-    case "$VER" in v*) TAG="$VER" ;; *) TAG="v$VER" ;; esac; \
+    [ -n "$VER" ] || VER="auto"; \
+    case "$VER" in auto|AUTO) TAG="auto" ;; v*) TAG="$VER" ;; *) TAG="v$VER" ;; esac; \
     printf '%s\n' "{% if options["skill_lang"] | default("zh") == "en" %}Dispatching release.yml on current repository (tag_name=${TAG}, target_ref=${REF:-<default>}, draft=${DRAFT}, dry_run=${DRY_RUN})...{% else %}正在触发本仓 release.yml（tag_name=${TAG}, target_ref=${REF:-<默认分支>}, draft=${DRAFT}, dry_run=${DRY_RUN}）...{% endif %}"; \
     set -- workflow run release.yml -f "tag_name=$TAG"; \
     if [ -n "$REF" ]; then set -- "$@" -f "target_ref=$REF"; fi; \
