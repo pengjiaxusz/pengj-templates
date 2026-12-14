@@ -27,12 +27,12 @@
 | :--- | :--- | :--- |
 | **Scout / Researcher（侦察/调研）** | 读取仓库规范、问题路径或一手官方文档，沉淀精简带引用的 Markdown 笔记 | 只读 / `~/.cache/autopilot/<run-slug>/` 笔记 |
 | **Griller（对抗拷打官）** | 首步自读 `grilling` / `grill-with-docs`，以严苛 Staff Engineer 视角每轮打包向 Commander 抛出 3–5 个最尖锐未决问题（严禁逐题单问），经 `send_message` 最多 2–3 轮收敛至 `GRILL_CONVERGED` 并产出《拷打裁决纪要》 | 只读全新上下文（严禁与 `Planner` 混用） |
-| **Evaluator（独立评估官）** | 自主评估执行中浮现的后续建议及冲突 ADR 是否值得修订/替代，输出三向裁决（直接采纳实施 / 驳回舍弃 / 仅真正大规模或颠覆核心定位者留给人类参考） | 只读全新上下文 |
+| **Evaluator（独立评估官）** | **条件触发**（仅当存在未决后续建议或 ADR 冲突时拉起）：评估建议及冲突 ADR 是否值得修订/替代，输出三向裁决（直接采纳实施 / 驳回舍弃 / 仅真正大规模或颠覆核心定位者留给人类参考） | 只读全新上下文 |
 | **QA Shard Inspector（QA 分片巡检员）** | 首步自读 `qa-accept`，在隔离 worktree/验证环境中执行 1 个串行 QA 批次（总计 3–5 批），回传结构化缺陷实证供主代理归集至唯一 `--draft` 草稿 `spec` | 独立 QA worktree / DAG |
 | **Prototyper（原型/基准）** | 构建一次性 Spike 或性能基准对比多方案，输出量化结论 | 临时目录或 `prototype/<slug>` 分支 |
 | **Planner（规划）** | 首步自读 `wayfinder` / `to-spec` / `to-tickets`，向 Commander 发起**单次合批反向请示**（测试接缝 + Spec 7 节骨架含 Grill/Prototype 产出的负向实现决策子节 + 拟拆工单表），获批后以单次聚合脚本完成建单（`gh-issue-ops.mjs create-issue` 写前预检、原生挂链、`verify-spec`）并同步 `GLOSSARY.md` 与 ADR | 与 `Griller` 严格隔离的全新上下文 + GitHub Issue 操作 |
 | **Implementer（实现）** | 首步自读目标技能（`implement-spec`、`tdd`、`git-workflow`、`pr`），严格在无交集文件边界内完成 **1 张垂直切片工单**（或 1 张同边界合包工单 / A 档改动）；`git push` 前强制 `git fetch && git rebase` 至目标分支最新 tip。CI 失败日志拉取与根因诊断一律由当前子代理承担，仅向 Commander 回传精炼根因摘要；遇疑难或非确定性故障按指针自读 `diagnosing-bugs/SKILL.md`，若日志阅读饱和则按事中接力规则 3 落盘 `handoff` 换新再改写 | 独立 git worktree + 分支 |
-| **Merger（合并）** | 将已完成工单合入集成分支、协调合并顺序并维护 Draft PR（单波合并后即退） | 集成分支 worktree |
+| **Merger（合并）** | **按需触发**（无冲突/快进合并优先由主代理聚合脚本执行）：解决多分支合并冲突、协调合并顺序并维护 Draft PR（单波合并后即退） | 集成分支 worktree |
 | **Reviewer（独立审查）** | 首步自读 `code-review`，对完整集成分支 diff 执行独立审查与架构健康度门禁；完整审查清单落盘 `~/.cache/autopilot/<run-slug>/` 或评论并回传 ≤ 15 行摘要回执 | 集成分支只读全新上下文 |
 | **Fixer（集中修复）** | 一次性清零 Reviewer 提出的全部问题；推送前强制 `git fetch && git rebase`。CI 失败日志拉取与根因诊断一律由当前子代理承担，仅向 Commander 回传精炼根因摘要；遇疑难或非确定性故障按指针自读 `diagnosing-bugs/SKILL.md`，若日志阅读饱和则按事中接力规则 3 落盘 `handoff` 换新再改写 | 集成分支 worktree |
 | **Downstream Propagator（下游传播）** | 负责 **1 个下游仓库** 的同步、破坏性适配、CI 验收与直合主分支 | 严格 1 仓 1 全新上下文（严禁跨仓复用） |
@@ -57,7 +57,7 @@
 - **推送前强制 `rebase` 与主干漂移冲突回派**：
   - 每个实现/修复子代理在 `git push` 开 PR 前必须先执行 `git fetch && git rebase` 对齐目标分支最新 tip，从源头消除大部分合并漂移冲突。
   - 合并期间若 `main` 仍漂移导致后续 PR 冲突，主代理必须直接向对应修复/实现槽位发送 `send_message` 回溯消息执行变基、复验与推送；**严禁主代理在主上下文里拉代码手解冲突**。
-- **事前切分铁律**：单次子 Agent 派单 = 1 个原子阶段，或 1 个 QA 分片批次，或 1 张切片/同边界合包工单，或 1 个下游仓库。严禁把「调研 + 编码 + 审查 + 下游同步」塞进同一个连续提示词。
+- **事前切分与直通铁律**：单次子 Agent 派单 = 1 个原子阶段，或 1 个 QA 分片批次，或 1 张切片/同边界合包工单（同仓低耦合、总量不超单窗口的连续小切片可合包为单次派单），或 1 个下游仓库。严禁把「调研 + 编码 + 审查 + 下游同步」塞进同一个连续提示词；命中「已定稿 Spec 直通车」时免除 `Scout`/`Griller`/`Planner` 冷启动。
 - **事中强制接力触发条件**（命中任意一条立即停手、落盘交接文件、退休当前槽位并拉起全新继任者）：
   1. **重试封顶**：同一个构建/测试/CI 报错连续修复达 **2 轮**仍未收敛；
   2. **任务膨胀**：做到一半发现需要额外前置重构或改动面明显超出单窗口预算；
