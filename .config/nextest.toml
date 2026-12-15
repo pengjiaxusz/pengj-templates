@@ -27,7 +27,7 @@ final-status-level = "slow"
 
 [profile.pr]
 inherits = "fast"
-default-filter = "not test(/(^|::)(slow_|gui_|e2e_)/) and not binary(/(^|_)(gui|e2e)(_|$)/)"
+default-filter = "not test(/(^|::)(slow_|gui_|e2e_)/)"
 
 [profile.ci]
 fail-fast = false
