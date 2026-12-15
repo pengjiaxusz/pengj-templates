@@ -17,11 +17,11 @@ build *ARGS:
 # {% if options["skill_lang"] == "en" %}Check (clippy with all features, warnings are errors){% else %}检查（clippy 全开，warnings 视为错误）{% endif %}
 [windows]
 check *ARGS:
-    @{{ shared_win() }}bque run -- cargo clippy --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    @{{ shared_win() }}bque run -- cargo clippy --no-deps --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
     @if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) { pengj-templates-cli target prune --auto --dir . }
 [unix]
 check *ARGS:
-    {{ shared_sh() }}cargo clippy --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    {{ shared_sh() }}cargo clippy --no-deps --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
     @command -v pengj-templates-cli >/dev/null 2>&1 && pengj-templates-cli target prune --auto --dir . || true
 
 # {% if options["skill_lang"] == "en" %}Test (cargo-nextest){% else %}测试（cargo-nextest）{% endif %}
@@ -64,11 +64,11 @@ build *ARGS:
 # {% if options["skill_lang"] == "en" %}Check (clippy with all features){% else %}检查（clippy 全开）{% endif %}
 [windows]
 check *ARGS:
-    @{{ shared_win() }}cargo clippy --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    @{{ shared_win() }}cargo clippy --no-deps --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
     @if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) { pengj-templates-cli target prune --auto --dir . }
 [unix]
 check *ARGS:
-    {{ shared_sh() }}cargo clippy --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    {{ shared_sh() }}cargo clippy --no-deps --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
     @command -v pengj-templates-cli >/dev/null 2>&1 && pengj-templates-cli target prune --auto --dir . || true
 
 # {% if options["skill_lang"] == "en" %}Test (cargo-nextest){% else %}测试（cargo-nextest）{% endif %}
@@ -103,7 +103,7 @@ build *ARGS:
 
 # {% if options["skill_lang"] == "en" %}Check (clippy with all features){% else %}检查（clippy 全开）{% endif %}
 check *ARGS:
-    cargo clippy --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    cargo clippy --no-deps --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
 
 # {% if options["skill_lang"] == "en" %}Test (cargo-nextest){% else %}测试（cargo-nextest）{% endif %}
 test *ARGS:

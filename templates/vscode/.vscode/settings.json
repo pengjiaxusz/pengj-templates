@@ -8,7 +8,8 @@
     ".gitignore": ".gitattributes, .gitmodules, .gitmessage, .mailmap, .githooks",
     "tsconfig.json": "tsconfig.*.json, jsconfig.*.json",
     ".env.example": ".env, .env.*"
-  }{% if options["chinese_programming"] and 'rust' in layers %},
-  "rust-analyzer.cargo.checkOnSave.command": "clippy"
+  }{% if 'rust' in layers or 'rust-workspace' in layers %},
+  "rust-analyzer.cargo.targetDir": true{% if options["chinese_programming"] and 'rust' in layers %},
+  "rust-analyzer.cargo.checkOnSave.command": "clippy"{% endif %}
 {% endif %}
 }

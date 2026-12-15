@@ -17,11 +17,11 @@ build *ARGS:
 # {% if options["skill_lang"] == "en" %}Check the whole workspace (clippy warnings are errors){% else %}全工作区检查（clippy 警告视为错误）{% endif %}
 [windows]
 check *ARGS:
-    @{{ shared_win() }}bque run -- cargo clippy --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    @{{ shared_win() }}bque run -- cargo clippy --no-deps --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
     @if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) { pengj-templates-cli target prune --auto --dir . }
 [unix]
 check *ARGS:
-    {{ shared_sh() }}cargo clippy --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    {{ shared_sh() }}cargo clippy --no-deps --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
     @command -v pengj-templates-cli >/dev/null 2>&1 && pengj-templates-cli target prune --auto --dir . || true
 
 # {% if options["skill_lang"] == "en" %}Test the whole workspace (cargo-nextest){% else %}全工作区测试（cargo-nextest）{% endif %}
@@ -64,11 +64,11 @@ build *ARGS:
 # {% if options["skill_lang"] == "en" %}Check the whole workspace{% else %}全工作区检查{% endif %}
 [windows]
 check *ARGS:
-    @{{ shared_win() }}cargo clippy --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    @{{ shared_win() }}cargo clippy --no-deps --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
     @if (Get-Command pengj-templates-cli -ErrorAction SilentlyContinue) { pengj-templates-cli target prune --auto --dir . }
 [unix]
 check *ARGS:
-    {{ shared_sh() }}cargo clippy --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    {{ shared_sh() }}cargo clippy --no-deps --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
     @command -v pengj-templates-cli >/dev/null 2>&1 && pengj-templates-cli target prune --auto --dir . || true
 
 # {% if options["skill_lang"] == "en" %}Test the whole workspace (cargo-nextest){% else %}全工作区测试（cargo-nextest）{% endif %}
@@ -103,7 +103,7 @@ build *ARGS:
 
 # {% if options["skill_lang"] == "en" %}Check the whole workspace{% else %}全工作区检查{% endif %}
 check *ARGS:
-    cargo clippy --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
+    cargo clippy --no-deps --workspace --all-targets --all-features -- -D warnings {% raw %}{{ARGS}}{% endraw %}
 
 # {% if options["skill_lang"] == "en" %}Test the whole workspace (cargo-nextest){% else %}全工作区测试（cargo-nextest）{% endif %}
 test *ARGS:

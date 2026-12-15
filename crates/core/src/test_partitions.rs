@@ -822,6 +822,77 @@ pub fn run_partition(
     Ok(())
 }
 
+/// 为受影响包列表构造增量 `cargo clippy --no-deps` 命令。
+///
+/// 当 `packages` 为空时返回 `None`；启用 `use_bque` 时在 Windows 上自动包装 `bque run --`。
+pub fn build_clippy_affected_command(
+    packages: &[String],
+    use_bque: bool,
+    extra_args: &[String],
+) -> Option<Vec<String>> {
+    if packages.is_empty() {
+        return None;
+    }
+    let mut cmd = Vec::new();
+    if use_bque {
+        cmd.push("bque".to_string());
+        cmd.push("run".to_string());
+        cmd.push("--".to_string());
+    }
+    cmd.extend([
+        "cargo".to_string(),
+        "clippy".to_string(),
+        "--no-deps".to_string(),
+    ]);
+    for pkg in packages {
+        cmd.push("-p".to_string());
+        cmd.push(pkg.clone());
+    }
+    cmd.extend([
+        "--all-targets".to_string(),
+        "--".to_string(),
+        "-D".to_string(),
+        "warnings".to_string(),
+    ]);
+    cmd.extend(extra_args.iter().cloned());
+    Some(cmd)
+}
+
+/// 仅对受改动影响的 crate 执行 `cargo clippy --no-deps --all-targets -- -D warnings`。
+pub fn run_clippy_affected(
+    dir: &Path,
+    packages: &[String],
+    use_bque: bool,
+    dry_run: bool,
+    extra_args: &[String],
+) -> Result<()> {
+    let Some(cmd) = build_clippy_affected_command(packages, use_bque, extra_args) else {
+        println!("No crates affected by current changes; skipping clippy.");
+        return Ok(());
+    };
+    println!(
+        "=== Clippy affected ({} crates): {} ===",
+        packages.len(),
+        packages.join(", ")
+    );
+    println!("+ {}", cmd.join(" "));
+    if dry_run {
+        return Ok(());
+    }
+    let status = Command::new(&cmd[0])
+        .args(&cmd[1..])
+        .current_dir(dir)
+        .status()?;
+    if !status.success() {
+        let code = status.code().unwrap_or(1);
+        return Err(CoreError::TestPartitions(format!(
+            "增量 clippy 执行失败（退出码 {code}）: {}",
+            cmd.join(" ")
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1057,5 +1128,38 @@ mod tests {
         assert_eq!(matrix.include[0].shard_arg, "--partition slice:1/2");
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn build_clippy_affected_command_uses_no_deps_and_optional_bque() {
+        assert!(build_clippy_affected_command(&[], false, &[]).is_none());
+
+        let pkgs = vec!["core-math".to_string(), "ui-widgets".to_string()];
+        let cmd = build_clippy_affected_command(&pkgs, false, &[]).unwrap();
+        assert_eq!(
+            cmd,
+            vec![
+                "cargo",
+                "clippy",
+                "--no-deps",
+                "-p",
+                "core-math",
+                "-p",
+                "ui-widgets",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ]
+        );
+
+        let bque_cmd = build_clippy_affected_command(
+            &pkgs,
+            true,
+            &["-W".to_string(), "clippy::pedantic".to_string()],
+        )
+        .unwrap();
+        assert_eq!(&bque_cmd[..3], &["bque", "run", "--"]);
+        assert_eq!(&bque_cmd[bque_cmd.len() - 2..], &["-W", "clippy::pedantic"]);
     }
 }

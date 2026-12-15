@@ -157,6 +157,10 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
         if let Some(item) = check_memory_env(lang) {
             items.push(item);
         }
+        #[cfg(target_os = "windows")]
+        if let Some(item) = check_windows_defender(&root, lang) {
+            items.push(item);
+        }
     }
 
     // 5. bque 层
@@ -2193,6 +2197,132 @@ fn check_target_prune(root: &Path, fix: bool, lang: Lang) -> Option<DoctorItem> 
     })
 }
 
+/// 规范化 Windows 路径用于排除项前缀比对（统一小写与反斜杠、去除尾部分隔符）。
+#[cfg(any(target_os = "windows", test))]
+fn normalize_win_path_for_prefix(raw: &str) -> String {
+    let trimmed = raw.trim().replace('/', "\\");
+    let stripped = trimmed.trim_end_matches('\\');
+    if stripped.ends_with(':') {
+        format!("{stripped}\\").to_ascii_lowercase()
+    } else {
+        stripped.to_ascii_lowercase()
+    }
+}
+
+/// 纯函数：比对 Windows Defender 排除列表，返回尚未被覆盖的目标路径。
+#[cfg(any(target_os = "windows", test))]
+fn evaluate_defender_exclusions(exclusions: &[String], targets: &[String]) -> Vec<String> {
+    let norm_exclusions: Vec<String> = exclusions
+        .iter()
+        .map(|s| normalize_win_path_for_prefix(s))
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut missing = Vec::new();
+    for target in targets {
+        let norm_t = normalize_win_path_for_prefix(target);
+        if norm_t.is_empty() {
+            continue;
+        }
+        let covered = norm_exclusions.iter().any(|ex| {
+            norm_t == *ex
+                || (ex.ends_with('\\') && norm_t.starts_with(ex))
+                || norm_t
+                    .strip_prefix(ex)
+                    .is_some_and(|rest| rest.starts_with('\\'))
+        });
+        if !covered {
+            missing.push(target.clone());
+        }
+    }
+    missing
+}
+
+#[cfg(target_os = "windows")]
+fn check_windows_defender(root: &Path, lang: Lang) -> Option<DoctorItem> {
+    let is_ci = ["CI", "GITHUB_ACTIONS"].iter().any(|k| {
+        std::env::var(k)
+            .ok()
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+            .unwrap_or(false)
+    });
+    if is_ci {
+        return None;
+    }
+
+    let output = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            r#"(Get-MpPreference).ExclusionPath -join "`n""#,
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let exclusions: Vec<String> = stdout
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+
+    let mut targets = vec![display_path(root)];
+    if let Some(cargo_home) = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".cargo")))
+    {
+        targets.push(display_path(&cargo_home));
+    }
+
+    let missing = evaluate_defender_exclusions(&exclusions, &targets);
+    if missing.is_empty() {
+        return Some(DoctorItem {
+            id: "defender".to_string(),
+            category: "env".to_string(),
+            level: DoctorLevel::Ok,
+            summary: match lang {
+                Lang::Zh => "Windows Defender 已排除项目与 Cargo 缓存目录".to_string(),
+                Lang::En => "Windows Defender excludes workspace and Cargo cache".to_string(),
+            },
+            details: Vec::new(),
+            output: None,
+        });
+    }
+
+    let add_cmds: Vec<String> = missing
+        .iter()
+        .map(|p| format!("Add-MpPreference -ExclusionPath '{p}'"))
+        .collect();
+    Some(DoctorItem {
+        id: "defender".to_string(),
+        category: "env".to_string(),
+        level: DoctorLevel::Warn,
+        summary: match lang {
+            Lang::Zh => format!(
+                "Windows Defender 未排除 {} 个 Rust 构建路径，实时扫描会拖慢编译/测试 30–100%",
+                missing.len()
+            ),
+            Lang::En => format!(
+                "Windows Defender does not exclude {} Rust build path(s); real-time scanning slows builds/tests by 30-100%",
+                missing.len()
+            ),
+        },
+        details: vec![DoctorDetail {
+            level: DoctorLevel::Warn,
+            name: "defender".to_string(),
+            message: missing.join(", "),
+            remedy: Some(match lang {
+                Lang::Zh => format!("在管理员 PowerShell 中执行：{}", add_cmds.join("; ")),
+                Lang::En => format!("Run in elevated PowerShell: {}", add_cmds.join("; ")),
+            }),
+        }],
+        output: None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2958,5 +3088,17 @@ test:
                 }
             }
         }
+    }
+
+    #[test]
+    fn evaluate_defender_exclusions_matches_parent_and_exact_paths() {
+        let exclusions = vec![r"D:\pengj\".to_string(), r"C:\Users\dev\.cargo".to_string()];
+        let targets = vec![
+            r"D:\pengj\dunting".to_string(),
+            r"C:/Users/dev/.cargo".to_string(),
+            r"D:\pengj2\other".to_string(),
+        ];
+        let missing = evaluate_defender_exclusions(&exclusions, &targets);
+        assert_eq!(missing, vec![r"D:\pengj2\other".to_string()]);
     }
 }
