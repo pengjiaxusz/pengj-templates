@@ -317,6 +317,10 @@ jobs:
     if: needs.plan.outputs.run_clippy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # CI Clippy 构建关闭调试符号，压低缓存体积并与热机指纹对齐
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -393,10 +397,21 @@ jobs:
             echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
             echo "未配置 SCCACHE_BUCKET，启用 SCCACHE_GHA_ENABLED=true"
           fi
+      - name: 配置路径重映射 RUSTFLAGS（跨 Runner / 热机缓存对齐）
+        shell: bash
+        run: |
+          set -euo pipefail
+          REMAP_FLAGS="--remap-path-prefix=${HOME}/.cargo=/cargo --remap-path-prefix=${GITHUB_WORKSPACE}=/ws"
+          if [ -n "${RUSTFLAGS:-}" ]; then
+            echo "RUSTFLAGS=${RUSTFLAGS} ${REMAP_FLAGS}" >> "$GITHUB_ENV"
+          else
+            echo "RUSTFLAGS=${REMAP_FLAGS}" >> "$GITHUB_ENV"
+          fi
       - name: 复用第三方依赖 Cargo 缓存（仅默认分支写回）
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: ${{ needs.plan.outputs.cache_slug }}-linux-clippy
+          add-job-id-key: false
           save-if: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
           cache-on-failure: true
       - name: 全量 Clippy 门禁
@@ -421,7 +436,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     env:
-      # CI 测试构建关闭调试符号，显著压低链接 I/O 与缓存体积
+      # CI 测试构建关闭调试符号，显著压低链接 I/O 与缓存体积并与热机指纹对齐
+      CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
@@ -534,10 +550,21 @@ jobs:
             echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
             echo "未配置 SCCACHE_BUCKET，启用 SCCACHE_GHA_ENABLED=true"
           fi
+      - name: 配置路径重映射 RUSTFLAGS（跨 Runner / 热机缓存对齐）
+        shell: bash
+        run: |
+          set -euo pipefail
+          REMAP_FLAGS="--remap-path-prefix=${HOME}/.cargo=/cargo --remap-path-prefix=${GITHUB_WORKSPACE}=/ws"
+          if [ -n "${RUSTFLAGS:-}" ]; then
+            echo "RUSTFLAGS=${RUSTFLAGS} ${REMAP_FLAGS}" >> "$GITHUB_ENV"
+          else
+            echo "RUSTFLAGS=${REMAP_FLAGS}" >> "$GITHUB_ENV"
+          fi
       - name: 复用第三方依赖 Cargo 缓存（按分区隔离，仅默认分支写回）
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: ${{ needs.plan.outputs.cache_slug }}-linux-test-${{ matrix.partition || matrix.name }}
+          add-job-id-key: false
           save-if: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
           cache-on-failure: true
       - name: 执行分区测试（支持分片、PR 极速层与 test_filter 定向过滤）
@@ -679,6 +706,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: ${{ needs.plan.outputs.cache_slug }}-windows
+          add-job-id-key: false
           save-if: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
           cache-on-failure: true
       - name: Windows 平台编译与自定义验证

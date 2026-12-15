@@ -2,7 +2,7 @@ name: live-desktop-reusable
 
 # 可复用工作流：跨平台云端热机池（Live DevBox Pool）与按需交互桌面会话。
 # 支持 Linux（ubuntu-24.04：无头快编默认 / 可选 Xvfb+openbox+Lavapipe 桌面）与 Windows（windows-2025：纯编译 / Lavapipe+VDD 双屏桌面），
-# 复用 pengjiaxusz/ci-worker@main 单一真源，会话内强制开启 CARGO_INCREMENTAL=1 并停用 RUSTC_WRAPPER=sccache，
+# 复用 pengjiaxusz/ci-worker@main 单一真源，会话内启用 RUSTC_WRAPPER=sccache + CARGO_INCREMENTAL=1 混合共存（第三方依赖命中 sccache，workspace crate 走本地增量），
 # 默认通过当前仓库私有草稿 Release (`ci-live-sessions`) 以 github-relay 中继通信，并在 always() 退出阶段按 Cargo.lock 哈希回写第三方依赖缓存。
 #
 # 下游公开仓极简调用示例（.github/workflows/live-desktop.yml）：
@@ -63,7 +63,7 @@ on:
         type: string
         default: "auto"
       cargo_incremental:
-        description: "会话内是否强制开启 CARGO_INCREMENTAL=1 并停用 RUSTC_WRAPPER=sccache（默认 true）"
+        description: "会话内是否开启 CARGO_INCREMENTAL=1 与 RUSTC_WRAPPER=sccache 混合共存（默认 true）"
         required: false
         type: boolean
         default: true
@@ -97,6 +97,16 @@ on:
         required: false
         type: string
         default: "330"
+      cache_base_repo:
+        description: "可选：公开仓 Rolling Release 依赖基线来源仓库（如 owner/repo，留空跳过单向只读预拉取）"
+        required: false
+        type: string
+        default: ""
+      cache_base_tag:
+        description: "可选：公开仓 Rolling Release 依赖基线标签（如 cache-base，需与 cache_base_repo 配合非空生效）"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -305,8 +315,10 @@ jobs:
               sudo fallocate -l 8G "$SWAP_FILE" && sudo chmod 600 "$SWAP_FILE" && sudo mkswap "$SWAP_FILE" >/dev/null && sudo swapon "$SWAP_FILE" || true
             fi
           fi
-          if [ "$MEM_KB" -gt 0 ] && [ "$MEM_KB" -le 20971520 ]; then
+          if [ "$MEM_KB" -gt 0 ] && [ "$MEM_KB" -lt 12582912 ]; then
             echo "CARGO_BUILD_JOBS=2" >> "$GITHUB_ENV"
+          elif [ "$MEM_KB" -ge 12582912 ]; then
+            echo "CARGO_BUILD_JOBS=4" >> "$GITHUB_ENV"
           fi
           free -h || true
 
@@ -355,13 +367,75 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ needs.resolve.outputs.slug }}-cargo-deps-
 
-      - name: Rust cache (read-only warm start)
+      - name: Rust cache (read-only warm start aligned with main CI)
         if: needs.resolve.outputs.setup_rust == 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: target
-          shared-key: ${{ needs.resolve.outputs.slug }}-${{ needs.resolve.outputs.os_mode }}
+          shared-key: ${{ needs.resolve.outputs.slug }}-${{ needs.resolve.outputs.os_mode == 'windows' && 'windows' || 'linux-clippy' }}
+          add-job-id-key: false
           save-if: false
+
+      - name: Enable sccache compilation cache
+        if: needs.resolve.outputs.setup_rust == 'true'
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Pull read-only rolling release dependency cache base (optional)
+        if: needs.resolve.outputs.setup_rust == 'true' && inputs.cache_base_repo != '' && inputs.cache_base_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_BASE_REPO: ${{ inputs.cache_base_repo }}
+          CACHE_BASE_TAG: ${{ inputs.cache_base_tag }}
+          OS_MODE: ${{ needs.resolve.outputs.os_mode }}
+          SCCACHE_DIR_PATH: ${{ runner.temp }}/sccache-base
+        run: |
+          set -uo pipefail
+          mkdir -p "$SCCACHE_DIR_PATH"
+          DL_DIR="$(mktemp -d)"
+          trap 'rm -rf "$DL_DIR"' EXIT
+          echo "SCCACHE_DIR=$SCCACHE_DIR_PATH" >> "$GITHUB_ENV"
+          if gh release download "$CACHE_BASE_TAG" --repo "$CACHE_BASE_REPO" --pattern "*${OS_MODE}*.tar.zst" --dir "$DL_DIR" 2>/dev/null; then
+            ARCHIVE="$(find "$DL_DIR" -maxdepth 1 -name '*.tar.zst' | head -n 1 || true)"
+            if [ -n "$ARCHIVE" ] && [ -f "$ARCHIVE" ]; then
+              if command -v zstd >/dev/null 2>&1; then
+                if tar --use-compress-program=zstd -tf "$ARCHIVE" 2>/dev/null | head -n 1 | grep -q '^target/'; then
+                  tar --use-compress-program=zstd -xf "$ARCHIVE" -C . || echo "::warning::Failed to extract $ARCHIVE into target/"
+                else
+                  tar --use-compress-program=zstd -xf "$ARCHIVE" -C "$SCCACHE_DIR_PATH" || echo "::warning::Failed to extract $ARCHIVE into SCCACHE_DIR"
+                fi
+                echo "Restored rolling cache base from ${CACHE_BASE_REPO}@${CACHE_BASE_TAG} ($(basename "$ARCHIVE"))"
+              else
+                echo "::warning::zstd is not available; skipped extracting $ARCHIVE"
+              fi
+            else
+              echo "::warning::No *${OS_MODE}*.tar.zst asset found in ${CACHE_BASE_REPO}@${CACHE_BASE_TAG}"
+            fi
+          else
+            echo "::warning::Failed to download rolling cache base from ${CACHE_BASE_REPO}@${CACHE_BASE_TAG}; continuing without base archive"
+          fi
+
+      - name: Configure and start local sccache server (127.0.0.1:4226)
+        if: needs.resolve.outputs.setup_rust == 'true'
+        shell: bash
+        env:
+          DEFAULT_SCCACHE_DIR: ${{ runner.temp }}/sccache-base
+        run: |
+          set -euo pipefail
+          mkdir -p "${SCCACHE_DIR:-$DEFAULT_SCCACHE_DIR}"
+          {
+            echo "SCCACHE_IDLE_TIMEOUT=0"
+            echo "SCCACHE_DIR=${SCCACHE_DIR:-$DEFAULT_SCCACHE_DIR}"
+            if [ -z "${SCCACHE_BUCKET:-}" ]; then
+              echo "SCCACHE_GHA_ENABLED=true"
+            fi
+          } >> "$GITHUB_ENV"
+          export SCCACHE_IDLE_TIMEOUT=0
+          export SCCACHE_DIR="${SCCACHE_DIR:-$DEFAULT_SCCACHE_DIR}"
+          if [ -z "${SCCACHE_BUCKET:-}" ]; then
+            export SCCACHE_GHA_ENABLED=true
+          fi
+          sccache --start-server || echo "::warning::sccache --start-server failed; continuing with fallback" 
 
       - name: Run live-devbox control bridge (Linux)
         if: needs.resolve.outputs.os_mode == 'linux'
@@ -381,7 +455,7 @@ jobs:
           LIVE_DESKTOP_TRANSPORT: ${{ needs.resolve.outputs.transport }}
           RUSTUP_TOOLCHAIN: ${{ needs.resolve.outputs.toolchain }}
           CARGO_INCREMENTAL: ${{ needs.resolve.outputs.cargo_incremental == 'true' && '1' || '0' }}
-          RUSTC_WRAPPER: ""
+          RUSTC_WRAPPER: ${{ needs.resolve.outputs.setup_rust == 'true' && 'sccache' || '' }}
         run: python3 ../worker/scripts/live_desktop_bridge.py
 
       - name: Run live-devbox control bridge (Windows)
@@ -403,8 +477,21 @@ jobs:
           LIVE_DESKTOP_TRANSPORT: ${{ needs.resolve.outputs.transport }}
           RUSTUP_TOOLCHAIN: ${{ needs.resolve.outputs.toolchain }}
           CARGO_INCREMENTAL: ${{ needs.resolve.outputs.cargo_incremental == 'true' && '1' || '0' }}
-          RUSTC_WRAPPER: ""
+          RUSTC_WRAPPER: ${{ needs.resolve.outputs.setup_rust == 'true' && 'sccache' || '' }}
         run: python ..\worker\scripts\live_desktop_bridge.py
+
+      - name: Report sccache hit-rate stats to step summary
+        if: always() && needs.resolve.outputs.setup_rust == 'true'
+        shell: bash
+        run: |
+          if command -v sccache >/dev/null 2>&1; then
+            {
+              echo "### sccache 命中率统计 (${{ needs.resolve.outputs.os_mode }})"
+              echo '```text'
+              sccache --show-stats || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Cleanup ephemeral session assets on exit (Linux)
         if: always() && needs.resolve.outputs.os_mode == 'linux'
