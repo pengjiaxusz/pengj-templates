@@ -50,6 +50,7 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
   1. `<org>/ci-worker-<repo>`
   2. `<org>/ci-worker`
 - All CI Workers are **zero-diff forks** of `pengjiaxusz/ci-worker` driven exclusively by this repository's `.pengj-templates/ci-worker.toml` (Worker Manifest). Never customize workflow files inside the fork.
+- **Auto-Sync Downstream Forks on Upstream `pengjiaxusz/ci-worker` Merge**: Whenever new commits land on `pengjiaxusz/ci-worker` `main`, without waiting for user prompting, the Agent MUST immediately enumerate all downstream forks via `gh api repos/pengjiaxusz/ci-worker/forks --jq '.[].full_name'` and fast-forward sync every fork to upstream `main` via `gh api -X POST repos/<fork>/merge-upstream -f branch=main`.
 - Push the branch first, then choose between **two cloud CI tiers**:
   - **Debug / Iteration Tier**: During iteration, run `jobs=gate` or the affected partition first via `ci-ctl.py dispatch --private --jobs <gate|partition>` (or `--test-filter '<nextest_expr>'`; skips full matrix and runs in an independent concurrency group), avoiding a full `suite=all` wait on every edit.
   - **Pre-Merge Full Tier**: Once targeted runs are green, **sync `origin/main` first** and run a single `suite=all` pass via `ci-ctl.py dispatch --private --suite all` (or `repository_dispatch` `run-ci`) to obtain the complete set of `ci/*` Commit Statuses.
@@ -67,7 +68,7 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
   - `os_mode=linux`, `enable_desktop=true` (`Xvfb` 1920x1080 + `openbox` + Mesa Lavapipe + `xdotool`/`wmctrl`/`scrot`).
   - `os_mode=windows`, `enable_desktop=true` (Lavapipe Vulkan 1.3 + VDD 1080p secondary monitor on `windows-2025`; set `enable_desktop=false` for build-only).
   - Always enforces `CARGO_INCREMENTAL=1` and disables `RUSTC_WRAPPER=sccache` during builds so consecutive edits compile incrementally.
-- **Standard Agent Closed Loop** (via `live_desktop_client.py --repo <owner/repo> ...`):
+- **Standard Agent Closed Loop** (unified via `devbox ...`, equivalent to `live_desktop_client.py --federated ...`; when passing `--repo <owner/repo>` explicitly, target the business repository and never `<org>/ci-worker`):
   1. **Acquire**: Run `pool-list` / `acquire --owner <agent-id> --os <linux|windows> --desktop <true|false>` to atomically lease an `idle` warm worker (0s cold start). If none is idle, dispatch `live-desktop.yml` (public repo) or `<org>/<worker>` `live-desktop.yml` (private repo), respecting an **org-wide soft cap of 8-10 concurrent workers** (leaving headroom under GitHub Free's 20-concurrency limit).
   2. **1-Round-Trip Incremental Iterate & Verify (Preferred)**: Use `devbox --run-id <RUN_ID> sync-exec --workdir . "<cmd>"` (or `live_desktop_client.py --federated --run-id <RUN_ID> sync-exec --workdir . "<cmd>"`). It packs local tracked diffs + unpushed commits + untracked new files into a gzipped delta, uses the local handshake & sticky transport cache (0 GitHub API calls per command), idempotently syncs the remote workspace (touching only dirty files so unchanged file mtimes and `target/` stay 100% hot), and executes the check/test command in **one single round-trip**—no WIP `git push` required. Use `sync git_ref`, `fs`, and GUI commands (`screenshot`, `burst-shot`, `window`, `input`, `app`) as needed.
   3. **In-Place Merge & Final Check**: Before merging to `main`, run `sync merge_main` (enforces `git status --porcelain` cleanliness check) on the live worker and pass final tests there.
@@ -113,6 +114,7 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
   1. `<org>/ci-worker-<repo>`
   2. `<org>/ci-worker`
 - 所有代理仓均为上游 `pengjiaxusz/ci-worker` 的**零差异 Fork**，完全由目标仓库内的 `.pengj-templates/ci-worker.toml`（代理作业清单）配置驱动，严禁修改 Fork 内的 workflow 代码。
+- **上游 `pengjiaxusz/ci-worker` 合入即自动同步下游 Fork**：每当 `pengjiaxusz/ci-worker` 的 `main` 分支有新合入时，无需等待用户提醒，Agent 必须立即通过 `gh api repos/pengjiaxusz/ci-worker/forks --jq '.[].full_name'` 动态枚举全部下游 Fork，并执行 `gh api -X POST repos/<fork>/merge-upstream -f branch=main` 将其 100% fast-forward 同步至与上游 `main` 完全一致。
 - 先推送目标分支，再按阶段选用**两档云端 CI 路由**：
   - **排错 / 迭代档**：迭代期先跑 `jobs=gate` 或受影响分区（`ci-ctl.py dispatch --private --jobs <gate|分区>`，可配 `--test-filter '<nextest_expr>'`，自动跳过全量矩阵且独立并发组不互相取消），避免每轮修改都等待全量 `suite=all`。
   - **合并前全量档**：定向验证全绿后，**先同步 `origin/main` 再跑一次 `suite=all`**（`ci-ctl.py dispatch --private --suite all` 或 `repository_dispatch` `run-ci`），获取全套 `ci/*` Commit Status 通行证。
@@ -130,7 +132,7 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
   - `os_mode=linux`、`enable_desktop=true`（自动就绪 `Xvfb` 1920x1080 + `openbox` + Mesa Lavapipe 软件 Vulkan + `xdotool`/`wmctrl`/`scrot`）。
   - `os_mode=windows`、`enable_desktop=true`（`windows-2025` + Lavapipe + VDD 1080p 副屏；`enable_desktop=false` 时跳过桌面驱动仅作纯编译机）。
   - 会话内强制开启 `CARGO_INCREMENTAL=1` 并在构建期停用 `RUSTC_WRAPPER=sccache`，确保连续修改真正走增量编译。
-- **Agent 标准四步闭环**（统一使用 `live_desktop_client.py --repo <owner/repo> ...`）：
+- **Agent 标准四步闭环**（统一使用 `devbox ...`，底层等价于 `live_desktop_client.py --federated ...`；显式传 `--repo <owner/repo>` 时必须为目标业务仓，严禁传代理仓 `<org>/ci-worker`）：
   1. **租用（`acquire`）**：先执行 `pool-list` / `acquire --owner <agent-id> --os <linux|windows> --desktop <true|false>` 原子抢租匹配的 `idle` 热机（0 秒冷启动直连开干）。池中无空闲机时再触发扩容（公开仓触发 `live-desktop.yml`，私有仓触发同组织 `<org>/<worker>` 的 `live-desktop.yml`），**单组织并发软上限建议控制在 8–10 台**（为 GitHub Free 20 并发留足余量）。
   2. **单往返增量改错与验收（默认首选）**：直接执行 `devbox --run-id <RUN_ID> sync-exec --workdir . "<检查或测试命令>"`（等价于 `live_desktop_client.py --federated --run-id <RUN_ID> sync-exec --workdir . "<cmd>"`）。客户端自动将本地相对远端基线的改动（含未推送提交、暂存/未暂存改动、二进制 diff 与未跟踪新文件）gzip 压缩打包，复用本地握手与通道粘性缓存（0 GitHub API 查握手），在**单次往返**内完成远端幂等增量同步（仅回退脏文件，100% 保留未改文件 `mtime` 与 `target/` 增量缓存）并立即执行命令，彻底省去每轮 `git push` + `sync git_ref` + `exec` 的多次通信开销；桌面验收继续使用 `fs`、`screenshot`、`burst-shot`、`window`、`input`、`app`。
   3. **原地洁净合并主干终检**：准备合入 `main` 前，在当前活热机上执行 `sync merge_main`（强制校验 `git status --porcelain` 工作区洁净），原地跑通终检后再推送合并。

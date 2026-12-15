@@ -1,0 +1,331 @@
+name: cache-warmer-reusable
+
+# 可复用工作流：纯 GitHub 免费公共依赖基线预热器（Cache Warmer）。
+# 支持 Linux（ubuntu-24.04）与 Windows（windows-2025），锁定 Rust 工具链，
+# 开启 SCCACHE_GHA_ENABLED=true 与 CARGO_INCREMENTAL=0 执行 cargo check --workspace --all-targets，
+# 并将本地磁盘 SCCACHE_DIR 用 zstd 打包覆写上传到指定 Rolling Release tag，
+# 实现公开仓单向供血，供跨组织热机（live-desktop-reusable.yml）开机 10 秒内只读拉取基线缓存。
+#
+# 下游公开仓调用示例（.github/workflows/cache-warmer.yml）：
+#   name: Cache Warmer
+#   on:
+#     schedule:
+#       - cron: "0 4 * * *"
+#     workflow_dispatch:
+#   permissions:
+#     contents: write
+#   jobs:
+#     warm:
+#       uses: pengjiaxusz/pengj-templates/.github/workflows/cache-warmer-reusable.yml@main
+#       with:
+#         release_tag: cache-base
+
+on:
+  workflow_call:
+    inputs:
+      project_slug:
+        description: "项目短标识（用于命名基线归档前缀，缺省取仓库名）"
+        required: false
+        type: string
+        default: ""
+      rust_toolchain:
+        description: "Rust 工具链通道或版本号（留空自动解析 rust-toolchain.toml，无则回退 stable）"
+        required: false
+        type: string
+        default: ""
+      run_linux:
+        description: "是否预热 Linux（ubuntu-24.04）公共依赖基线"
+        required: false
+        type: boolean
+        default: true
+      run_windows:
+        description: "是否预热 Windows（windows-2025）公共依赖基线"
+        required: false
+        type: boolean
+        default: true
+      linux_runner:
+        description: "Linux Runner 标签（默认 ubuntu-24.04）"
+        required: false
+        type: string
+        default: "ubuntu-24.04"
+      windows_runner:
+        description: "Windows Runner 标签（默认 windows-2025）"
+        required: false
+        type: string
+        default: "windows-2025"
+      submodules:
+        description: "是否检出 Git 子模块（false / true / recursive）"
+        required: false
+        type: string
+        default: "false"
+      extra_apt_packages:
+        description: "Linux 作业额外安装的 apt 系统依赖（空格分隔）"
+        required: false
+        type: string
+        default: ""
+      check_args:
+        description: "传递给 cargo check 的参数（默认 --workspace --all-targets）"
+        required: false
+        type: string
+        default: "--workspace --all-targets"
+      release_tag:
+        description: "Rolling Release 标签名（用于覆写上传 sccache-base-<os>.tar.zst）"
+        required: false
+        type: string
+        default: "cache-base"
+      release_title:
+        description: "Rolling Release 标题"
+        required: false
+        type: string
+        default: "Rolling Dependency Cache Base"
+      upload_release:
+        description: "是否将打包后的 .tar.zst 覆写上传到 Rolling Release"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SCCACHE_GHA_ENABLED: "true"
+  SCCACHE_IDLE_TIMEOUT: "0"
+  CARGO_TERM_COLOR: always
+  CARGO_TERM_QUIET: "true"
+  CARGO_TERM_PROGRESS_WHEN: never
+  RUST_BACKTRACE: 1
+
+jobs:
+  resolve:
+    name: Resolve Cache Warmer Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      slug: ${{ steps.meta.outputs.slug }}
+      toolchain: ${{ steps.meta.outputs.toolchain }}
+    steps:
+      - name: Checkout toolchain metadata
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            rust-toolchain.toml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Resolve slug & Rust toolchain
+        id: meta
+        shell: bash
+        env:
+          IN_SLUG: ${{ inputs.project_slug }}
+          IN_TOOLCHAIN: ${{ inputs.rust_toolchain }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          python3 - << 'PY' >> "$GITHUB_OUTPUT"
+          import os, pathlib, re, sys, tomllib
+
+          slug = os.environ.get("IN_SLUG", "").strip() or os.environ.get("REPO_NAME", "repo")
+          toolchain = os.environ.get("IN_TOOLCHAIN", "").strip()
+          if not toolchain and pathlib.Path("rust-toolchain.toml").is_file():
+              try:
+                  tc_doc = tomllib.loads(pathlib.Path("rust-toolchain.toml").read_text(encoding="utf-8"))
+                  tc_table = tc_doc.get("toolchain", {})
+                  if isinstance(tc_table, dict) and isinstance(tc_table.get("channel"), str):
+                      toolchain = tc_table["channel"].strip()
+              except Exception as exc:
+                  print(f"::warning::Failed to parse rust-toolchain.toml: {exc}", file=sys.stderr)
+                  txt = pathlib.Path("rust-toolchain.toml").read_text(encoding="utf-8")
+                  m = re.search(r'channel\s*=\s*"([^"]+)"', txt)
+                  if m:
+                      toolchain = m.group(1)
+          if not toolchain:
+              toolchain = "stable"
+
+          print(f"slug={slug}")
+          print(f"toolchain={toolchain}")
+          PY
+
+  warm-linux:
+    name: Warm Cache Base (linux)
+    needs: resolve
+    if: inputs.run_linux
+    runs-on: ${{ inputs.linux_runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: ${{ inputs.submodules }}
+          persist-credentials: false
+
+      - name: Install zstd and optional apt dependencies
+        shell: bash
+        env:
+          EXTRA_APT: ${{ inputs.extra_apt_packages }}
+        run: |
+          set -euo pipefail
+          PKGS="zstd $(printf '%s' "$EXTRA_APT" | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//')"
+          APT_LOG="$(mktemp)"
+          # shellcheck disable=SC2086
+          if ! (sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq -o Acquire::Retries=3 -o Acquire::Languages=none && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -o Dpkg::Use-Pty=0 -o Acquire::Retries=3 $PKGS) >"$APT_LOG" 2>&1; then
+            cat "$APT_LOG"
+            rm -f "$APT_LOG"
+            exit 1
+          fi
+          rm -f "$APT_LOG"
+
+      - name: Install locked Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ needs.resolve.outputs.toolchain }}
+          components: clippy, rustfmt
+
+      - name: Configure path-remapped RUSTFLAGS & local SCCACHE_DIR
+        shell: bash
+        env:
+          LOCAL_SCCACHE_DIR: ${{ runner.temp }}/sccache-linux
+        run: |
+          set -euo pipefail
+          mkdir -p "$LOCAL_SCCACHE_DIR"
+          REMAP_FLAGS="--remap-path-prefix=${HOME}/.cargo=/cargo --remap-path-prefix=${GITHUB_WORKSPACE}=/ws"
+          if [ -n "${RUSTFLAGS:-}" ]; then
+            echo "RUSTFLAGS=${RUSTFLAGS} ${REMAP_FLAGS}" >> "$GITHUB_ENV"
+          else
+            echo "RUSTFLAGS=${REMAP_FLAGS}" >> "$GITHUB_ENV"
+          fi
+          echo "SCCACHE_DIR=$LOCAL_SCCACHE_DIR" >> "$GITHUB_ENV"
+
+      - name: Enable sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Warm dependency cache via cargo check
+        shell: bash
+        env:
+          RUSTC_WRAPPER: sccache
+          CHECK_ARGS: ${{ inputs.check_args }}
+        run: |
+          set -euo pipefail
+          sccache --start-server || true
+          # shellcheck disable=SC2086
+          cargo check $CHECK_ARGS
+
+      - name: Report sccache stats to step summary
+        if: always()
+        shell: bash
+        run: |
+          if command -v sccache >/dev/null 2>&1; then
+            sccache --show-stats || true
+            {
+              echo "### Cache Warmer sccache 统计 (linux)"
+              echo '```text'
+              sccache --show-stats || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Pack SCCACHE_DIR with zstd and overwrite Rolling Release asset
+        if: inputs.upload_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TITLE: ${{ inputs.release_title }}
+          ARCHIVE_NAME: ${{ needs.resolve.outputs.slug }}-sccache-base-linux.tar.zst
+        run: |
+          set -euo pipefail
+          mkdir -p "$SCCACHE_DIR"
+          ARCHIVE_PATH="${RUNNER_TEMP}/${ARCHIVE_NAME}"
+          tar --use-compress-program="zstd -T0 -3" -cf "$ARCHIVE_PATH" -C "$SCCACHE_DIR" .
+          ls -lh "$ARCHIVE_PATH"
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$RELEASE_TITLE" \
+              --notes "Rolling read-only dependency cache base generated by cache-warmer-reusable." \
+              --latest=false || true
+          fi
+          gh release upload "$RELEASE_TAG" "$ARCHIVE_PATH" --repo "$GITHUB_REPOSITORY" --clobber
+
+  warm-windows:
+    name: Warm Cache Base (windows)
+    needs: resolve
+    if: inputs.run_windows
+    runs-on: ${{ inputs.windows_runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: ${{ inputs.submodules }}
+          persist-credentials: false
+
+      - name: Install locked Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ needs.resolve.outputs.toolchain }}
+          components: clippy, rustfmt
+
+      - name: Configure local SCCACHE_DIR
+        shell: bash
+        env:
+          LOCAL_SCCACHE_DIR: ${{ runner.temp }}/sccache-windows
+        run: |
+          set -euo pipefail
+          mkdir -p "$LOCAL_SCCACHE_DIR"
+          echo "SCCACHE_DIR=$LOCAL_SCCACHE_DIR" >> "$GITHUB_ENV"
+
+      - name: Enable sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Warm dependency cache via cargo check
+        shell: bash
+        env:
+          RUSTC_WRAPPER: sccache
+          CHECK_ARGS: ${{ inputs.check_args }}
+        run: |
+          set -euo pipefail
+          sccache --start-server || true
+          # shellcheck disable=SC2086
+          cargo check $CHECK_ARGS
+
+      - name: Report sccache stats to step summary
+        if: always()
+        shell: bash
+        run: |
+          if command -v sccache >/dev/null 2>&1; then
+            sccache --show-stats || true
+            {
+              echo "### Cache Warmer sccache 统计 (windows)"
+              echo '```text'
+              sccache --show-stats || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Pack SCCACHE_DIR with zstd and overwrite Rolling Release asset
+        if: inputs.upload_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TITLE: ${{ inputs.release_title }}
+          ARCHIVE_NAME: ${{ needs.resolve.outputs.slug }}-sccache-base-windows.tar.zst
+        run: |
+          set -euo pipefail
+          mkdir -p "$SCCACHE_DIR"
+          ARCHIVE_PATH="${RUNNER_TEMP}/${ARCHIVE_NAME}"
+          if command -v zstd >/dev/null 2>&1; then
+            tar -cf - -C "$SCCACHE_DIR" . | zstd -T0 -3 -o "$ARCHIVE_PATH"
+          else
+            choco install -y zstandard >/dev/null 2>&1 || true
+            tar -cf - -C "$SCCACHE_DIR" . | zstd -T0 -3 -o "$ARCHIVE_PATH"
+          fi
+          ls -lh "$ARCHIVE_PATH"
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$RELEASE_TITLE" \
+              --notes "Rolling read-only dependency cache base generated by cache-warmer-reusable." \
+              --latest=false || true
+          fi
+          gh release upload "$RELEASE_TAG" "$ARCHIVE_PATH" --repo "$GITHUB_REPOSITORY" --clobber
