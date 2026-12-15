@@ -610,7 +610,7 @@ fn dummy_skill_ctx() -> RenderContext {
         ("commit_and_push", serde_json::json!(false)),
         ("chinese_programming", serde_json::json!(false)),
         ("edition", serde_json::json!("2024")),
-        ("channel", serde_json::json!("nightly")),
+        ("channel", serde_json::json!("nightly-2026-12-15")),
         ("use_sccache", serde_json::json!(false)),
         ("use_lld", serde_json::json!(true)),
     ] {

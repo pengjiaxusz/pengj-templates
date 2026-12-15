@@ -60,7 +60,7 @@ enum Command {
         #[arg(long, default_value = "2024")]
         edition: String,
         /// Rust toolchain channel（仅 rust 层生效；允许 stable/beta/nightly 或版本号如 1.82.0）
-        #[arg(long, default_value = "nightly")]
+        #[arg(long, default_value = "nightly-2026-12-15")]
         channel: String,
         /// 使用 sccache 编译缓存（默认关；传 --sccache 开启）
         #[arg(long, default_value_t = false)]
@@ -158,7 +158,7 @@ enum Command {
         #[arg(long, default_value = "2024")]
         edition: String,
         /// Rust toolchain channel（允许 stable/beta/nightly 或版本号）
-        #[arg(long, default_value = "nightly")]
+        #[arg(long, default_value = "nightly-2026-12-15")]
         channel: String,
         /// 使用 sccache 编译缓存（默认关；传 --sccache 开启）
         #[arg(long, default_value_t = false)]
