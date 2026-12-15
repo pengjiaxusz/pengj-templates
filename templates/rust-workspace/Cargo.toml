@@ -22,11 +22,19 @@ non_ascii_literal = "allow"
 
 [workspace.dependencies]
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Lean test profile: workspace crates use opt-level = 0 to cut compile time and CI runner peak RAM while keeping line tables locally; third-party deps stay at opt-level = 3 with debug = 0.{% else %}测试构建瘦身：工作区 crate 采用 opt-level = 0 压低编译耗时与 CI 内存峰值（本机保留行号表维持完整 panic 堆栈）；第三方依赖保持最高优化且关闭调试信息。{% endif %}
+# {% if options["skill_lang"] | default("zh") == "en" %}Aligned dev/test profiles: workspace crates stay at opt-level = 0 with line-tables-only for fast incremental builds and full panic stacks; third-party deps use identical opt-level = 2 and debug = 0 across dev & test so Cargo shares one compiled dep graph without double-building or huge PDBs.{% else %}对齐 dev/test 编译档：工作区 crate 保持 opt-level = 0 与行号表（兼顾极速增量编译与完整 panic 堆栈）；第三方依赖在 dev 与 test 下统一采用 opt-level = 2、debug = 0，确保 Cargo 100% 复用同一份已编译依赖且消除巨型 PDB。{% endif %}
+[profile.dev]
+debug = "line-tables-only"
+opt-level = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = 0
+
 [profile.test]
 debug = "line-tables-only"
 opt-level = 0
 
 [profile.test.package."*"]
-opt-level = 3
+opt-level = 2
 debug = 0

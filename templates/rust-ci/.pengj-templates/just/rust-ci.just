@@ -21,3 +21,11 @@ test-affected *ARGS:
 [unix]
 test-affected *ARGS:
     @{{ shared_sh() }}pengj-templates-cli test-part affected --dir . --profile fast {% raw %}{{ARGS}}{% endraw %}
+
+# {% if options["skill_lang"] | default("zh") == "en" %}Run clippy (--no-deps) only on crates affected by local changes (supports --dry-run / --base <ref>){% else %}按需静态检查：基于 Cargo 反向依赖图仅对受本地改动影响的 crate 执行 clippy --no-deps（支持 --dry-run / --base <ref>）{% endif %}
+[windows]
+clippy-affected *ARGS:
+    @{{ shared_win() }}pengj-templates-cli test-part clippy-affected --dir .{% if "bque" in layers %} --bque{% endif %} {% raw %}{{ARGS}}{% endraw %}
+[unix]
+clippy-affected *ARGS:
+    @{{ shared_sh() }}pengj-templates-cli test-part clippy-affected --dir . {% raw %}{{ARGS}}{% endraw %}

@@ -517,6 +517,24 @@ enum TestPartCommand {
         #[arg(last = true)]
         extra_args: Vec<String>,
     },
+    /// 本机按需静态检查：自动计算并仅对受影响 crate 运行 cargo clippy --no-deps
+    ClippyAffected {
+        /// 目标项目目录（默认当前目录）
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        /// 对比基线（默认自动探测 origin/main / main / HEAD~1）
+        #[arg(long)]
+        base: Option<String>,
+        /// 通过 bque run -- 排队执行 cargo 命令
+        #[arg(long)]
+        bque: bool,
+        /// 仅预览受影响包与命令，不真正运行
+        #[arg(long)]
+        dry_run: bool,
+        /// 透传给 clippy lint 的额外参数
+        #[arg(last = true)]
+        extra_args: Vec<String>,
+    },
 }
 
 #[derive(Subcommand, Clone)]
@@ -2489,6 +2507,37 @@ fn cmd_test_part(cmd: TestPartCommand) -> anyhow::Result<()> {
             for part in &plan.partitions {
                 pengj_core::run_partition(&dir, part, &crates, &opts)?;
             }
+            Ok(())
+        }
+        TestPartCommand::ClippyAffected {
+            dir,
+            base,
+            bque,
+            dry_run,
+            extra_args,
+        } => {
+            let resolved_base = base.or_else(|| pengj_core::detect_default_base(&dir));
+            let plan =
+                pengj_core::plan_partitions(&dir, resolved_base.as_deref(), "HEAD", true, false)?;
+            for w in &plan.warnings {
+                eprintln!("警告: {w}");
+            }
+            let mut pkgs: Vec<String> = Vec::new();
+            for part in &plan.partitions {
+                for pkg in &part.packages {
+                    if !pkgs.contains(pkg) {
+                        pkgs.push(pkg.clone());
+                    }
+                }
+            }
+            println!(
+                "Clippy affected plan (mode={:?}, reason={}, base={}): {:?}",
+                plan.mode,
+                plan.reason,
+                resolved_base.as_deref().unwrap_or("<none>"),
+                pkgs
+            );
+            pengj_core::run_clippy_affected(&dir, &pkgs, bque, dry_run, &extra_args)?;
             Ok(())
         }
     }

@@ -77,10 +77,11 @@ pub use target_schedule::{
 };
 pub use test_partitions::{
     GhaMatrix, GhaMatrixEntry, PartitionPlan, PlanMode, RunPartitionOptions, TEST_PARTITIONS_REL,
-    TestPartition, TestPartitionsConfig, TestProbe, WorkspaceCrate, build_gha_matrix,
-    build_partition_commands, compute_plan_from_files, default_full_run_paths, detect_default_base,
-    discover_workspace, plan_partitions, plan_partitions_from_changed_files_file,
-    resolve_partitions, run_partition,
+    TestPartition, TestPartitionsConfig, TestProbe, WorkspaceCrate, build_clippy_affected_command,
+    build_gha_matrix, build_partition_commands, compute_plan_from_files, default_full_run_paths,
+    detect_default_base, discover_workspace, plan_partitions,
+    plan_partitions_from_changed_files_file, resolve_partitions, run_clippy_affected,
+    run_partition,
 };
 pub use worktree::{
     SharedTarget, SharedTargetState, TARGET_DIR_NAME, check_shared_target, conflicting_override,
