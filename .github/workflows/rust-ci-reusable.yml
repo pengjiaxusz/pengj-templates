@@ -89,6 +89,16 @@ on:
         required: false
         type: string
         default: ""
+      partition_timeout_minutes:
+        description: "linux-test 分区作业默认超时（分钟，默认 15，与历史行为一致）"
+        required: false
+        type: number
+        default: 15
+      partition_timeouts:
+        description: "分区级超时覆盖（逗号分隔的 `分区名=分钟`，如 `app=40,showcase=25`；未点名的分区回落 partition_timeout_minutes）"
+        required: false
+        type: string
+        default: ""
     secrets:
       SCCACHE_BUCKET:
         description: "可选：Cloudflare R2 / S3 远程 sccache 桶名（非空时自动启用 S3 后端，否则平滑回退 GHA Cache）"
@@ -166,6 +176,7 @@ jobs:
           INPUT_TEST_FILTER: ${{ inputs.test_filter }}
           INPUT_RUN_CLIPPY: ${{ inputs.run_clippy }}
           INPUT_RUN_WINDOWS: ${{ inputs.run_windows_check }}
+          INPUT_PARTITION_TIMEOUTS: ${{ inputs.partition_timeouts }}
         run: |
           set -euo pipefail
           SLUG="${INPUT_SLUG:-$REPO_NAME}"
@@ -299,6 +310,42 @@ jobs:
               run_clippy = want_clippy
               run_windows = want_windows
 
+          # 分区级作业超时覆盖：`分区名=分钟`，未点名的分区回落 inputs.partition_timeout_minutes。
+          # 仅被点名的分区会把 timeout_minutes 注入 matrix，其余仓库/分区保持历史 15 分钟不变。
+          raw_timeouts = os.environ.get("INPUT_PARTITION_TIMEOUTS", "").strip()
+          per_part_timeouts = {}
+          for chunk in raw_timeouts.split(","):
+              chunk = chunk.strip()
+              if not chunk:
+                  continue
+              name_part, sep, minute_part = chunk.partition("=")
+              name_part = name_part.strip()
+              try:
+                  minutes = int(minute_part.strip()) if sep else 0
+              except ValueError:
+                  minutes = 0
+              if not name_part or minutes <= 0:
+                  print(
+                      f"::warning::忽略非法分区超时项 {chunk!r}（期望 `分区名=正整数分钟`）",
+                      file=sys.stderr,
+                  )
+                  continue
+              per_part_timeouts[name_part] = minutes
+          if per_part_timeouts:
+              for item in include:
+                  key = str(item.get("partition") or item.get("name") or "")
+                  if key in per_part_timeouts:
+                      item["timeout_minutes"] = per_part_timeouts[key]
+              scheduled = {str(i.get("partition") or i.get("name") or "") for i in include}
+              unmatched = sorted(set(per_part_timeouts) - scheduled)
+              if unmatched:
+                  print(
+                      f"::warning::分区超时覆盖中的 {unmatched} 未被本次调度命中",
+                      file=sys.stderr,
+                  )
+              else:
+                  print(f"已应用分区超时覆盖: {per_part_timeouts}", file=sys.stderr)
+
           matrix_str = json.dumps({"include": include}, separators=(",", ":"))
           names = [item.get("name", "") for item in include]
           print(f"已选工具链: {toolchain}", file=sys.stderr)
@@ -431,7 +478,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.has_partitions == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 分区作业超时：matrix.timeout_minutes（partition_timeouts 点名覆盖）优先，否则回落 workflow 级默认值。
+    timeout-minutes: ${{ matrix.timeout_minutes || inputs.partition_timeout_minutes }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
