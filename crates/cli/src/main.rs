@@ -493,7 +493,7 @@ enum TestPartCommand {
         #[arg(last = true)]
         extra_args: Vec<String>,
     },
-    /// 本机按需测试：自动计算并只跑受当前改动影响的分区
+    /// 本机按需测试：自动计算并默认按精确受影响 crate（及模块映射）运行，PR 档自动放行改动测试
     Affected {
         /// 目标项目目录（默认当前目录）
         #[arg(long, default_value = ".")]
@@ -501,9 +501,12 @@ enum TestPartCommand {
         /// 对比基线（默认自动探测 origin/main / main / HEAD~1）
         #[arg(long)]
         base: Option<String>,
-        /// cargo-nextest 配置档（default / fast / ci）
-        #[arg(long, default_value = "fast")]
+        /// cargo-nextest 配置档（pr / fast / default / ci）
+        #[arg(long, default_value = "pr")]
         profile: String,
+        /// 回退到整分区运行（关闭默认精确 crate 级裁剪）
+        #[arg(long = "partition-level", default_value_t = false)]
+        partition_level: bool,
         /// 同步运行受影响分区库包的文档测试
         #[arg(long)]
         with_doc: bool,
@@ -2473,6 +2476,7 @@ fn cmd_test_part(cmd: TestPartCommand) -> anyhow::Result<()> {
             dir,
             base,
             profile,
+            partition_level,
             with_doc,
             bque,
             dry_run,
@@ -2486,26 +2490,76 @@ fn cmd_test_part(cmd: TestPartCommand) -> anyhow::Result<()> {
             }
             let names: Vec<&str> = plan.partitions.iter().map(|p| p.name.as_str()).collect();
             println!(
-                "Affected plan (mode={:?}, reason={}, base={}): {:?}",
+                "Affected plan (mode={:?}, reason={}, base={}, crate_level={}): partitions={:?}, crates={:?}",
                 plan.mode,
                 plan.reason,
                 resolved_base.as_deref().unwrap_or("<none>"),
-                names
+                !partition_level,
+                names,
+                plan.affected_packages
             );
             if plan.partitions.is_empty() {
                 println!("No test partitions affected by current changes.");
                 return Ok(());
             }
             let crates = pengj_core::discover_workspace(&dir)?;
-            let opts = pengj_core::RunPartitionOptions {
-                profile,
-                with_doc,
-                use_bque: bque,
-                dry_run,
-                extra_args,
-            };
+            let affected_set: std::collections::BTreeSet<String> =
+                plan.affected_packages.iter().cloned().collect();
+            let has_user_filter = extra_args
+                .iter()
+                .any(|a| a == "-E" || a == "--filter-expr");
+
             for part in &plan.partitions {
-                pengj_core::run_partition(&dir, part, &crates, &opts)?;
+                let effective_part =
+                    if plan.mode == pengj_core::PlanMode::Affected && !partition_level {
+                        pengj_core::prune_partition_to_affected(part, &affected_set)
+                    } else {
+                        part.clone()
+                    };
+                if effective_part.packages.is_empty() {
+                    continue;
+                }
+                let mut part_extra = extra_args.clone();
+                if plan.mode == pengj_core::PlanMode::Affected
+                    && !partition_level
+                    && !has_user_filter
+                    && effective_part
+                        .packages
+                        .iter()
+                        .all(|p| plan.module_filters.contains_key(p))
+                {
+                    let combined: Vec<String> = effective_part
+                        .packages
+                        .iter()
+                        .flat_map(|p| {
+                            plan.module_filters
+                                .get(p)
+                                .into_iter()
+                                .flatten()
+                                .map(|f| format!("(package({p}) & ({f}))"))
+                        })
+                        .collect();
+                    if !combined.is_empty() {
+                        part_extra.push("-E".to_string());
+                        part_extra.push(combined.join(" | "));
+                    }
+                }
+                let opts = pengj_core::RunPartitionOptions {
+                    profile: profile.clone(),
+                    with_doc,
+                    use_bque: bque,
+                    dry_run,
+                    extra_args: part_extra,
+                };
+                pengj_core::run_partition(&dir, &effective_part, &crates, &opts)?;
+            }
+
+            if plan.mode == pengj_core::PlanMode::Affected
+                && profile == "pr"
+                && !plan.modified_test_filters.is_empty()
+                && !has_user_filter
+            {
+                pengj_core::run_modified_tests(&dir, &plan.modified_test_filters, bque, dry_run)?;
             }
             Ok(())
         }
@@ -2517,19 +2571,23 @@ fn cmd_test_part(cmd: TestPartCommand) -> anyhow::Result<()> {
             extra_args,
         } => {
             let resolved_base = base.or_else(|| pengj_core::detect_default_base(&dir));
+            let config = pengj_core::TestPartitionsConfig::load_or_default(&dir)?;
             let plan =
                 pengj_core::plan_partitions(&dir, resolved_base.as_deref(), "HEAD", true, false)?;
             for w in &plan.warnings {
                 eprintln!("警告: {w}");
             }
-            let mut pkgs: Vec<String> = Vec::new();
-            for part in &plan.partitions {
-                for pkg in &part.packages {
-                    if !pkgs.contains(pkg) {
-                        pkgs.push(pkg.clone());
-                    }
-                }
-            }
+            let excluded: std::collections::BTreeSet<&str> = config
+                .exclude_from_tests
+                .iter()
+                .map(String::as_str)
+                .collect();
+            let pkgs: Vec<String> = plan
+                .affected_packages
+                .iter()
+                .filter(|p| !excluded.contains(p.as_str()))
+                .cloned()
+                .collect();
             println!(
                 "Clippy affected plan (mode={:?}, reason={}, base={}): {:?}",
                 plan.mode,

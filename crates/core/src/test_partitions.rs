@@ -50,6 +50,18 @@ pub struct TestPartition {
     pub shards: Option<u32>,
 }
 
+/// 模块级路径过滤规则：当某包内的所有直接改动均命中规则时，仅运行匹配的 nextest 过滤子集。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ModuleFilterRule {
+    /// 触发该规则的文件路径前缀（如 `crates/unbound-widgets/src/button`）。
+    pub path_prefix: String,
+    /// 归属的 Cargo 包名（限定仅对该包生效）。
+    pub package: String,
+    /// 对应的 `cargo nextest run -E` 过滤表达式（如 `test(button)`）。
+    pub filter: String,
+}
+
 /// `.pengj-templates/test-partitions.toml` 顶层结构。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +74,9 @@ pub struct TestPartitionsConfig {
     pub full_run_paths: Vec<String>,
     #[serde(default, rename = "partition")]
     pub partitions: Vec<TestPartition>,
+    /// 可选模块级路径映射规则（专用于巨无霸单 crate 的细粒度按需测试）。
+    #[serde(default, rename = "module_filter")]
+    pub module_filters: Vec<ModuleFilterRule>,
 }
 
 impl Default for TestPartitionsConfig {
@@ -71,6 +86,7 @@ impl Default for TestPartitionsConfig {
             exclude_from_tests: Vec::new(),
             full_run_paths: default_full_run_paths(),
             partitions: Vec::new(),
+            module_filters: Vec::new(),
         }
     }
 }
@@ -146,6 +162,12 @@ pub struct PartitionPlan {
     pub direct_packages: Vec<String>,
     pub affected_packages: Vec<String>,
     pub partitions: Vec<TestPartition>,
+    /// 当某直接改动包的所有变动文件均命中 `[[module_filter]]` 时，记录其精确 nextest 过滤子集。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub module_filters: BTreeMap<String, Vec<String>>,
+    /// 本次 PR 新增或修改的集成测试文件对应的显式放行过滤表达式（避免因属于慢测被 PR 门禁跳过）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modified_test_filters: Vec<String>,
     pub warnings: Vec<String>,
 }
 
@@ -428,6 +450,8 @@ pub fn compute_plan_from_files(
             direct_packages: Vec::new(),
             affected_packages: all_pkgs,
             partitions,
+            module_filters: BTreeMap::new(),
+            modified_test_filters: Vec::new(),
             warnings,
         };
     }
@@ -440,6 +464,8 @@ pub fn compute_plan_from_files(
             direct_packages: Vec::new(),
             affected_packages: all_pkgs,
             partitions,
+            module_filters: BTreeMap::new(),
+            modified_test_filters: Vec::new(),
             warnings,
         };
     };
@@ -455,6 +481,8 @@ pub fn compute_plan_from_files(
             direct_packages: Vec::new(),
             affected_packages: all_pkgs,
             partitions,
+            module_filters: BTreeMap::new(),
+            modified_test_filters: Vec::new(),
             warnings,
         };
     }
@@ -520,6 +548,9 @@ pub fn compute_plan_from_files(
         .filter(|part| part.packages.iter().any(|p| affected.contains(p)))
         .collect();
 
+    let module_filters = compute_module_filters(config, &changed_files, crates, &direct);
+    let modified_test_filters = extract_modified_test_filters(&changed_files, crates);
+
     PartitionPlan {
         mode: PlanMode::Affected,
         reason: "dependency_graph".to_string(),
@@ -527,8 +558,211 @@ pub fn compute_plan_from_files(
         direct_packages: direct.into_iter().collect(),
         affected_packages: affected.into_iter().collect(),
         partitions: selected,
+        module_filters,
+        modified_test_filters,
         warnings,
     }
+}
+
+
+/// 将测试分区裁剪为仅包含 `affected` 中的精确受影响包，避免同分区无关 crate 连坐运行。
+pub fn prune_partition_to_affected(
+    part: &TestPartition,
+    affected: &BTreeSet<String>,
+) -> TestPartition {
+    let mut pruned = part.clone();
+    pruned.packages.retain(|pkg| affected.contains(pkg));
+    pruned
+}
+
+/// 根据文件路径反查所属的工作区包与包内相对路径（按目录前缀从长到短匹配）。
+fn match_file_to_crate<'a>(
+    norm_path: &'a str,
+    crates: &'a BTreeMap<String, WorkspaceCrate>,
+) -> Option<(&'a str, &'a str)> {
+    let mut entries: Vec<(&str, String)> = crates
+        .values()
+        .map(|c| {
+            let prefix = if c.rel_dir.is_empty() {
+                String::new()
+            } else {
+                format!("{}/", c.rel_dir.trim_end_matches('/'))
+            };
+            (c.name.as_str(), prefix)
+        })
+        .collect();
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.1.len()));
+
+    for (pkg_name, prefix) in entries {
+        if prefix.is_empty() {
+            if norm_path.starts_with("src/")
+                || norm_path.starts_with("tests/")
+                || norm_path.starts_with("benches/")
+                || norm_path.starts_with("examples/")
+                || norm_path == "build.rs"
+            {
+                return Some((pkg_name, norm_path));
+            }
+        } else if let Some(rest) = norm_path.strip_prefix(prefix.as_str()) {
+            return Some((pkg_name, rest));
+        }
+    }
+    None
+}
+
+/// 计算直接改动包的模块级 nextest 过滤子集。
+///
+/// 安全回退策略：仅当某包内所有变动文件都命中 `[[module_filter]]` 规则时才收窄；
+/// 只要存在任意未命中规则的文件（如 `lib.rs` / `Cargo.toml`），则回退为整包运行。
+fn compute_module_filters(
+    config: &TestPartitionsConfig,
+    changed_files: &[String],
+    crates: &BTreeMap<String, WorkspaceCrate>,
+    direct: &BTreeSet<String>,
+) -> BTreeMap<String, Vec<String>> {
+    let mut result = BTreeMap::new();
+    if config.module_filters.is_empty() {
+        return result;
+    }
+
+    let mut files_by_pkg: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for f in changed_files {
+        let norm = f.replace('\\', "/");
+        if let Some((pkg, _)) = match_file_to_crate(&norm, crates)
+            && direct.contains(pkg)
+        {
+            files_by_pkg.entry(pkg).or_default().push(norm);
+        }
+    }
+
+    for (pkg, pkg_files) in files_by_pkg {
+        let pkg_rules: Vec<&ModuleFilterRule> = config
+            .module_filters
+            .iter()
+            .filter(|r| r.package == pkg)
+            .collect();
+        if pkg_rules.is_empty() {
+            continue;
+        }
+        let mut matched_filters = BTreeSet::new();
+        let mut all_matched = true;
+        for f in &pkg_files {
+            let mut file_hit = false;
+            for rule in &pkg_rules {
+                let prefix = rule.path_prefix.replace('\\', "/");
+                if f.starts_with(prefix.as_str()) {
+                    matched_filters.insert(rule.filter.clone());
+                    file_hit = true;
+                }
+            }
+            if !file_hit {
+                all_matched = false;
+                break;
+            }
+        }
+        if all_matched && !matched_filters.is_empty() {
+            result.insert(pkg.to_string(), matched_filters.into_iter().collect());
+        }
+    }
+    result
+}
+
+/// 从变动文件中提取本次 PR 新增或修改的集成测试文件，生成显式放行的 nextest 过滤表达式。
+fn extract_modified_test_filters(
+    changed_files: &[String],
+    crates: &BTreeMap<String, WorkspaceCrate>,
+) -> Vec<String> {
+    let mut filters = BTreeSet::new();
+    for f in changed_files {
+        let norm = f.replace('\\', "/");
+        let Some((pkg, rel)) = match_file_to_crate(&norm, crates) else {
+            continue;
+        };
+        let Some(after_tests) = rel.strip_prefix("tests/") else {
+            continue;
+        };
+        let Some(without_ext) = after_tests.strip_suffix(".rs") else {
+            continue;
+        };
+        let segments: Vec<&str> = without_ext.split('/').collect();
+        match segments.as_slice() {
+            [stem] if *stem != "common" && *stem != "mod" => {
+                filters.insert(format!("(package({pkg}) & binary({stem}))"));
+            }
+            [entry, rest @ ..] if !rest.is_empty() => {
+                let leaf = rest.last().copied().unwrap_or("");
+                if leaf == "main" || leaf == "mod" || leaf == "common" {
+                    filters.insert(format!("(package({pkg}) & binary({entry}))"));
+                } else {
+                    filters.insert(format!(
+                        "(package({pkg}) & binary({entry}) & test({leaf}))"
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    filters.into_iter().collect()
+}
+
+/// 构造显式放行本次 PR 新增/修改集成测试的 nextest 命令（使用 `default` 档覆盖 `[profile.pr]` 的慢测排除）。
+pub fn build_modified_tests_command(
+    filters: &[String],
+    use_bque: bool,
+) -> Option<Vec<String>> {
+    if filters.is_empty() {
+        return None;
+    }
+    let expr = filters.join(" | ");
+    let mut cmd = Vec::new();
+    if use_bque {
+        cmd.push("bque".to_string());
+        cmd.push("run".to_string());
+        cmd.push("--".to_string());
+    }
+    cmd.extend([
+        "cargo".to_string(),
+        "nextest".to_string(),
+        "run".to_string(),
+        "--profile".to_string(),
+        "default".to_string(),
+        "--workspace".to_string(),
+        "-E".to_string(),
+        expr,
+    ]);
+    Some(cmd)
+}
+
+/// 显式执行本次 PR 新增或修改的测试文件，确保慢测/GUI 新用例在 PR 门禁中同样经过验证。
+pub fn run_modified_tests(
+    dir: &Path,
+    filters: &[String],
+    use_bque: bool,
+    dry_run: bool,
+) -> Result<()> {
+    let Some(cmd) = build_modified_tests_command(filters, use_bque) else {
+        return Ok(());
+    };
+    println!(
+        "=== PR modified tests override ({} filter(s)) ===",
+        filters.len()
+    );
+    println!("+ {}", cmd.join(" "));
+    if dry_run {
+        return Ok(());
+    }
+    let status = Command::new(&cmd[0])
+        .args(&cmd[1..])
+        .current_dir(dir)
+        .status()?;
+    if !status.success() {
+        let code = status.code().unwrap_or(1);
+        return Err(CoreError::TestPartitions(format!(
+            "PR 新增/修改测试显式放行失败（退出码 {code}）: {}",
+            cmd.join(" ")
+        )));
+    }
+    Ok(())
 }
 
 /// 采集 git 变动文件并计算测试分区规划。
@@ -978,6 +1212,7 @@ mod tests {
                     shards: None,
                 },
             ],
+            module_filters: Vec::new(),
         }
     }
 
@@ -1161,5 +1396,94 @@ mod tests {
         .unwrap();
         assert_eq!(&bque_cmd[..3], &["bque", "run", "--"]);
         assert_eq!(&bque_cmd[bque_cmd.len() - 2..], &["-W", "clippy::pedantic"]);
+    }
+
+    #[test]
+    fn prune_partition_keeps_only_affected_crates() {
+        let part = TestPartition {
+            name: "non-ui".to_string(),
+            description: String::new(),
+            packages: vec![
+                "crate-a".to_string(),
+                "crate-b".to_string(),
+                "crate-c".to_string(),
+            ],
+            features: Vec::new(),
+            prebuild_packages: Vec::new(),
+            probe: None,
+            apt_packages: Vec::new(),
+            env: BTreeMap::new(),
+            shards: None,
+        };
+        let affected = BTreeSet::from(["crate-b".to_string()]);
+        let pruned = prune_partition_to_affected(&part, &affected);
+        assert_eq!(pruned.packages, vec!["crate-b"]);
+    }
+
+    #[test]
+    fn module_filters_apply_when_all_files_match_and_fallback_otherwise() {
+        let mut cfg = sample_config();
+        cfg.module_filters = vec![
+            ModuleFilterRule {
+                path_prefix: "crates/ui-widgets/src/button".to_string(),
+                package: "ui-widgets".to_string(),
+                filter: "test(button)".to_string(),
+            },
+            ModuleFilterRule {
+                path_prefix: "crates/ui-widgets/src/dialog".to_string(),
+                package: "ui-widgets".to_string(),
+                filter: "test(dialog)".to_string(),
+            },
+        ];
+
+        // 全部改动均命中规则 -> 启用精确模块过滤
+        let plan_hit = compute_plan_from_files(
+            &cfg,
+            &sample_crates(),
+            Some(vec!["crates/ui-widgets/src/button.rs".to_string()]),
+            false,
+        );
+        assert_eq!(
+            plan_hit.module_filters.get("ui-widgets"),
+            Some(&vec!["test(button)".to_string()])
+        );
+        // 反向依赖传递受影响的 app-bin 不应被错误套用模块过滤
+        assert!(!plan_hit.module_filters.contains_key("app-bin"));
+
+        // 混入未命中规则的 lib.rs -> 安全回退到整包运行
+        let plan_fallback = compute_plan_from_files(
+            &cfg,
+            &sample_crates(),
+            Some(vec![
+                "crates/ui-widgets/src/button.rs".to_string(),
+                "crates/ui-widgets/src/lib.rs".to_string(),
+            ]),
+            false,
+        );
+        assert!(!plan_fallback.module_filters.contains_key("ui-widgets"));
+    }
+
+    #[test]
+    fn modified_integration_test_files_produce_override_filters() {
+        let plan = compute_plan_from_files(
+            &sample_config(),
+            &sample_crates(),
+            Some(vec![
+                "apps/app-bin/tests/slow_e2e.rs".to_string(),
+                "crates/ui-widgets/tests/integration/button_cases.rs".to_string(),
+                "crates/ui-widgets/tests/common.rs".to_string(),
+            ]),
+            false,
+        );
+        assert_eq!(
+            plan.modified_test_filters,
+            vec![
+                "(package(app-bin) & binary(slow_e2e))".to_string(),
+                "(package(ui-widgets) & binary(integration) & test(button_cases))".to_string(),
+            ]
+        );
+        let cmd = build_modified_tests_command(&plan.modified_test_filters, false).unwrap();
+        assert_eq!(cmd[0..5], ["cargo", "nextest", "run", "--profile", "default"]);
+        assert!(cmd.contains(&"-E".to_string()));
     }
 }

@@ -76,12 +76,13 @@ pub use target_schedule::{
     query_target_schedule_status, remove_target_schedule,
 };
 pub use test_partitions::{
-    GhaMatrix, GhaMatrixEntry, PartitionPlan, PlanMode, RunPartitionOptions, TEST_PARTITIONS_REL,
-    TestPartition, TestPartitionsConfig, TestProbe, WorkspaceCrate, build_clippy_affected_command,
-    build_gha_matrix, build_partition_commands, compute_plan_from_files, default_full_run_paths,
+    GhaMatrix, GhaMatrixEntry, ModuleFilterRule, PartitionPlan, PlanMode, RunPartitionOptions,
+    TEST_PARTITIONS_REL, TestPartition, TestPartitionsConfig, TestProbe, WorkspaceCrate,
+    build_clippy_affected_command, build_gha_matrix, build_modified_tests_command,
+    build_partition_commands, compute_plan_from_files, default_full_run_paths,
     detect_default_base, discover_workspace, plan_partitions,
-    plan_partitions_from_changed_files_file, resolve_partitions, run_clippy_affected,
-    run_partition,
+    plan_partitions_from_changed_files_file, prune_partition_to_affected, resolve_partitions,
+    run_clippy_affected, run_modified_tests, run_partition,
 };
 pub use worktree::{
     SharedTarget, SharedTargetState, TARGET_DIR_NAME, check_shared_target, conflicting_override,
