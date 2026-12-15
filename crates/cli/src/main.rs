@@ -2536,7 +2536,7 @@ fn cmd_test_part(cmd: TestPartCommand) -> anyhow::Result<()> {
                                 .get(p)
                                 .into_iter()
                                 .flatten()
-                                .map(|f| format!("(package({p}) & ({f}))"))
+                                .map(move |f| format!("(package({p}) & ({f}))"))
                         })
                         .collect();
                     if !combined.is_empty() {

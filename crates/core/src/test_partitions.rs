@@ -1484,6 +1484,6 @@ mod tests {
         );
         let cmd = build_modified_tests_command(&plan.modified_test_filters, false).unwrap();
         assert_eq!(cmd[0..5], ["cargo", "nextest", "run", "--profile", "default"]);
-        assert!(cmd.contains(&"-E".to_string()));
+        assert!(cmd.iter().any(|a| a == "-E"));
     }
 }
