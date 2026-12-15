@@ -297,10 +297,22 @@ fn hook_pre_push() -> Result<u8, String> {
     // 内置两项与 `gate.toml` 的开关一一对应且彼此解耦：
     // `cargo fmt --check` 与增量 `lang-guard` 独立运行，避免单文件存量债倒逼 `--no-verify` 跳过格式化。
     let mut fmt_err: Option<String> = None;
-    if !config.is_disabled("fmt")
-        && let Err(err) = prepush::check_fmt()
-    {
-        fmt_err = Some(err);
+    if !config.is_disabled("fmt") {
+        let fmt_result = match config.fmt_scope()? {
+            config::FmtScope::All => prepush::check_fmt(),
+            config::FmtScope::Diff => match changed_files.as_deref().map(prepush::changed_rust_files) {
+                Some(rs_files) => prepush::check_fmt_files(&rs_files),
+                None => {
+                    println!(
+                        "[gate] pre-push: fmt.scope=diff (no push range provided, skipping whole-tree fmt check)"
+                    );
+                    Ok(())
+                }
+            },
+        };
+        if let Err(err) = fmt_result {
+            fmt_err = Some(err);
+        }
     }
     let mut lang_failed = false;
     if !config.is_disabled("lang-guard") {

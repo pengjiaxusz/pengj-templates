@@ -215,6 +215,82 @@ pub fn check_fmt() -> Result<(), String> {
     ))
 }
 
+
+/// 增量格式检查：仅对本次变更涉及且仍存在的非子模块 `.rs` 文件运行 `rustfmt --check`。
+///
+/// 适用于在 `.pengj-templates/gate.toml` 中配置了 `fmt.scope = "diff"` 的仓库，避免存量格式漂移
+/// 阻塞无关提交，同时确保所有本次触及的源码文件严格符合 `rustfmt` 基线。
+pub fn check_fmt_files(files: &[String]) -> Result<(), String> {
+    if !Path::new("Cargo.toml").exists() {
+        return Ok(());
+    }
+    let existing: Vec<&String> = files
+        .iter()
+        .filter(|file| {
+            let norm = file.replace('\\', "/");
+            norm.ends_with(".rs")
+                && !norm.starts_with("submodules/")
+                && Path::new(file.as_str()).is_file()
+        })
+        .collect();
+    if existing.is_empty() {
+        println!("[gate] pre-push: fmt.scope=diff (no changed Rust files, skipping)");
+        return Ok(());
+    }
+    println!(
+        "[gate] pre-push: rustfmt --check ({} changed Rust file(s))",
+        existing.len()
+    );
+    let has_rustfmt_toml = Path::new("rustfmt.toml").is_file();
+    if has_rustfmt_toml {
+        let mut cmd = Command::new("rustfmt");
+        cmd.args(["--check", "--config-path", "rustfmt.toml"]);
+        for file in &existing {
+            cmd.arg(file.as_str());
+        }
+        let output = cmd.output().map_err(|error| {
+            format!("cannot run `rustfmt`: {error}\n  install the component with `rustup component add rustfmt`")
+        })?;
+        if !output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let detail = if stderr.trim().is_empty() {
+                stdout.trim().to_string()
+            } else {
+                stderr.trim().to_string()
+            };
+            return Err(format!(
+                "formatting is not clean for changed Rust file(s), and CI's diff fmt check would fail the same way.\n  \
+                 run `just fmt-diff` (or `rustfmt --config-path rustfmt.toml <files>`), review the diff, then push again.\n{detail}"
+            ));
+        }
+        return Ok(());
+    }
+    for file in &existing {
+        let edition = crate::fmt::edition_for(Path::new(file.as_str()));
+        let output = Command::new("rustfmt")
+            .args(["--check", "--edition", &edition, file.as_str()])
+            .output()
+            .map_err(|error| {
+                format!("cannot run `rustfmt`: {error}\n  install the component with `rustup component add rustfmt`")
+            })?;
+        if !output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let detail = if stderr.trim().is_empty() {
+                stdout.trim().to_string()
+            } else {
+                stderr.trim().to_string()
+            };
+            return Err(format!(
+                "formatting is not clean for changed Rust file `{file}`.\n  \
+                 run `rustfmt --edition {edition} {file}`, review the diff, then push again.\n{detail}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// 受限环境下跳过 `prepush.commands`（但保留内置秒级门禁）的环境变量名。
 pub const SKIP_COMMANDS_ENV: &str = "PENGJ_GATE_SKIP_PREPUSH_COMMANDS";
 

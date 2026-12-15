@@ -11,7 +11,7 @@ use std::process::Command;
 /// Find the edition that applies to a file by reading the nearest ancestor
 /// `Cargo.toml`. Plain `rustfmt` defaults to 2015, which mis-parses modern
 /// syntax, so the edition has to be passed explicitly.
-fn edition_for(path: &Path) -> String {
+pub(crate) fn edition_for(path: &Path) -> String {
     let mut dir = path.parent();
     while let Some(current) = dir {
         let manifest = current.join("Cargo.toml");
