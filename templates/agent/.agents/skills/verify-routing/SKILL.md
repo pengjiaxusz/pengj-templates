@@ -50,6 +50,7 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
   1. `<org>/ci-worker-<repo>`
   2. `<org>/ci-worker`
 - All CI Workers are **zero-diff forks** of `pengjiaxusz/ci-worker` driven exclusively by this repository's `.pengj-templates/ci-worker.toml` (Worker Manifest). Never customize workflow files inside the fork.
+- **Auto-Sync Downstream Forks on Upstream `pengjiaxusz/ci-worker` Merge**: Whenever new commits land on `pengjiaxusz/ci-worker` `main`, without waiting for user prompting, the Agent MUST immediately enumerate all downstream forks via `gh api repos/pengjiaxusz/ci-worker/forks --jq '.[].full_name'` and fast-forward sync every fork to upstream `main` via `gh api -X POST repos/<fork>/merge-upstream -f branch=main`.
 - Push the branch first, then choose between **two cloud CI tiers**:
   - **Debug / Iteration Tier**: During iteration, run `jobs=gate` or the affected partition first via `ci-ctl.py dispatch --private --jobs <gate|partition>` (or `--test-filter '<nextest_expr>'`; skips full matrix and runs in an independent concurrency group), avoiding a full `suite=all` wait on every edit.
   - **Pre-Merge Full Tier**: Once targeted runs are green, **sync `origin/main` first** and run a single `suite=all` pass via `ci-ctl.py dispatch --private --suite all` (or `repository_dispatch` `run-ci`) to obtain the complete set of `ci/*` Commit Statuses.
@@ -113,6 +114,7 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
   1. `<org>/ci-worker-<repo>`
   2. `<org>/ci-worker`
 - 所有代理仓均为上游 `pengjiaxusz/ci-worker` 的**零差异 Fork**，完全由目标仓库内的 `.pengj-templates/ci-worker.toml`（代理作业清单）配置驱动，严禁修改 Fork 内的 workflow 代码。
+- **上游 `pengjiaxusz/ci-worker` 合入即自动同步下游 Fork**：每当 `pengjiaxusz/ci-worker` 的 `main` 分支有新合入时，无需等待用户提醒，Agent 必须立即通过 `gh api repos/pengjiaxusz/ci-worker/forks --jq '.[].full_name'` 动态枚举全部下游 Fork，并执行 `gh api -X POST repos/<fork>/merge-upstream -f branch=main` 将其 100% fast-forward 同步至与上游 `main` 完全一致。
 - 先推送目标分支，再按阶段选用**两档云端 CI 路由**：
   - **排错 / 迭代档**：迭代期先跑 `jobs=gate` 或受影响分区（`ci-ctl.py dispatch --private --jobs <gate|分区>`，可配 `--test-filter '<nextest_expr>'`，自动跳过全量矩阵且独立并发组不互相取消），避免每轮修改都等待全量 `suite=all`。
   - **合并前全量档**：定向验证全绿后，**先同步 `origin/main` 再跑一次 `suite=all`**（`ci-ctl.py dispatch --private --suite all` 或 `repository_dispatch` `run-ci`），获取全套 `ci/*` Commit Status 通行证。
