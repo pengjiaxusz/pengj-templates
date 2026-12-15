@@ -61,7 +61,7 @@ description: >-
   - `os_mode=linux`、`enable_desktop=true`（自动就绪 `Xvfb` 1920x1080 + `openbox` + Mesa Lavapipe 软件 Vulkan + `xdotool`/`wmctrl`/`scrot`）。
   - `os_mode=windows`、`enable_desktop=true`（`windows-2025` + Lavapipe + VDD 1080p 副屏；`enable_desktop=false` 时跳过桌面驱动仅作纯编译机）。
   - 会话内强制开启 `CARGO_INCREMENTAL=1` 并在构建期停用 `RUSTC_WRAPPER=sccache`，确保连续修改真正走增量编译。
-- **Agent 标准四步闭环**（统一使用 `live_desktop_client.py --repo <owner/repo> ...`，**`--repo` 必须传目标业务仓如 `DuntingProject/dunting`，严禁传代理仓 `<org>/ci-worker`**）：
+- **Agent 标准四步闭环**（统一使用 `devbox ...`，底层等价于 `live_desktop_client.py --federated ...`；显式传 `--repo <owner/repo>` 时必须为目标业务仓，严禁传代理仓 `<org>/ci-worker`）：
   1. **租用（`acquire`）**：先执行 `pool-list` / `acquire --owner <agent-id> --os <linux|windows> --desktop <true|false>` 原子抢租匹配的 `idle` 热机（0 秒冷启动直连开干）。池中无匹配空闲机且组织并发 `< 8–10` 台时，**必须自动触发扩容**（公开仓触发 `live-desktop.yml`，私有仓触发同组织 `<org>/<worker>` 的 `live-desktop.yml`）并等待握手就绪，**严禁直接报错阻塞**；**单组织并发软上限建议控制在 8–10 台**（为 GitHub Free 20 并发留足余量）。
   2. **单往返增量改错与验收（默认首选）**：直接执行 `devbox --run-id <RUN_ID> sync-exec --workdir . "<检查或测试命令>"`（等价于 `live_desktop_client.py --federated --run-id <RUN_ID> sync-exec --workdir . "<cmd>"`）。客户端自动将本地相对远端基线的改动（含未推送提交、暂存/未暂存改动、二进制 diff 与未跟踪新文件）gzip 压缩打包，复用本地握手与通道粘性缓存（0 GitHub API 查握手），在**单次往返**内完成远端幂等增量同步（仅回退脏文件，100% 保留未改文件 `mtime` 与 `target/` 增量缓存）并立即执行命令，彻底省去每轮 `git push` + `sync git_ref` + `exec` 的多次通信开销；桌面验收继续使用 `fs`、`screenshot`、`burst-shot`、`window`、`input`、`app`。
   3. **原地洁净合并主干终检**：准备合入 `main` 前，在当前活热机上执行 `sync merge_main`（强制校验 `git status --porcelain` 工作区洁净），原地跑通终检后再推送合并。

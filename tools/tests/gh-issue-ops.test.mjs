@@ -1,12 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  DEFAULT_PRIVATE_REPO_KEYWORDS,
+  loadPrivateRepoKeywords,
+  preflightCreateIssue,
   validateIssueRecord,
   validateSpecBundle,
 } from "../../templates/agent/.agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs";
@@ -569,4 +572,157 @@ test("gh-issue-ops.mjs prints usage when reached through a normal absolute path"
     );
     assert.match(result.stdout, /Usage: node gh-issue-ops\.mjs/);
   }
+});
+
+test("Public repo privacy guard defaults to empty keyword list and loads from env or config file", () => {
+  assert.deepEqual(DEFAULT_PRIVATE_REPO_KEYWORDS, []);
+
+  const tempDir = mkdtempSync(join(tmpdir(), "gh-issue-ops-privacy-"));
+  const prevEnv = process.env.PENGJ_PRIVATE_REPO_KEYWORDS;
+  try {
+    delete process.env.PENGJ_PRIVATE_REPO_KEYWORDS;
+    const missingFile = join(tempDir, "non-existent-keywords");
+    assert.deepEqual(loadPrivateRepoKeywords({ keywordsFilePath: missingFile }), []);
+
+    // Empty keyword list never blocks by default.
+    const defaultPass = preflightCreateIssue({
+      title: "feat(ci): adapt cache layout for SecretCorp",
+      body: makeTicketBody({ includeParent: false, criteria: "- [ ] Sync with internal-app workflow" }),
+      labels: ["ticket:feat"],
+      repo: "unbound-ui/unbound-ui",
+      keywordsFilePath: missingFile,
+    });
+    assert.equal(defaultPass.ok, true, `Empty keyword config should pass: ${defaultPass.violations.join("; ")}`);
+
+    // Config file with comments and blank lines.
+    const kwFile = join(tempDir, "pengj-private-keywords");
+    writeFileSync(kwFile, "# Private org/app patterns\n\nSecretCorp\n\\binternal-app\\b\n", "utf8");
+    assert.deepEqual(loadPrivateRepoKeywords({ keywordsFilePath: kwFile }), ["SecretCorp", "\\binternal-app\\b"]);
+
+    const blockedFromFile = preflightCreateIssue({
+      title: "feat(ci): adapt cache layout for internal-app",
+      body: makeTicketBody({ includeParent: false, criteria: "- [ ] Sync with SecretCorp workflow" }),
+      labels: ["ticket:feat"],
+      repo: "unbound-ui/unbound-ui",
+      keywordsFilePath: kwFile,
+    });
+    assert.equal(blockedFromFile.ok, false, "Public repo issue matching config file keywords must be blocked");
+    assert.ok(
+      blockedFromFile.violations.some(
+        (v) => v.includes("Public repository privacy guard") && v.includes("internal-app") && v.includes("SecretCorp")
+      ),
+      `Expected privacy guard violation, got: ${blockedFromFile.violations.join("; ")}`
+    );
+
+    // Env var takes precedence over config file and supports comma or pipe separators.
+    process.env.PENGJ_PRIVATE_REPO_KEYWORDS = "AcmeSecret,\\bstealth-proj\\b|TopSecretOrg";
+    assert.deepEqual(loadPrivateRepoKeywords({ keywordsFilePath: kwFile }), [
+      "AcmeSecret",
+      "\\bstealth-proj\\b",
+      "TopSecretOrg",
+    ]);
+
+    const blockedFromEnv = preflightCreateIssue({
+      title: "fix(render): align shader with stealth-proj",
+      body: makeTicketBody({ includeParent: false }),
+      labels: ["ticket:fix"],
+      isPublicRepo: true,
+      keywordsFilePath: kwFile,
+    });
+    assert.equal(blockedFromEnv.ok, false, "isPublicRepo=true must block env-configured private keyword");
+    assert.ok(blockedFromEnv.violations.some((v) => v.includes("stealth-proj")));
+
+    // Explicit --allow-private-ref overrides block.
+    const allowedWithOverride = preflightCreateIssue({
+      title: "fix(render): align shader with stealth-proj",
+      body: makeTicketBody({ includeParent: false }),
+      labels: ["ticket:fix"],
+      repo: "unbound-ui/unbound-ui",
+      allowPrivateRef: true,
+      keywordsFilePath: kwFile,
+    });
+    assert.equal(
+      allowedWithOverride.ok,
+      true,
+      `--allow-private-ref should allow explicit override, got: ${allowedWithOverride.violations.join("; ")}`
+    );
+
+    // Private repo is allowed.
+    const allowedPrivateRepo = preflightCreateIssue({
+      title: "feat(ci): adapt cache layout for stealth-proj",
+      body: makeTicketBody({ includeParent: false, criteria: "- [ ] Sync with AcmeSecret workflow" }),
+      labels: ["ticket:feat"],
+      repo: "AcmePrivateOrg/internal-app",
+      isPublicRepo: false,
+      keywordsFilePath: kwFile,
+    });
+    assert.equal(
+      allowedPrivateRepo.ok,
+      true,
+      `Private repo should pass, got: ${allowedPrivateRepo.violations.join("; ")}`
+    );
+
+    // Clean public repo issue is allowed.
+    const allowedCleanPublic = preflightCreateIssue({
+      title: "feat(ci): add rolling cache warmer workflow",
+      body: makeTicketBody({ includeParent: false, criteria: "- [ ] Verify zstd archive upload" }),
+      labels: ["ticket:feat"],
+      repo: "pengjiaxusz/pengj-templates",
+      keywordsFilePath: kwFile,
+    });
+    assert.equal(
+      allowedCleanPublic.ok,
+      true,
+      `Clean public repo issue should pass, got: ${allowedCleanPublic.violations.join("; ")}`
+    );
+  } finally {
+    if (prevEnv === undefined) {
+      delete process.env.PENGJ_PRIVATE_REPO_KEYWORDS;
+    } else {
+      process.env.PENGJ_PRIVATE_REPO_KEYWORDS = prevEnv;
+    }
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("CLI create-issue blocks private references in public repo offline when PENGJ_PRIVATE_REPO_KEYWORDS is set", () => {
+  let blocked = false;
+  let stdout = "";
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        TEMPLATE_SCRIPT,
+        "create-issue",
+        "--repo",
+        "unbound-ui/unbound-3d",
+        "--title",
+        "feat(render): mention internal-app pipeline",
+        "--body",
+        makeTicketBody({ includeParent: false }),
+        "--labels",
+        "ticket:feat",
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PENGJ_PRIVATE_REPO_KEYWORDS: "SecretCorp|internal-app",
+          GH_ISSUE_OPS_TRANSPORT: "fetch",
+          GH_TOKEN: "",
+          GITHUB_TOKEN: "",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      }
+    );
+  } catch (err) {
+    blocked = true;
+    stdout = String(err.stdout || "");
+    assert.notEqual(err.status, 0);
+  }
+  assert.equal(blocked, true, "CLI create-issue should exit non-zero on public repo private keyword");
+  const parsed = JSON.parse(stdout);
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.preflight, true);
+  assert.ok(parsed.violations.some((v) => v.includes("Public repository privacy guard")));
 });
