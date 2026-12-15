@@ -249,10 +249,10 @@ pub struct CiWorkerReleaseDelta {
     /// 生成清单文件名前缀（默认 `"update-manifest"`）
     #[serde(default = "default_delta_manifest_prefix")]
     pub manifest_prefix: String,
-    /// 可选 `pengj-updater` 仓库覆盖（`owner/repo`）
+    /// 可选 `unbound-updater` 仓库覆盖（`owner/repo`）
     #[serde(default)]
     pub updater_repo: Option<String>,
-    /// 可选 `pengj-updater` Git 提交或标签锁定
+    /// 可选 `unbound-updater` Git 提交或标签锁定
     #[serde(default)]
     pub updater_rev: Option<String>,
 }
@@ -1309,7 +1309,7 @@ compression = "lz"
 immutable_components = ["runtime", "assets"]
 delta_targets = ["myapp.exe"]
 manifest_prefix = "update-manifest"
-updater_repo = "pengjiaxusz/pengj-updater"
+updater_repo = "unbound-ui/unbound-updater"
 updater_rev = "ebfbed92023c789fb7eeedf9e9b903766f8e10a3"
 
 [[release.target]]
