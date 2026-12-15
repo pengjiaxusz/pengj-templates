@@ -4,19 +4,9 @@ description: >-
 {% if options["skill_lang"] == "en" %}
   Verification routing across local machines, low-memory No-Build virtual environments, high-performance remote PC Dagu runners (default when configured: Windows + WSL2 Linux, skipping slow cloud CI), public GitHub Actions CI, private same-org ci-worker forks, and lightweight ad-hoc / prototype runs. Enforces strict No-Build guardrails (RAM <= 4 GiB or avail < 3 GiB: forbid local cargo check/clippy/test).
   Triggers: verify, check, test, ci, ci-worker, adhoc, prototype, low memory, no-build, sandbox, remote ci, dagu, pc1, github actions.
-### E. Three-Beat Verification Rhythm (PR Fast Gate + Scheduled Full Sweep)
-- **Beat 1 — Inner Loop (5-15s)**: Run targeted `cargo nextest run --profile fast -p <crate> -E 'test(<module>)'` inside the warm DevBox during edit-debug cycles.
-- **Beat 2 — PR Fast Gate (30-90s)**: Before pushing/merging a PR, run `just test-pr` (exact affected crates + optional `[[module_filter]]` under `[profile.pr]`, skipping `slow_`/`gui_`/`e2e_` while auto-running PR-modified test files via `default`) + `just clippy-affected` + `cargo fmt --all -- --check` + `just gate-check`. Run `pengj-templates-cli target prune --auto --dir .` on worker release when disk pressure rises so hot dependency caches stay intact.
-- **Beat 3 — Background Scheduled Full Sweep (every 30m, zero wait)**: `scheduled-full-sweep.yml` checks `CI_FULL_GREEN_SHA` first (exiting in ~5s when unchanged) and fans out full headless + GUI + E2E suites across parallel workers when new commits land on the default branch. Open `ci:main-red` issues signal main-branch regressions to active agents.
-
 {% else %}
   跨本机、低内存免编译虚拟机、高性能 PC Dagu 节点（已配置时默认首选，直替慢速云端 CI 跑 Windows + WSL2 Linux 双环境）、公开仓库 GitHub Actions CI、私有仓库同组织 ci-worker 代理仓及轻量 Ad-hoc / Prototype 临时运行的统一验证路由规范。在免编译环境（总内存 <= 4 GiB 或可用内存 < 3 GiB）下严禁本地跑 cargo check/clippy/test。
   Triggers: verify, check, test, ci, ci-worker, adhoc, prototype, 低内存, 免编译, 沙盒, 远程验证, dagu, pc1, github actions.
-### E. Agent 三拍验证节奏（PR 快测门禁 + 30 分钟定时全量巡检）
-- **第一拍 · 内循环（5～15 秒）**：改码调错期间在热机内只跑定向单测 `cargo nextest run --profile fast -p <crate> -E 'test(<module>)'`，不跑无关用例。
-- **第二拍 · PR 快测门禁（30～90 秒）**：合并前运行 `just test-pr`（精确受影响 crate 与可选 `[[module_filter]]`、`[profile.pr]` 跳过 `slow_`/`gui_`/`e2e_`，同时自动以 `default` 档显式放行本次 PR 新增/修改的测试）+ `just clippy-affected` + `cargo fmt --all -- --check` + `just gate-check`。归还热机前可顺手执行 `pengj-templates-cli target prune --auto --dir .`，清掉陈旧增量会话并保住热依赖缓存。
-- **第三拍 · 后台主干定时全量（每 30 分钟，零等待）**：`scheduled-full-sweep.yml` 先比对 `CI_FULL_GREEN_SHA`（无新提交 5 秒退出），有新提交时并行拉满多台热机跑完全量无头 + GUI + E2E 测试；变红时自动维护唯一 `ci:main-red` 追踪 Issue 供后续 Agent 感知。
-
 {% endif %}
 ---
 
@@ -88,6 +78,12 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
      - **Single Source of Truth (Forbid Remote In-Place Code Patching)**: All persistent changes to tracked repo code, tests, or configs MUST be edited in the local sandbox and synced via `devbox sync-exec` (gzipped `git diff --binary` + untracked `.tar.gz`, up to 8 MiB raw each). **Strictly forbid** using `devbox exec` to run `python3 -c`, `sed -i`, or heredoc scripts that patch repository source files in-place on the warm worker—long code snippets break easily on shell quoting/escaping and cause local/remote drift that forces extra re-edit and re-verify round-trips. Only ephemeral non-committed diagnostic probes (e.g., under `/tmp/`, auto-cleaned on next `sync-exec`) or one-shot remote formatters (`rustfmt` returning a `git diff` applied locally) are exempt.
      - **Minimize `call_bridge` Round-Trips to Protect GitHub REST API Quota**: Under `cloudflared` with cached handshake, `devbox sync-exec` consumes **0 GitHub REST API requests**; when falling back to `github-relay`, **every** `devbox` round-trip consumes ~3–4 REST API calls (command upload + response download + asset cleanup). Always batch related local file edits first, then run **one** `devbox sync-exec` with a compound check/test command (e.g., `clippy` + targeted `nextest`) instead of splitting `fs write` x N, `sync` + `exec`, or multiple remote patch retries. Reserve `git push` + `sync git_ref` for deltas exceeding 8 MiB (or milestone checkpoints to advance `@{u}` and avoid re-uploading large historical diffs).
 - **Lifecycle & Cache Hygiene**: Smart idle auto-shutdown defaults to **20 minutes** (paused during active `exec`, adjustable via `set-idle-timeout`); soft duration limit defaults to **330 minutes (5.5h)** entering `draining` (`max_duration_reached: true`) for clean handoff; exit stage (`if: always()`) writes back only `Cargo.lock`-hashed third-party Cargo dependency caches and never caches workspace `incremental/` directories.
+
+### E. Three-Beat Verification Rhythm (PR Fast Gate + Scheduled Full Sweep)
+- **Beat 1 — Inner Loop (5-15s)**: Run targeted `cargo nextest run --profile fast -p <crate> -E 'test(<module>)'` inside the warm DevBox during edit-debug cycles.
+- **Beat 2 — PR Fast Gate (30-90s)**: Before pushing/merging a PR, run `just test-pr` (exact affected crates + optional `[[module_filter]]` under `[profile.pr]`, skipping `slow_`/`gui_`/`e2e_` while auto-running PR-modified test files via `default`) + `just clippy-affected` + `cargo fmt --all -- --check` + `just gate-check`. Run `pengj-templates-cli target prune --auto --dir .` on worker release when disk pressure rises so hot dependency caches stay intact.
+- **Beat 3 — Background Scheduled Full Sweep (every 30m, zero wait)**: `scheduled-full-sweep.yml` checks `CI_FULL_GREEN_SHA` first (exiting in ~5s when unchanged) and fans out full headless + GUI + E2E suites across parallel workers when new commits land on the default branch. Open `ci:main-red` issues signal main-branch regressions to active agents.
+
 {% else %}
 # Verify Routing — 环境分级、Dagu 优先与云端 CI 回落路由
 
@@ -155,5 +151,11 @@ When no Dagu node is configured (or when obtaining a required `ci/*` branch-prot
      - **严禁热机侧原地改业务代码**：凡需保留进提交的源码、测试与配置改动，**一律在本地沙盒完成**，统一经 `devbox sync-exec` 同步（底层为 gzip 压缩的 `git diff --binary` + 未跟踪 `.tar.gz`，单次 raw 上限各 8 MiB）。**严禁**通过 `devbox exec` 传入 `python3 -c`、`sed -i` 或 heredoc 脚本在热机侧原地替换仓库源码——长代码段极易因引号/缩进转义出错重跑，且会造成本地与热机状态漂移，最终仍需回本地重改并额外复验。仅允许两类例外：不入库的一次性排障探针（如写入 `/tmp/` 或由下次 `sync-exec` 自动回退的临时日志），以及热机侧工具格式化后一次回传 diff 本地 `git apply`（如 `rustfmt`）。
      - **压缩往返次数以保护 GitHub REST API 限额**：`cloudflared` 通道命中本地握手缓存时 `devbox sync-exec` 消耗 **0 次 GitHub REST API**；但一旦降级为 `github-relay`，**每一次** `devbox` 往返都会消耗约 3–4 次 REST API（上传 `cmd` + 下载 `resp` + 清理资产）。因此必须先在本地批量改完相关文件，再用 **1 次 `devbox sync-exec`** 执行复合验证命令（`clippy` + 定向 `nextest`），杜绝多文件 `fs write`、拆分 `sync` + `exec` 或远端脚本试错重跑；仅当改动超过 8 MiB 上限，或长链路迭代至阶段绿灯需推进 `@{u}` 基线避免重复打包大 diff 时，才执行 `git push` + `sync git_ref`。
 - **生命周期与缓存保鲜**：默认 **20 分钟智能空闲自动关机**（命令执行期间暂停计时，任意控制请求重置计时，支持 `set-idle-timeout` 动态调整）；单机运行至 **330 分钟（5.5 小时）软上限**自动切入 `draining` 等当前命令完成后优雅退场（回执含 `max_duration_reached: true` 供接力）；退出阶段（`if: always()`）仅按 `Cargo.lock` 哈希回写第三方依赖缓存，严禁将工作区 `incremental` 目录写入平台缓存。
+
+### E. Agent 三拍验证节奏（PR 快测门禁 + 30 分钟定时全量巡检）
+- **第一拍 · 内循环（5～15 秒）**：改码调错期间在热机内只跑定向单测 `cargo nextest run --profile fast -p <crate> -E 'test(<module>)'`，不跑无关用例。
+- **第二拍 · PR 快测门禁（30～90 秒）**：合并前运行 `just test-pr`（精确受影响 crate 与可选 `[[module_filter]]`、`[profile.pr]` 跳过 `slow_`/`gui_`/`e2e_`，同时自动以 `default` 档显式放行本次 PR 新增/修改的测试）+ `just clippy-affected` + `cargo fmt --all -- --check` + `just gate-check`。归还热机前可顺手执行 `pengj-templates-cli target prune --auto --dir .`，清掉陈旧增量会话并保住热依赖缓存。
+- **第三拍 · 后台主干定时全量（每 30 分钟，零等待）**：`scheduled-full-sweep.yml` 先比对 `CI_FULL_GREEN_SHA`（无新提交 5 秒退出），有新提交时并行拉满多台热机跑完全量无头 + GUI + E2E 测试；变红时自动维护唯一 `ci:main-red` 追踪 Issue 供后续 Agent 感知。
+
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
