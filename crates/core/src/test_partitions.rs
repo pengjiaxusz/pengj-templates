@@ -576,10 +576,10 @@ pub fn prune_partition_to_affected(
 }
 
 /// 根据文件路径反查所属的工作区包与包内相对路径（按目录前缀从长到短匹配）。
-fn match_file_to_crate<'a>(
+fn match_file_to_crate<'a, 'b>(
     norm_path: &'a str,
-    crates: &'a BTreeMap<String, WorkspaceCrate>,
-) -> Option<(&'a str, &'a str)> {
+    crates: &'b BTreeMap<String, WorkspaceCrate>,
+) -> Option<(&'b str, &'a str)> {
     let mut entries: Vec<(&str, String)> = crates
         .values()
         .map(|c| {
