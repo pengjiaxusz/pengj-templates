@@ -456,6 +456,7 @@ jobs:
           RUSTUP_TOOLCHAIN: ${{ needs.resolve.outputs.toolchain }}
           CARGO_INCREMENTAL: ${{ needs.resolve.outputs.cargo_incremental == 'true' && '1' || '0' }}
           RUSTC_WRAPPER: ${{ needs.resolve.outputs.setup_rust == 'true' && 'sccache' || '' }}
+          SCCACHE_ALLOW_INCREMENTAL: 1
         run: python3 ../worker/scripts/live_desktop_bridge.py
 
       - name: Run live-devbox control bridge (Windows)
@@ -478,6 +479,7 @@ jobs:
           RUSTUP_TOOLCHAIN: ${{ needs.resolve.outputs.toolchain }}
           CARGO_INCREMENTAL: ${{ needs.resolve.outputs.cargo_incremental == 'true' && '1' || '0' }}
           RUSTC_WRAPPER: ${{ needs.resolve.outputs.setup_rust == 'true' && 'sccache' || '' }}
+          SCCACHE_ALLOW_INCREMENTAL: 1
         run: python ..\worker\scripts\live_desktop_bridge.py
 
       - name: Report sccache hit-rate stats to step summary
