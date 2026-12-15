@@ -425,7 +425,33 @@ jobs:
 
       - name: 检查 Rust 代码格式（cargo fmt --all -- --check）
         if: inputs.check_rust_fmt && steps.changes.outputs.code_changed == 'true'
-        run: cargo fmt --all -- --check
+        env:
+          GATE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          fmt_scope="all"
+          if [ -f .pengj-templates/gate.toml ]; then
+            parsed=$(sed -n 's/^[[:space:]]*fmt\.scope[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' .pengj-templates/gate.toml | tail -n 1)
+            [ -n "$parsed" ] && fmt_scope="$parsed"
+          fi
+          if [ "$fmt_scope" = "diff" ]; then
+            base="${GATE_BASE:-}"
+            if printf '%s' "$base" | grep -qE '^0+$' || [ -z "$base" ] || ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; then
+              echo "[gate] fmt.scope=diff：无有效基准提交，跳过全仓格式校验。"
+              exit 0
+            fi
+            changed_rs=$(git -c core.quotepath=false diff --name-only --diff-filter=ACMR "$base"..HEAD -- '*.rs' | grep -v '^submodules/' || true)
+            if [ -z "$changed_rs" ]; then
+              echo "[gate] fmt.scope=diff：本次变更未涉及 .rs 文件，跳过格式校验。"
+              exit 0
+            fi
+            if [ -f rustfmt.toml ]; then
+              printf '%s\n' "$changed_rs" | xargs -r -d '\n' rustfmt --check --config-path rustfmt.toml
+            else
+              printf '%s\n' "$changed_rs" | xargs -r -d '\n' rustfmt --check
+            fi
+          else
+            cargo fmt --all -- --check
+          fi
 
       - name: 执行受控附加检查脚本（extra_check_script）
         if: inputs.extra_check_script != ''

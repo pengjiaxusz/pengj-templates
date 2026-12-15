@@ -102,6 +102,23 @@ impl Value {
     }
 }
 
+/// 代码格式检查范围：`all`（默认，全仓 `cargo fmt --check`）或 `diff`（仅本次变更的 `.rs` 文件）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FmtScope {
+    All,
+    Diff,
+}
+
+impl FmtScope {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "all" => Some(Self::All),
+            "diff" => Some(Self::Diff),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct Config {
     values: BTreeMap<String, Value>,
@@ -133,6 +150,17 @@ impl Config {
         match self.values.get(key) {
             Some(Value::List(items)) => Some(items),
             _ => None,
+        }
+    }
+
+    pub fn fmt_scope(&self) -> Result<FmtScope, String> {
+        match self.string("fmt.scope") {
+            None => Ok(FmtScope::All),
+            Some(raw) => FmtScope::parse(raw).ok_or_else(|| {
+                format!(
+                    "invalid fmt.scope value `{raw}` in {CONFIG_FILE}: expected `all` or `diff`"
+                )
+            }),
         }
     }
 
@@ -284,7 +312,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
 /// which quietly loosened the language guard instead of failing loudly.
 fn expected_kind(key: &str) -> Option<ValueKind> {
     match key {
-        "mode" | "commit.subject_lang" => Some(ValueKind::Str),
+        "mode" | "commit.subject_lang" | "fmt.scope" => Some(ValueKind::Str),
         "lang.max_ratio"
         | "lang.max_ident_ratio"
         | "max_ratio"
@@ -390,5 +418,22 @@ types = ["feat", "fix"]
         );
 
         assert!(parse("prepush.commands = \"just check\"\n").is_err());
+    }
+
+    #[test]
+    fn fmt_scope_defaults_to_all_and_validates_values() {
+        let default_cfg = parse("").unwrap();
+        assert_eq!(default_cfg.fmt_scope().unwrap(), FmtScope::All);
+
+        let all_cfg = parse(r#"fmt.scope = "all""#).unwrap();
+        assert_eq!(all_cfg.fmt_scope().unwrap(), FmtScope::All);
+
+        let diff_cfg = parse(r#"fmt.scope = "diff""#).unwrap();
+        assert_eq!(diff_cfg.fmt_scope().unwrap(), FmtScope::Diff);
+
+        let bad_cfg = parse(r#"fmt.scope = "crate""#).unwrap();
+        assert!(bad_cfg.fmt_scope().is_err());
+
+        assert!(parse(r#"fmt.scope = ["diff"]"#).is_err());
     }
 }
