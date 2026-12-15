@@ -7,6 +7,10 @@
 {%- endif %}
 {%- if 'rust' in layers or 'rust-workspace' in layers %}
 - **Rust style & lints**: Write idiomatic Rust targeting zero `clippy::all` (`-D warnings`) and `clippy::pedantic` awareness, following the official Rust API Guidelines, Microsoft Pragmatic Rust Guidelines, and Google Rust Style Guide (no glob imports, avoid `unwrap`/`expect` in library code, prefer `#[expect]` over `#[allow]`); project-local conventions (including Chinese programming and rules outside this block) always take precedence.
+- **Incremental checks & test layout**: Prefer `just clippy-affected` (or `cargo clippy --no-deps -p <crate>`) and `cargo nextest run -p <crate>` for iterative changes. In crates with `tests/integration/main.rs` or sharded `tests/integration_*/main.rs`, register new integration tests inside an existing shard (`mod foo;`) instead of creating standalone `tests/*.rs` binaries.
+{%- endif %}
+{%- if 'rust-workspace' in layers %}
+- **Dependency feature unification (`cargo-hakari`)**: Whenever `.config/hakari.toml` exists and you add/change `Cargo.toml` dependencies, workspace members, or bump a submodule that changes `Cargo.lock`, run `just hakari` (`cargo hakari generate && cargo hakari manage-deps -y`) before committing; pure `.rs` edits do not require it.
 {%- endif %}
 {%- if options["commit_and_push"] %}
 - **Commit before reply**: Stage only your own paths and commit & push them before replying, following each repository's own commit workflow; never ask whether to commit. When the worktree still carries someone else's uncommitted edits, commit your part but do not push and do not touch those files. For multi-repo changes (submodules, downstream template syncs) commit every repository separately, children before the parent pointer (conventional commit: `type(scope): subject`).
@@ -41,6 +45,10 @@
 {%- endif %}
 {%- if 'rust' in layers or 'rust-workspace' in layers %}
 - **Rust 风格与静态检查**：编写地道 Rust，默认满足 `clippy::all`（`-D warnings` 零告警）并保持 `clippy::pedantic` 意识，遵循官方 Rust API Guidelines、Microsoft Pragmatic Rust Guidelines 与 Google Rust Style Guide（禁用 glob import、库代码避免 `unwrap`/`expect`、优先 `#[expect]` 替代 `#[allow]`）；与项目自身约定（含中文编程及本块外规则）冲突时以项目约定为准。
+- **增量检查与测试布局**：日常迭代优先运行 `just clippy-affected`（或 `cargo clippy --no-deps -p <crate>`）与 `cargo nextest run -p <crate>`；已有 `tests/integration/main.rs` 或分片 `tests/integration_*/main.rs` 的 crate 新增集成测试时，一律并入既有分片（`mod foo;`），禁止在 `tests/` 根目录新增散落 `.rs` 测试二进制。
+{%- endif %}
+{%- if 'rust-workspace' in layers %}
+- **第三方依赖特性统一（`cargo-hakari`）**：若仓库存在 `.config/hakari.toml`，仅在修改 `Cargo.toml` 依赖、增删工作区成员或升级子模块导致 `Cargo.lock` 变动时，提交前运行 `just hakari`（`cargo hakari generate && cargo hakari manage-deps -y`）；纯 `.rs` 源码改动无需运行。
 {%- endif %}
 {%- if options["commit_and_push"] %}
 - **回复前提交**：验证通过后只提交自己改的路径，按所在仓库自己的提交流程 commit & push 再回复，不得征询是否提交；工作区还有别人未提交的改动时只提交不推送，也不去修那些文件；跨仓改动（submodule、模板下游）逐仓分别提交，先子仓后父仓指针（约定式提交：`type(scope): {% if options["commit_zh"] %}中文摘要{% else %}英文摘要{% endif %}`）。

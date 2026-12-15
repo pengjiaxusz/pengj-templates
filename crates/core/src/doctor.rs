@@ -144,6 +144,9 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
         items.push(check_cargo_tool(no_build, lang));
         items.push(check_rustc_tool(no_build, lang));
         items.push(check_nextest_tool(no_build, lang));
+        if root.join(".config").join("hakari.toml").is_file() {
+            items.push(check_hakari_tool(no_build, lang));
+        }
         #[cfg(target_os = "linux")]
         if uses_lld(&manifest) {
             items.push(check_lld_tool(no_build, lang));
@@ -699,6 +702,68 @@ fn nextest_item_from_version_with_no_build(
                 }
                 Lang::En => {
                     "cargo-nextest not found (mandatory test runner for Rust layers, no fallback); run `pengj-templates-cli setup` to install automatically, or download the official 0.9 prebuilt archive (https://get.nexte.st/0.9/linux, https://get.nexte.st/0.9/linux-arm, https://get.nexte.st/0.9/mac, or https://get.nexte.st/0.9/windows)"
+                        .to_string()
+                }
+            },
+            details: Vec::new(),
+            output: None,
+        },
+    }
+}
+
+fn check_hakari_tool(no_build: bool, lang: Lang) -> DoctorItem {
+    hakari_item_from_version_with_no_build(
+        probe_tool_version("cargo-hakari", &["--version"]),
+        no_build,
+        lang,
+    )
+}
+
+fn hakari_item_from_version_with_no_build(
+    version: Option<String>,
+    no_build: bool,
+    lang: Lang,
+) -> DoctorItem {
+    match version {
+        Some(ver) => {
+            let trimmed = ver.strip_prefix("cargo-hakari ").unwrap_or(&ver).trim();
+            DoctorItem {
+                id: "hakari".to_string(),
+                category: "tool".to_string(),
+                level: DoctorLevel::Ok,
+                summary: format!("cargo-hakari {trimmed}"),
+                details: Vec::new(),
+                output: None,
+            }
+        }
+        None if no_build => DoctorItem {
+            id: "hakari".to_string(),
+            category: "tool".to_string(),
+            level: DoctorLevel::Warn,
+            summary: match lang {
+                Lang::Zh => {
+                    "未找到 cargo-hakari（免编译环境已降级忽略，依赖同步由远程热机/CI 执行）"
+                        .to_string()
+                }
+                Lang::En => {
+                    "cargo-hakari not found (downgraded in no-build environment; sync runs on remote devbox/CI)"
+                        .to_string()
+                }
+            },
+            details: Vec::new(),
+            output: None,
+        },
+        None => DoctorItem {
+            id: "hakari".to_string(),
+            category: "tool".to_string(),
+            level: DoctorLevel::Error,
+            summary: match lang {
+                Lang::Zh => {
+                    "未找到 cargo-hakari（仓库启用了 .config/hakari.toml）；请运行 pengj-templates-cli setup 自动安装预编译包，或执行 cargo binstall cargo-hakari"
+                        .to_string()
+                }
+                Lang::En => {
+                    "cargo-hakari not found (.config/hakari.toml is enabled); run `pengj-templates-cli setup` to install the prebuilt binary, or run `cargo binstall cargo-hakari`"
                         .to_string()
                 }
             },
