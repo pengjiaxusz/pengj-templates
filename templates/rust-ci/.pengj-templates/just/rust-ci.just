@@ -14,15 +14,23 @@ test-part NAME *ARGS:
 test-part NAME *ARGS:
     @{{ shared_sh() }}pengj-templates-cli test-part run --dir . --partition {% raw %}{{NAME}}{% endraw %} --profile default -- {% raw %}{{ARGS}}{% endraw %}
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Run only test partitions affected by local changes (supports --dry-run / --base <ref> / --with-doc){% else %}按需测试：基于 Cargo 反向依赖图自动只跑受本地改动影响的分区（支持 --dry-run / --base <ref> / --with-doc）{% endif %}
+# {% if options["skill_lang"] | default("zh") == "en" %}PR Fast Gate: exact crate/module-level affected tests using [profile.pr] + explicit override for PR-modified tests{% else %}PR 快测门禁：基于精确受影响 crate 与模块映射运行 [profile.pr] 快测，并自动放行本次 PR 新增/修改的测试{% endif %}
+[windows]
+test-pr *ARGS:
+    @{{ shared_win() }}pengj-templates-cli test-part affected --dir . --profile pr{% if "bque" in layers %} --bque{% endif %} {% raw %}{{ARGS}}{% endraw %}
+[unix]
+test-pr *ARGS:
+    @{{ shared_sh() }}pengj-templates-cli test-part affected --dir . --profile pr {% raw %}{{ARGS}}{% endraw %}
+
+# {% if options["skill_lang"] | default("zh") == "en" %}Run only crates affected by local changes (supports --dry-run / --base <ref> / --partition-level / --with-doc){% else %}按需测试：基于 Cargo 反向依赖图精确只跑受本地改动影响的 crate（支持 --dry-run / --base <ref> / --partition-level / --with-doc）{% endif %}
 [windows]
 test-affected *ARGS:
-    @{{ shared_win() }}pengj-templates-cli test-part affected --dir . --profile fast{% if "bque" in layers %} --bque{% endif %} {% raw %}{{ARGS}}{% endraw %}
+    @{{ shared_win() }}pengj-templates-cli test-part affected --dir . --profile pr{% if "bque" in layers %} --bque{% endif %} {% raw %}{{ARGS}}{% endraw %}
 [unix]
 test-affected *ARGS:
-    @{{ shared_sh() }}pengj-templates-cli test-part affected --dir . --profile fast {% raw %}{{ARGS}}{% endraw %}
+    @{{ shared_sh() }}pengj-templates-cli test-part affected --dir . --profile pr {% raw %}{{ARGS}}{% endraw %}
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Run clippy (--no-deps) only on crates affected by local changes (supports --dry-run / --base <ref>){% else %}按需静态检查：基于 Cargo 反向依赖图仅对受本地改动影响的 crate 执行 clippy --no-deps（支持 --dry-run / --base <ref>）{% endif %}
+# {% if options["skill_lang"] | default("zh") == "en" %}Run clippy (--no-deps) only on exact crates affected by local changes (supports --dry-run / --base <ref>){% else %}按需静态检查：基于 Cargo 反向依赖图仅对精确受本地改动影响的 crate 执行 clippy --no-deps（支持 --dry-run / --base <ref>）{% endif %}
 [windows]
 clippy-affected *ARGS:
     @{{ shared_win() }}pengj-templates-cli test-part clippy-affected --dir .{% if "bque" in layers %} --bque{% endif %} {% raw %}{{ARGS}}{% endraw %}

@@ -1,0 +1,356 @@
+name: scheduled-full-sweep-reusable
+
+# 可复用工作流：高频定时全量巡检（Scheduled Full Sweep）。
+# - 默认每 30 分钟由下游仓库定时触发；先在 5 秒轻量哨兵中比对默认分支 HEAD 与绿灯水位线 `CI_FULL_GREEN_SHA`。
+# - 无新提交时直接零热机开销退出；有新提交时按测试分区与分片全量并行跑完（含无头、slow/gui/e2e 与可选 Windows 桌面/E2E）。
+# - 全绿自动推进 `CI_FULL_GREEN_SHA` 并关闭 `ci:main-red` 追踪 Issue；失败则自动创建或原地更新唯一 `ci:main-red` Issue 并附上嫌疑提交区间。
+
+on:
+  workflow_call:
+    inputs:
+      project_slug:
+        description: "项目短标识（用于隔离缓存前缀，缺省取仓库名）"
+        required: false
+        type: string
+        default: ""
+      default_branch:
+        description: "默认主分支名（如 main / dev）"
+        required: false
+        type: string
+        default: "main"
+      rust_toolchain:
+        description: "Rust 工具链通道或版本号（留空自动解析 rust-toolchain.toml）"
+        required: false
+        type: string
+        default: ""
+      submodules:
+        description: "是否递归检出 Git 子模块"
+        required: false
+        type: boolean
+        default: false
+      force:
+        description: "是否忽略绿灯水位线强制执行全量巡检"
+        required: false
+        type: boolean
+        default: false
+      extra_apt_packages:
+        description: "所有 Linux 作业额外安装的 apt 系统依赖（空格分隔）"
+        required: false
+        type: string
+        default: ""
+      run_windows:
+        description: "是否并行执行 Windows 全量测试 / GUI E2E 作业"
+        required: false
+        type: boolean
+        default: true
+      windows_commands:
+        description: "可选：Windows 全量/GUI/E2E 自定义执行命令（按行执行；留空默认跑 cargo nextest run --workspace --profile ci）"
+        required: false
+        type: string
+        default: ""
+      with_doc:
+        description: "是否同步运行库包文档测试（cargo test --doc）"
+        required: false
+        type: boolean
+        default: true
+      partition_timeout_minutes:
+        description: "单分区/分片默认超时（分钟）"
+        required: false
+        type: number
+        default: 25
+    secrets:
+      SCCACHE_BUCKET:
+        required: false
+      SCCACHE_ENDPOINT:
+        required: false
+      SCCACHE_REGION:
+        required: false
+      SCCACHE_RW_ACCESS_KEY_ID:
+        required: false
+      SCCACHE_RW_SECRET_ACCESS_KEY:
+        required: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: write
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_TERM_COLOR: always
+  CARGO_TERM_QUIET: "true"
+  CARGO_TERM_PROGRESS_WHEN: never
+  NEXTEST_STATUS_LEVEL: slow
+  NEXTEST_SHOW_PROGRESS: none
+  RUST_BACKTRACE: 1
+
+jobs:
+  check-watermark:
+    name: check-watermark
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.gate.outputs.should_run }}
+      head_sha: ${{ steps.gate.outputs.head_sha }}
+      last_green_sha: ${{ steps.gate.outputs.last_green_sha }}
+      slug: ${{ steps.meta.outputs.slug }}
+      toolchain: ${{ steps.meta.outputs.toolchain }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      has_matrix: ${{ steps.plan.outputs.has_matrix }}
+    steps:
+      - name: Check Green Watermark (CI_FULL_GREEN_SHA)
+        id: gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ inputs.default_branch }}
+          FORCE: ${{ inputs.force }}
+          VAR_SHA: ${{ vars.CI_FULL_GREEN_SHA }}
+        run: |
+          set -euo pipefail
+          HEAD_SHA="$(gh api "repos/${REPO}/commits/${BRANCH}" --jq '.sha')"
+          LAST_GREEN="${VAR_SHA:-}"
+          echo "head_sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+          echo "last_green_sha=${LAST_GREEN}" >> "$GITHUB_OUTPUT"
+          if [ "$FORCE" != "true" ] && [ -n "$LAST_GREEN" ] && [ "$HEAD_SHA" = "$LAST_GREEN" ]; then
+            echo "Default branch ${BRANCH} (${HEAD_SHA}) matches CI_FULL_GREEN_SHA; skipping full sweep."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New commits detected (${LAST_GREEN:-<none>} -> ${HEAD_SHA}); scheduling full sweep."
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository for partition planning
+        if: steps.gate.outputs.should_run == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.gate.outputs.head_sha }}
+          submodules: ${{ inputs.submodules && 'recursive' || 'false' }}
+          fetch-depth: 1
+
+      - name: Resolve project slug & Rust toolchain
+        id: meta
+        if: steps.gate.outputs.should_run == 'true'
+        shell: bash
+        env:
+          IN_SLUG: ${{ inputs.project_slug }}
+          IN_TOOLCHAIN: ${{ inputs.rust_toolchain }}
+        run: |
+          set -euo pipefail
+          SLUG="${IN_SLUG:-${GITHUB_REPOSITORY#*/}}"
+          TOOLCHAIN="${IN_TOOLCHAIN}"
+          if [ -z "$TOOLCHAIN" ] && [ -f rust-toolchain.toml ]; then
+            TOOLCHAIN="$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml","rb")).get("toolchain",{}).get("channel",""))' 2>/dev/null || true)"
+          fi
+          TOOLCHAIN="${TOOLCHAIN:-stable}"
+          echo "slug=${SLUG}" >> "$GITHUB_OUTPUT"
+          echo "toolchain=${TOOLCHAIN}" >> "$GITHUB_OUTPUT"
+
+      - name: Build full test partition matrix
+        id: plan
+        if: steps.gate.outputs.should_run == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/pengjiaxusz/pengj-templates/main/tools/install.sh | bash
+          export PATH="$HOME/.local/bin:$PATH"
+          MATRIX="$(pengj-templates-cli test-part plan --dir . --force-all --format gha-matrix)"
+          echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+          COUNT="$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1]).get("include",[])))' "$MATRIX")"
+          if [ "$COUNT" -gt 0 ]; then
+            echo "has_matrix=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_matrix=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  sweep-linux:
+    name: sweep-linux-${{ matrix.name }}
+    needs: check-watermark
+    if: needs.check-watermark.outputs.should_run == 'true' && needs.check-watermark.outputs.has_matrix == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.partition_timeout_minutes }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.check-watermark.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check-watermark.outputs.head_sha }}
+          submodules: ${{ inputs.submodules && 'recursive' || 'false' }}
+
+      - name: Install apt dependencies
+        if: inputs.extra_apt_packages != '' || matrix.apt_packages != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKGS="${{ inputs.extra_apt_packages }} ${{ matrix.apt_packages }}"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends $PKGS
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ needs.check-watermark.outputs.toolchain }}
+
+      - name: Rust dependency cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ needs.check-watermark.outputs.slug }}-sweep-linux-${{ matrix.partition }}
+          save-if: "true"
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Install cargo-nextest & pengj-templates-cli
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+          curl -fsSL https://raw.githubusercontent.com/pengjiaxusz/pengj-templates/main/tools/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run full partition tests
+        shell: bash
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: ${{ secrets.SCCACHE_BUCKET == '' && 'true' || 'false' }}
+          SCCACHE_BUCKET: ${{ secrets.SCCACHE_BUCKET }}
+          SCCACHE_ENDPOINT: ${{ secrets.SCCACHE_ENDPOINT }}
+          SCCACHE_REGION: ${{ secrets.SCCACHE_REGION }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "${{ inputs.with_doc }}" = "true" ]; then
+            EXTRA_ARGS+=(--with-doc)
+          fi
+          if [ -n "${{ matrix.shard_arg }}" ]; then
+            pengj-templates-cli test-part run --dir . --partition "${{ matrix.partition }}" --profile ci "${EXTRA_ARGS[@]}" -- ${{ matrix.shard_arg }}
+          else
+            pengj-templates-cli test-part run --dir . --partition "${{ matrix.partition }}" --profile ci "${EXTRA_ARGS[@]}"
+          fi
+
+  sweep-windows:
+    name: sweep-windows-full
+    needs: check-watermark
+    if: needs.check-watermark.outputs.should_run == 'true' && inputs.run_windows == true
+    runs-on: windows-2025
+    timeout-minutes: ${{ inputs.partition_timeout_minutes }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check-watermark.outputs.head_sha }}
+          submodules: ${{ inputs.submodules && 'recursive' || 'false' }}
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ needs.check-watermark.outputs.toolchain }}
+
+      - name: Rust dependency cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ needs.check-watermark.outputs.slug }}-sweep-windows
+          save-if: "true"
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Install cargo-nextest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $binDir = Join-Path ($env:CARGO_HOME ?? (Join-Path $env:USERPROFILE '.cargo')) 'bin'
+          New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+          $zip = Join-Path $env:TEMP 'cargo-nextest.zip'
+          Invoke-WebRequest -Uri 'https://get.nexte.st/latest/windows' -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $binDir -Force
+
+      - name: Run Windows full / GUI / E2E tests
+        shell: pwsh
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: ${{ secrets.SCCACHE_BUCKET == '' && 'true' || 'false' }}
+          SCCACHE_BUCKET: ${{ secrets.SCCACHE_BUCKET }}
+          SCCACHE_ENDPOINT: ${{ secrets.SCCACHE_ENDPOINT }}
+          SCCACHE_REGION: ${{ secrets.SCCACHE_REGION }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          WIN_COMMANDS: ${{ inputs.windows_commands }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:WIN_COMMANDS.Trim()) {
+            foreach ($line in ($env:WIN_COMMANDS -split "`r?`n")) {
+              $cmd = $line.Trim()
+              if ($cmd -and -not $cmd.StartsWith('#')) {
+                Write-Host "+ $cmd"
+                Invoke-Expression $cmd
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              }
+            }
+          } else {
+            cargo nextest run --workspace --profile ci
+          }
+
+  finalize:
+    name: finalize-watermark-and-issue
+    needs: [check-watermark, sweep-linux, sweep-windows]
+    if: always() && needs.check-watermark.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Update CI_FULL_GREEN_SHA or track regression issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.check-watermark.outputs.head_sha }}
+          LAST_GREEN: ${{ needs.check-watermark.outputs.last_green_sha }}
+          LINUX_RES: ${{ needs.sweep-linux.result }}
+          WIN_RES: ${{ needs.sweep-windows.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          OK="true"
+          if [ "$LINUX_RES" != "success" ] && [ "$LINUX_RES" != "skipped" ]; then OK="false"; fi
+          if [ "$WIN_RES" != "success" ] && [ "$WIN_RES" != "skipped" ]; then OK="false"; fi
+
+          EXISTING="$(gh issue list --repo "$REPO" --label "ci:main-red" --state open --json number --jq '.[0].number // empty' || true)"
+
+          if [ "$OK" = "true" ]; then
+            gh variable set CI_FULL_GREEN_SHA --repo "$REPO" --body "$HEAD_SHA" || echo "::warning::Unable to write CI_FULL_GREEN_SHA variable (check actions:write permission)"
+            if [ -n "$EXISTING" ]; then
+              gh issue close "$EXISTING" --repo "$REPO" --comment "Scheduled Full Sweep passed at \`${HEAD_SHA:0:12}\` (${RUN_URL}). Watermark \`CI_FULL_GREEN_SHA\` updated."
+            fi
+            exit 0
+          fi
+
+          gh label create "ci:main-red" --repo "$REPO" --color "D93F0B" --description "Default branch failed scheduled full sweep" 2>/dev/null || true
+          RANGE_TEXT=""
+          if [ -n "$LAST_GREEN" ]; then
+            RANGE_TEXT="$(gh api "repos/${REPO}/compare/${LAST_GREEN}...${HEAD_SHA}" --jq '.commits[] | "- `" + .sha[0:8] + "` " + (.commit.message | split("\n")[0])' 2>/dev/null || true)"
+          fi
+          BODY=$(cat <<EOF
+          定时全量巡检（Scheduled Full Sweep）在默认分支 \`${HEAD_SHA:0:12}\` 失败。
+
+          - **运行链接**：${RUN_URL}
+          - **Linux 全量结果**：\`${LINUX_RES}\`
+          - **Windows 全量结果**：\`${WIN_RES}\`
+          - **上次绿灯水位线**：\`${LAST_GREEN:-<none>}\`
+
+          ### 嫌疑提交区间（\`${LAST_GREEN:-<init>}..${HEAD_SHA:0:12}\`）
+          ${RANGE_TEXT:-（无法自动获取对比区间，请查看 Run 日志）}
+          EOF
+          )
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --repo "$REPO" --body "$BODY"
+          else
+            gh issue create --repo "$REPO" --title "ci(sweep): 主分支定时全量巡检失败" --label "ci:main-red" --body "$BODY"
+          fi
+          exit 1

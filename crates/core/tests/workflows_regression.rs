@@ -206,6 +206,14 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(!live_devbox.contains("Optional one-time startup command"));
     assert!(!live_devbox.contains("  STARTUP_CMD:"));
     assert!(live_devbox.contains("IN_STARTUP_CMD"));
+
+    let sweep = std::fs::read_to_string(wf_dir.join("scheduled-full-sweep-reusable.yml"))
+        .expect("缺少 scheduled-full-sweep-reusable.yml");
+    assert!(sweep.contains("workflow_call:"));
+    assert!(sweep.contains("CI_FULL_GREEN_SHA"));
+    assert!(sweep.contains("test-part plan --dir . --force-all --format gha-matrix"));
+    assert!(sweep.contains("ci:main-red"));
+    assert!(sweep.contains("actions/checkout@v7"));
 }
 
 #[test]
@@ -248,6 +256,28 @@ fn rust_ci_template_renders_reusable_callers_in_both_languages() {
         );
         assert!(adhoc_yml.contains("adhoc-${{ github.run_id }}"));
         assert!(adhoc_yml.contains("cancel-in-progress: false"));
+
+        let sweep_yml =
+            std::fs::read_to_string(proj.join(".github/workflows/scheduled-full-sweep.yml"))
+                .expect("应生成 .github/workflows/scheduled-full-sweep.yml");
+        assert!(
+            sweep_yml.contains(
+                "pengjiaxusz/pengj-templates/.github/workflows/scheduled-full-sweep-reusable.yml@main"
+            ),
+            "rust-ci 模板 scheduled-full-sweep.yml 应引用上游可复用工作流"
+        );
+        assert!(sweep_yml.contains("*/30 * * * *"));
+
+        let warmer_yml =
+            std::fs::read_to_string(proj.join(".github/workflows/cache-warmer.yml"))
+                .expect("应生成 .github/workflows/cache-warmer.yml");
+        assert!(
+            warmer_yml.contains(
+                "pengjiaxusz/pengj-templates/.github/workflows/cache-warmer-reusable.yml@main"
+            ),
+            "rust-ci 模板 cache-warmer.yml 应引用上游可复用工作流"
+        );
+        assert!(warmer_yml.contains("Cargo.lock"));
 
         let cleanup_yml = std::fs::read_to_string(proj.join(".github/workflows/cache-cleanup.yml"))
             .expect("应生成 .github/workflows/cache-cleanup.yml");

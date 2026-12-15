@@ -4,9 +4,19 @@ description: >-
 {% if options["skill_lang"] == "en" %}
   Verification routing across local machines, low-memory No-Build virtual environments, high-performance remote PC Dagu runners (default when configured: Windows + WSL2 Linux, skipping slow cloud CI), public GitHub Actions CI, private same-org ci-worker forks, and lightweight ad-hoc / prototype runs. Enforces strict No-Build guardrails (RAM <= 4 GiB or avail < 3 GiB: forbid local cargo check/clippy/test).
   Triggers: verify, check, test, ci, ci-worker, adhoc, prototype, low memory, no-build, sandbox, remote ci, dagu, pc1, github actions.
+### E. Three-Beat Verification Rhythm (PR Fast Gate + Scheduled Full Sweep)
+- **Beat 1 — Inner Loop (5-15s)**: Run targeted `cargo nextest run --profile fast -p <crate> -E 'test(<module>)'` inside the warm DevBox during edit-debug cycles.
+- **Beat 2 — PR Fast Gate (30-90s)**: Before pushing/merging a PR, run `just test-pr` (exact affected crates + optional `[[module_filter]]` under `[profile.pr]`, skipping `slow_`/`gui_`/`e2e_` while auto-running PR-modified test files via `default`) + `just clippy-affected` + `cargo fmt --all -- --check` + `just gate-check`. Run `pengj-templates-cli target prune --auto --dir .` on worker release when disk pressure rises so hot dependency caches stay intact.
+- **Beat 3 — Background Scheduled Full Sweep (every 30m, zero wait)**: `scheduled-full-sweep.yml` checks `CI_FULL_GREEN_SHA` first (exiting in ~5s when unchanged) and fans out full headless + GUI + E2E suites across parallel workers when new commits land on the default branch. Open `ci:main-red` issues signal main-branch regressions to active agents.
+
 {% else %}
   跨本机、低内存免编译虚拟机、高性能 PC Dagu 节点（已配置时默认首选，直替慢速云端 CI 跑 Windows + WSL2 Linux 双环境）、公开仓库 GitHub Actions CI、私有仓库同组织 ci-worker 代理仓及轻量 Ad-hoc / Prototype 临时运行的统一验证路由规范。在免编译环境（总内存 <= 4 GiB 或可用内存 < 3 GiB）下严禁本地跑 cargo check/clippy/test。
   Triggers: verify, check, test, ci, ci-worker, adhoc, prototype, 低内存, 免编译, 沙盒, 远程验证, dagu, pc1, github actions.
+### E. Agent 三拍验证节奏（PR 快测门禁 + 30 分钟定时全量巡检）
+- **第一拍 · 内循环（5～15 秒）**：改码调错期间在热机内只跑定向单测 `cargo nextest run --profile fast -p <crate> -E 'test(<module>)'`，不跑无关用例。
+- **第二拍 · PR 快测门禁（30～90 秒）**：合并前运行 `just test-pr`（精确受影响 crate 与可选 `[[module_filter]]`、`[profile.pr]` 跳过 `slow_`/`gui_`/`e2e_`，同时自动以 `default` 档显式放行本次 PR 新增/修改的测试）+ `just clippy-affected` + `cargo fmt --all -- --check` + `just gate-check`。归还热机前可顺手执行 `pengj-templates-cli target prune --auto --dir .`，清掉陈旧增量会话并保住热依赖缓存。
+- **第三拍 · 后台主干定时全量（每 30 分钟，零等待）**：`scheduled-full-sweep.yml` 先比对 `CI_FULL_GREEN_SHA`（无新提交 5 秒退出），有新提交时并行拉满多台热机跑完全量无头 + GUI + E2E 测试；变红时自动维护唯一 `ci:main-red` 追踪 Issue 供后续 Agent 感知。
+
 {% endif %}
 ---
 
