@@ -31,7 +31,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
-use pengj_updater::{
+use unbound_updater_core::{
     ArchiveExtractor, InstallLayout, MemoryArchiveExtractor, MemoryReleaseSource, PlatformTarget,
     ReleaseMetadata, ReleaseSource, SemVer, SystemArchiveExtractor, UpdateConfig, UpdateError,
     UpdateReport, UpdateResult, UpdaterEngine, VersionPolicy,
@@ -243,7 +243,7 @@ fn from_release(layout: &Layout, current: &SemVer, options: &Options) -> anyhow:
     Ok(())
 }
 
-/// 委托 `pengj_updater::UpdaterEngine` 执行校验、解压与 `bin/<exe>` + `templates/` 原子切换。
+/// 委托 `unbound_updater_core::UpdaterEngine` 执行校验、解压与 `bin/<exe>` + `templates/` 原子切换。
 fn execute_release_update<S: ReleaseSource, E: ArchiveExtractor>(
     source: S,
     extractor: E,
@@ -657,7 +657,7 @@ fn closing_hint() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pengj_updater::{CHECKSUM_MANIFEST_NAME, ChecksumVerifier, sanitize_relative_path};
+    use unbound_updater_core::{CHECKSUM_MANIFEST_NAME, ChecksumVerifier, sanitize_relative_path};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     struct TestDir(PathBuf);

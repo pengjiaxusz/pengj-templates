@@ -2,11 +2,11 @@
 name: delta-release
 description: >-
 {% if options["skill_lang"] | default("zh") == "en" %}
-  Incremental update packaging and delivery using `pengj-updater` and static `update-manifest.json` (Schema v1). Covers configuring `.pengj-templates/delta-release.toml` and `[release.delta]` in `.pengj-templates/ci-worker.toml`, immutable component URL reuse, sliding-window pure-Rust bsdiff patches, local `just delta-pack` / `just delta-verify` workflows, client integration, and the flat app-root directory layout contract for custom packagers. Use when enabling incremental updates, configuring delta releases, reducing release download bandwidth, or integrating custom installers with `pengj-updater`.
-  Triggers: delta-release, delta update, incremental update, update-manifest, pengj-updater, bsdiff, immutable components, sliding window, delta-pack, delta-verify, delta_root.
+  Incremental update packaging and delivery using `unbound-updater` and static `update-manifest.json` (Schema v1). Covers configuring `.pengj-templates/delta-release.toml` and `[release.delta]` in `.pengj-templates/ci-worker.toml`, immutable component URL reuse, sliding-window pure-Rust bsdiff patches, local `just delta-pack` / `just delta-verify` workflows, client integration, and the flat app-root directory layout contract for custom packagers. Use when enabling incremental updates, configuring delta releases, reducing release download bandwidth, or integrating custom installers with `unbound-updater`.
+  Triggers: delta-release, delta update, incremental update, update-manifest, unbound-updater, bsdiff, immutable components, sliding window, delta-pack, delta-verify, delta_root.
 {% else %}
-  基于 `pengj-updater` 与静态 `update-manifest.json`（Schema v1）的增量更新打包与发布。涵盖配置 `.pengj-templates/delta-release.toml` 与 `.pengj-templates/ci-worker.toml` 的 `[release.delta]`、不可变组件跨版本 URL 复用、滑动窗口纯 Rust bsdiff 差分补丁、本地 `just delta-pack` / `just delta-verify` 工作流、客户端接入，以及自研打包工具的扁平目录布局契约。当需要启用增量更新、降低发版下载流量、排查差分补丁或让自研安装器接入 `pengj-updater` 时使用。
-  Triggers: delta-release, 增量更新, 差分更新, 增量发布, update-manifest, pengj-updater, bsdiff, 不可变组件, 滑动窗口, delta-pack, delta-verify, delta_root.
+  基于 `unbound-updater` 与静态 `update-manifest.json`（Schema v1）的增量更新打包与发布。涵盖配置 `.pengj-templates/delta-release.toml` 与 `.pengj-templates/ci-worker.toml` 的 `[release.delta]`、不可变组件跨版本 URL 复用、滑动窗口纯 Rust bsdiff 差分补丁、本地 `just delta-pack` / `just delta-verify` 工作流、客户端接入，以及自研打包工具的扁平目录布局契约。当需要启用增量更新、降低发版下载流量、排查差分补丁或让自研安装器接入 `unbound-updater` 时使用。
+  Triggers: delta-release, 增量更新, 差分更新, 增量发布, update-manifest, unbound-updater, bsdiff, 不可变组件, 滑动窗口, delta-pack, delta-verify, delta_root.
 {% endif %}
 ---
 
@@ -14,7 +14,7 @@ description: >-
 {% if options["skill_lang"] | default("zh") == "en" %}
 # delta-release — incremental update packaging & delivery
 
-This project uses the `delta-release` layer together with `pengj-updater` to deliver incremental updates over pure static hosting (GitHub Releases, static CDNs, or object storage mirrors) with zero dynamic update server.
+This project uses the `delta-release` layer together with `unbound-updater` to deliver incremental updates over pure static hosting (GitHub Releases, static CDNs, or object storage mirrors) with zero dynamic update server.
 
 ## Architecture at a glance
 
@@ -51,9 +51,9 @@ commands = ["cargo build --release"]
 assets = ["dist/myapp-windows-x64.zip"]
 ```
 
-## Local packing & verification (`just` + `pengj-updater`)
+## Local packing & verification (`just` + `unbound-updater`)
 
-Install `pengj-updater` on `PATH`, then use the layer's `just` recipes:
+Install `unbound-updater` on `PATH`, then use the layer's `just` recipes:
 
 ```sh
 # Pack a baseline or incremental release (pass --prev-manifest / --prev-dir for deltas)
@@ -71,9 +71,9 @@ just delta-verify target/delta-out/update-manifest.json --assets-dir target/delt
 just delta-verify target/delta-out/update-manifest.json --app-dir dist/myapp-linux-x64
 ```
 
-For low-level single-file patch testing, `pengj-updater` also exposes `generate-delta` and `apply-delta`.
+For low-level single-file patch testing, `unbound-updater` also exposes `generate-delta` and `apply-delta`.
 
-## Client integration (`pengj-updater`)
+## Client integration (`unbound-updater`)
 
 1. Fetch `update-manifest.json` (stripping auth headers on cross-origin redirects) and validate `schema_version == 1`, platform/channel, safe relative paths, and optional Ed25519 signature.
 2. Compute `UpdatePlan` (`Skip` / `ApplyDelta` / `DownloadFull` / `Remove`) by hashing files in the local application root.
@@ -83,14 +83,14 @@ For low-level single-file patch testing, `pengj-updater` also exposes `generate-
 
 ## Directory layout contract for custom packagers
 
-- `pengj-updater` is decoupled from MSI, NSIS, Inno Setup, or DEB metadata: it operates solely on a **flat, relative-path application root** (`delta_root`).
+- `unbound-updater` is decoupled from MSI, NSIS, Inno Setup, or DEB metadata: it operates solely on a **flat, relative-path application root** (`delta_root`).
 - Every path in `files` and `removed_files` must be a normalized safe relative path — absolute paths, `..` traversal, and symlinks escaping the app root are rejected.
 - Any portable archive or custom installer that unpacks into a standard application root can consume the protocol directly.
 - System-managed packages (such as Linux `.deb` managed by `dpkg`) should continue upgrading through the system package manager rather than mutating system directories in-place.
 {% else %}
 # delta-release —— 增量更新打包与发布
 
-本项目通过 `delta-release` 模板层与 `pengj-updater` 引擎，在纯静态托管（GitHub Releases、静态 CDN 或对象存储镜像，零自建动态服务端）下实现增量更新发布。
+本项目通过 `delta-release` 模板层与 `unbound-updater` 引擎，在纯静态托管（GitHub Releases、静态 CDN 或对象存储镜像，零自建动态服务端）下实现增量更新发布。
 
 ## 核心机制速览
 
@@ -127,9 +127,9 @@ commands = ["cargo build --release"]
 assets = ["dist/myapp-windows-x64.zip"]
 ```
 
-## 本地打包与校验（`just` + `pengj-updater`）
+## 本地打包与校验（`just` + `unbound-updater`）
 
-确保 `PATH` 中已安装 `pengj-updater`，直接使用本层提供的 `just` 配方：
+确保 `PATH` 中已安装 `unbound-updater`，直接使用本层提供的 `just` 配方：
 
 ```sh
 # 生成基线或增量更新清单（生成差分时追加 --prev-manifest 与 --prev-dir）
@@ -147,9 +147,9 @@ just delta-verify target/delta-out/update-manifest.json --assets-dir target/delt
 just delta-verify target/delta-out/update-manifest.json --app-dir dist/myapp-linux-x64
 ```
 
-如需单独测试单文件差分生成与还原，可直接调用 `pengj-updater generate-delta` 与 `pengj-updater apply-delta`。
+如需单独测试单文件差分生成与还原，可直接调用 `unbound-updater generate-delta` 与 `unbound-updater apply-delta`。
 
-## 客户端接入 `pengj-updater`
+## 客户端接入 `unbound-updater`
 
 1. 拉取 `update-manifest.json`（跨域重定向剥离认证头），校验 `schema_version == 1`、平台/通道、相对路径安全及可选 Ed25519 签名。
 2. 扫描本地应用根目录计算各文件 SHA-256，生成逐文件 `UpdatePlan`（`Skip` / `ApplyDelta` / `DownloadFull` / `Remove`）。

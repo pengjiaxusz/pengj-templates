@@ -164,7 +164,7 @@ on:
         description: "安装 pengj-updater CLI 的 Git 仓库地址"
         required: false
         type: string
-        default: "https://github.com/pengjiaxusz/pengj-updater.git"
+        default: "https://github.com/unbound-ui/unbound-updater.git"
       delta_updater_rev:
         description: "安装 pengj-updater CLI 的 Git 引用（分支/标签/提交）"
         required: false

@@ -150,7 +150,7 @@ fn release_manual_reusable_inputs_are_optional_and_backward_compatible() {
             "delta_updater_repo",
             "required: false",
             "type: string",
-            "default: \"https://github.com/pengjiaxusz/pengj-updater.git\"",
+            "default: \"https://github.com/unbound-ui/unbound-updater.git\"",
         ),
         (
             "delta_updater_rev",

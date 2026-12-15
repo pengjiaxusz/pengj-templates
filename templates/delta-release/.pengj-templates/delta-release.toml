@@ -6,7 +6,7 @@
 # the configuration values below belong to this project and are never overwritten.
 #
 # How it works:
-#   - Uses `pengj-updater` to build static, tool-agnostic `update-manifest.json` (Schema v1)
+#   - Uses `unbound-updater` to build static, tool-agnostic `update-manifest.json` (Schema v1)
 #     files for GitHub Releases or any static CDN / mirror (plain HTTP GET only).
 #   - Unchanged heavy components listed in `immutable_components` reuse their original
 #     content-addressed release URLs across releases (zero duplicate upload or download).
@@ -36,7 +36,7 @@
 # 【本块由模板托管】update 只替换 START/END 之间的说明，块以下的配置值归项目所有，永不被覆盖。
 #
 # 工作方式：
-#   - 基于 `pengj-updater` 生成与具体打包工具解耦的静态 `update-manifest.json`（Schema v1），
+#   - 基于 `unbound-updater` 生成与具体打包工具解耦的静态 `update-manifest.json`（Schema v1），
 #     纯普通 HTTP GET 分发，兼容 GitHub Releases 及任意静态 CDN / 加速镜像。
 #   - 列入 `immutable_components` 的重型组件在内容未变化时跨版本复用首次发布时的不可变 URL，
 #     发布端零重复上传、客户端哈希命中零重复下载。
