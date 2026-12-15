@@ -32,6 +32,12 @@ const NEXTEST_LINUX_ARM64_URL: &str = "https://get.nexte.st/0.9/linux-arm";
 const NEXTEST_MACOS_URL: &str = "https://get.nexte.st/0.9/mac";
 const NEXTEST_WINDOWS_URL: &str = "https://get.nexte.st/0.9/windows";
 
+/// `cargo-hakari` 官方预编译归档地址（绝不走 `cargo install` 源码编译）
+const HAKARI_LINUX_X86_64_URL: &str = "https://github.com/guppy-rs/guppy/releases/download/cargo-hakari-0.9.39/cargo-hakari-0.9.39-x86_64-unknown-linux-gnu.tar.gz";
+const HAKARI_LINUX_ARM64_URL: &str = "https://github.com/guppy-rs/guppy/releases/download/cargo-hakari-0.9.39/cargo-hakari-0.9.39-aarch64-unknown-linux-gnu.tar.gz";
+const HAKARI_MACOS_URL: &str = "https://github.com/guppy-rs/guppy/releases/download/cargo-hakari-0.9.39/cargo-hakari-0.9.39-universal-apple-darwin.tar.gz";
+const HAKARI_WINDOWS_URL: &str = "https://github.com/guppy-rs/guppy/releases/download/cargo-hakari-0.9.39/cargo-hakari-0.9.39-x86_64-pc-windows-msvc.zip";
+
 /// 当环境变量 `GITHUB_PATH` 存在时，幂等追加工具目录到 `GITHUB_PATH` 文件（不重复写入）。
 ///
 /// 返回 `Ok(true)` 表示本次实际追加了新目录，`Ok(false)` 表示未设置 `GITHUB_PATH` 或该目录已存在。
@@ -1187,6 +1193,179 @@ pub(crate) fn execute_nextest(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> Se
     }
 }
 
+/// 根据目标平台与架构推导 `cargo-hakari` 官方预编译归档地址。
+pub(crate) fn hakari_archive_url(os: SetupOs, env: &dyn SetupEnv) -> &'static str {
+    match os {
+        SetupOs::Linux => {
+            let arch = env
+                .probe_command_version("uname", &["-m"])
+                .unwrap_or_default();
+            match arch.trim() {
+                "aarch64" | "arm64" => HAKARI_LINUX_ARM64_URL,
+                _ => HAKARI_LINUX_X86_64_URL,
+            }
+        }
+        SetupOs::MacOs => HAKARI_MACOS_URL,
+        SetupOs::Windows => HAKARI_WINDOWS_URL,
+    }
+}
+
+/// 执行 `hakari` 步骤：下载官方预编译归档并解压到 Cargo bin 目录（不走源码编译），
+/// 完成后幂等追加该目录到 `GITHUB_PATH`。
+pub(crate) fn execute_hakari(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
+    if let Some(ver) = env.probe_command_version("cargo-hakari", &["--version"]) {
+        let trimmed = ver.strip_prefix("cargo-hakari ").unwrap_or(&ver).trim();
+        return SetupStep {
+            id: "hakari".to_string(),
+            category: "tool".to_string(),
+            status: SetupStatus::Skipped,
+            summary: match lang {
+                Lang::Zh => format!("cargo-hakari 已安装（{trimmed}），跳过"),
+                Lang::En => format!("cargo-hakari already installed ({trimmed}); skipped"),
+            },
+            detail: None,
+            remedy: None,
+        };
+    }
+
+    let bin_dir = cargo_bin_dir_for_os(os, env);
+    let url = hakari_archive_url(os, env);
+
+    match os {
+        SetupOs::Linux | SetupOs::MacOs => {
+            let quoted_dir = shell_single_quote(&bin_dir);
+            let tmp_prefix = unix_exec_tmpdir_prefix(env);
+            let script = format!(
+                "{tmp_prefix}mkdir -p {quoted_dir} && curl -LsSf {url} | tar zxf - -C {quoted_dir}"
+            );
+            let spec = CommandSpec::new("sh", &["-c", &script]);
+            let manual = match lang {
+                Lang::Zh => format!(
+                    "手动安装：mkdir -p ~/.cargo/bin && curl -LsSf {url} | tar zxf - -C ~/.cargo/bin"
+                ),
+                Lang::En => format!(
+                    "manual install: mkdir -p ~/.cargo/bin && curl -LsSf {url} | tar zxf - -C ~/.cargo/bin"
+                ),
+            };
+            match env.run_command(&spec) {
+                Ok(out) if out.success => {
+                    let gh_note = record_github_path_note(env, &bin_dir, lang);
+                    SetupStep {
+                        id: "hakari".to_string(),
+                        category: "tool".to_string(),
+                        status: SetupStatus::Installed,
+                        summary: match lang {
+                            Lang::Zh => "已通过官方预编译包安装 cargo-hakari".to_string(),
+                            Lang::En => "installed cargo-hakari via official prebuilt archive"
+                                .to_string(),
+                        },
+                        detail: Some(join_detail(
+                            match lang {
+                                Lang::Zh => format!("安装目录：{bin_dir}；归档：{url}"),
+                                Lang::En => format!("install directory: {bin_dir}; archive: {url}"),
+                            },
+                            gh_note,
+                        )),
+                        remedy: None,
+                    }
+                }
+                Ok(out) => failed_step(
+                    "hakari",
+                    "tool",
+                    match lang {
+                        Lang::Zh => "安装 cargo-hakari 失败".to_string(),
+                        Lang::En => "failed to install cargo-hakari".to_string(),
+                    },
+                    format_cmd_failure(lang, "cargo-hakari download", &out),
+                    manual,
+                ),
+                Err(err) => failed_step(
+                    "hakari",
+                    "tool",
+                    match lang {
+                        Lang::Zh => "安装 cargo-hakari 失败".to_string(),
+                        Lang::En => "failed to install cargo-hakari".to_string(),
+                    },
+                    format_io_error(lang, "sh", &err),
+                    manual,
+                ),
+            }
+        }
+        SetupOs::Windows => {
+            let ps_dir = bin_dir.replace('\'', "''");
+            let ps_cmd = format!(
+                "$ErrorActionPreference = 'Stop'; $dest = '{ps_dir}'; New-Item -ItemType Directory -Force -Path $dest | Out-Null; $zip = Join-Path ([System.IO.Path]::GetTempPath()) ('cargo-hakari-' + [guid]::NewGuid().ToString('N') + '.zip'); try {{ Invoke-WebRequest -Uri '{url}' -OutFile $zip; Expand-Archive -Path $zip -DestinationPath $dest -Force }} finally {{ Remove-Item -Force -ErrorAction SilentlyContinue $zip }}"
+            );
+            let shell = if env.has_command("pwsh") {
+                "pwsh"
+            } else {
+                "powershell"
+            };
+            let spec = CommandSpec::new(
+                shell,
+                &[
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-Command",
+                    &ps_cmd,
+                ],
+            );
+            let manual = match lang {
+                Lang::Zh => format!(
+                    "手动安装：下载 {url} 并解压 cargo-hakari.exe 到 %USERPROFILE%\\.cargo\\bin"
+                ),
+                Lang::En => format!(
+                    "manual install: download {url} and extract cargo-hakari.exe to %USERPROFILE%\\.cargo\\bin"
+                ),
+            };
+            match env.run_command(&spec) {
+                Ok(out) if out.success => {
+                    let gh_note = record_github_path_note(env, &bin_dir, lang);
+                    SetupStep {
+                        id: "hakari".to_string(),
+                        category: "tool".to_string(),
+                        status: SetupStatus::Installed,
+                        summary: match lang {
+                            Lang::Zh => "已通过官方预编译包安装 cargo-hakari".to_string(),
+                            Lang::En => "installed cargo-hakari via official prebuilt archive"
+                                .to_string(),
+                        },
+                        detail: Some(join_detail(
+                            match lang {
+                                Lang::Zh => format!("安装目录：{bin_dir}；归档：{url}"),
+                                Lang::En => format!("install directory: {bin_dir}; archive: {url}"),
+                            },
+                            gh_note,
+                        )),
+                        remedy: None,
+                    }
+                }
+                Ok(out) => failed_step(
+                    "hakari",
+                    "tool",
+                    match lang {
+                        Lang::Zh => "安装 cargo-hakari 失败".to_string(),
+                        Lang::En => "failed to install cargo-hakari".to_string(),
+                    },
+                    format_cmd_failure(lang, "cargo-hakari download", &out),
+                    manual,
+                ),
+                Err(err) => failed_step(
+                    "hakari",
+                    "tool",
+                    match lang {
+                        Lang::Zh => "安装 cargo-hakari 失败".to_string(),
+                        Lang::En => "failed to install cargo-hakari".to_string(),
+                    },
+                    format_io_error(lang, shell, &err),
+                    manual,
+                ),
+            }
+        }
+    }
+}
+
 /// 受支持的 Linux 系统包管理器
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LinuxPkgManager {
@@ -1398,7 +1577,7 @@ fn cargo_bin_dir_for_os(os: SetupOs, env: &dyn SetupEnv) -> String {
             let trimmed = home.to_string_lossy().trim_end_matches('\\').to_string();
             format!(r"{trimmed}\.cargo\bin")
         }
-        (SetupOs::Windows, None) => r"%USERPROFILE%\.cargo\bin".to_string(),
+        (SetupOs::Windows, None) => r"%USERPROFILE%\\.cargo\\bin".to_string(),
         (SetupOs::Linux | SetupOs::MacOs, Some(home)) => {
             let trimmed = home.to_string_lossy().trim_end_matches('/').to_string();
             format!("{trimmed}/.cargo/bin")
@@ -2204,7 +2383,7 @@ mod tests {
         assert_eq!(cmds_mac.len(), 1);
         assert!(cmds_mac[0].args[1].contains(NEXTEST_MACOS_URL));
 
-        // 4. Windows（PowerShell 下载 zip 解压到 %USERPROFILE%\.cargo\bin 并写入 GITHUB_PATH）
+        // 4. Windows（PowerShell 下载 zip 解压到 %USERPROFILE%\\.cargo\\bin 并写入 GITHUB_PATH）
         let gh_win = PathBuf::from(r"C:\Temp\nextest_gh_path");
         let env_win = FakeSetupEnv::new(SetupOs::Windows)
             .with_command("pwsh", "PowerShell 7.4.6")

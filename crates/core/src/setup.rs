@@ -1053,6 +1053,7 @@ fn build_setup_plan(
     // 4. rust / rust-workspace 层（含强制测试运行器 nextest，以及 Linux 且启用 use_lld 时的 lld）
     // 在免编译（no_build）轻量云端沙箱环境下跳过重型工具链、nextest 与 lld 安装。
     let has_rust = has_layer(manifest, "rust") || has_layer(manifest, "rust-workspace");
+    let has_hakari = root.join(".config").join("hakari.toml").is_file();
     if has_rust {
         if no_build {
             steps.push(skip_no_build_step("rust", "Rust", no_build_reason, lang));
@@ -1062,12 +1063,23 @@ fn build_setup_plan(
                 no_build_reason,
                 lang,
             ));
+            if has_hakari {
+                steps.push(skip_no_build_step(
+                    "hakari",
+                    "cargo-hakari",
+                    no_build_reason,
+                    lang,
+                ));
+            }
             if os == SetupOs::Linux && uses_lld(manifest) {
                 steps.push(skip_no_build_step("lld", "ld.lld", no_build_reason, lang));
             }
         } else {
             steps.push(plan_rust(root, os, env, lang));
             steps.push(plan_nextest(os, env, lang));
+            if has_hakari {
+                steps.push(plan_hakari(os, env, lang));
+            }
             if os == SetupOs::Linux && uses_lld(manifest) {
                 steps.push(plan_lld(env, lang));
             }
@@ -1495,6 +1507,64 @@ fn plan_nextest(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     }
 }
 
+fn plan_hakari(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
+    if let Some(ver) = env.probe_command_version("cargo-hakari", &["--version"]) {
+        let trimmed = ver.strip_prefix("cargo-hakari ").unwrap_or(&ver).trim();
+        return SetupStep {
+            id: "hakari".to_string(),
+            category: "tool".to_string(),
+            status: SetupStatus::Skipped,
+            summary: match lang {
+                Lang::Zh => format!("cargo-hakari 已安装（{trimmed}），跳过"),
+                Lang::En => format!("cargo-hakari already installed ({trimmed}); skipped"),
+            },
+            detail: None,
+            remedy: None,
+        };
+    }
+
+    let target = match os {
+        SetupOs::Windows => r"%USERPROFILE%\.cargo\bin\cargo-hakari.exe",
+        SetupOs::Linux | SetupOs::MacOs => "~/.cargo/bin/cargo-hakari",
+    };
+    let archive_url = crate::setup_tools::hakari_archive_url(os, env);
+
+    SetupStep {
+        id: "hakari".to_string(),
+        category: "tool".to_string(),
+        status: SetupStatus::Planned,
+        summary: match lang {
+            Lang::Zh => "将安装 cargo-hakari 预编译二进制（工作区依赖特性统一工具）".to_string(),
+            Lang::En => {
+                "will install cargo-hakari prebuilt binary (workspace feature unification tool)"
+                    .to_string()
+            }
+        },
+        detail: Some(match lang {
+            Lang::Zh => {
+                format!("默认路径：{target}；预编译归档：{archive_url}；大致体积：约 5–10 MB")
+            }
+            Lang::En => {
+                format!(
+                    "default path: {target}; prebuilt archive: {archive_url}; approx size: ~5-10 MB"
+                )
+            }
+        }),
+        remedy: Some(match lang {
+            Lang::Zh => {
+                format!(
+                    "手动安装：下载 {archive_url} 并解压到 {target} 所在目录（或 cargo binstall cargo-hakari）"
+                )
+            }
+            Lang::En => {
+                format!(
+                    "manual install: download {archive_url} and extract into the directory of {target} (or `cargo binstall cargo-hakari`)"
+                )
+            }
+        }),
+    }
+}
+
 fn plan_lld(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     if let Some(ver) = env.probe_command_version("ld.lld", &["--version"]) {
         return SetupStep {
@@ -1658,6 +1728,7 @@ fn execute_planned_step(
         "gh" => crate::setup_tools::execute_gh(env, lang),
         "rust" => crate::setup_tools::execute_rust(root, env, lang),
         "nextest" => crate::setup_tools::execute_nextest(env.target_os(), env, lang),
+        "hakari" => crate::setup_tools::execute_hakari(env.target_os(), env, lang),
         "lld" => crate::setup_tools::execute_lld(env, lang),
         "ephemeral" => execute_ephemeral_step(manifest, ephemeral_reason, env, lang, step),
         "doctor-fix" => execute_doctor_fix(root, env, lang),

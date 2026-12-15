@@ -24,6 +24,11 @@ desc = "Rust 下一代测试运行器（cargo binstall cargo-nextest 或 cargo i
 check = ["--version"]
 
 [[required]]
+name = "cargo-hakari"
+desc = "Rust 工作区第三方依赖特性统一工具（pengj-templates-cli setup 自动安装，或 cargo binstall cargo-hakari）"
+check = ["--version"]
+
+[[required]]
 name = "just"
 desc = "任务运行器（cargo install just 或 scoop 安装）"
 check = ["--version"]
