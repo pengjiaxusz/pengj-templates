@@ -1,4 +1,4 @@
 [toolchain]
-channel = "{{ options["channel"] or "nightly" }}"
+channel = "{{ options["channel"] or "nightly-2026-12-15" }}"
 components = ["rustfmt", "clippy"]
 profile = "minimal"

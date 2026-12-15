@@ -8,6 +8,10 @@ members = [
 version = "0.1.0"
 edition = "{{ options["edition"] or "2024" }}"
 
+# {% if options["skill_lang"] | default("zh") == "en" %}Allow Cargo unused_dependencies lint so cargo-hakari workspace-hack crates and member links do not emit false warnings on nightly Cargo.{% else %}放行 Cargo unused_dependencies 检查，避免 cargo-hakari 的 workspace-hack 空壳包与成员依赖在新版 nightly Cargo 下刷出大量误报警。{% endif %}
+[workspace.lints.cargo]
+unused_dependencies = "allow"
+
 {% if options["chinese_programming"] %}
 # {% if options["skill_lang"] == "en" %}Chinese programming: allow CJK identifiers and string literals, disable the related naming lints{% else %}中文编程：允许中文标识符与字符串字面量，关闭相关命名 lint{% endif %}
 [workspace.lints.rust]
