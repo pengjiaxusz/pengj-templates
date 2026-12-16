@@ -20,7 +20,7 @@ Consume structured upstream migration ledgers deterministically whenever a depen
 3. **Supported Upstream Kinds**:
    - `submodule`: local git submodule (`path` + `git diff --name-status --diff-filter=AM <old>..<new> -- docs/migrations/`).
    - `cargo-git`: `Cargo.toml` git dependency (`manifest_path` + GitHub Compare API).
-   - `release-pin`: packaged binary or workflow release version pin (`file` + `pattern` regex + GitHub Compare API).
+   - `release-pin`: packaged binary or workflow release version pin (`path` + `pattern` regex + GitHub Compare API).
 
 ## Downstream Workflow: Consume Migrations & Advance Watermark
 
@@ -120,7 +120,7 @@ node .agents/skills/dependency-migrate/scripts/migration-ledger.mjs lint --dir d
 3. **原生覆盖三类上游接入**：
    - `submodule`：本地 git 子模块（通过 `path` 与 `git diff --name-status --diff-filter=AM <old>..<new> -- docs/migrations/` 提取）。
    - `cargo-git`：`Cargo.toml` Git 依赖锁定（通过 `manifest_path` 与 GitHub Compare API 提取）。
-   - `release-pin`：打包脚本或发布工作流中的二进制版本锁定（通过 `file` + `pattern` 正则与 GitHub Compare API 提取）。
+   - `release-pin`：打包脚本或发布工作流中的二进制版本锁定（通过 `path` + `pattern` 正则与 GitHub Compare API 提取）。
 
 ## 下游流程：消费迁移账本并推进水位线
 

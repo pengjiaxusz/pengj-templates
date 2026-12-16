@@ -331,6 +331,38 @@ export function parseReleasePinRefs(content, sourcePath, selfRepo = "") {
   return deps;
 }
 
+export const TEMPLATES_UPSTREAM_REPO = "pengjiaxusz/pengj-templates";
+export const GH_MAX_BUFFER = 50 * 1024 * 1024;
+
+export function parseTemplateManifest(content, source = ".pengj-templates/manifest.json") {
+  if (typeof content !== "string" || !content.trim()) return [];
+  try {
+    const parsed = JSON.parse(content);
+    if (!parsed || typeof parsed !== "object") return [];
+    const isPengjTemplates =
+      parsed.tool === "pengj-templates" ||
+      (Array.isArray(parsed.layers) && parsed.layers.length > 0);
+    if (!isPengjTemplates) return [];
+    return [
+      {
+        upstream: TEMPLATES_UPSTREAM_REPO,
+        kind: "template",
+        source,
+        ref: typeof parsed.version === "string" ? parsed.version : "",
+      },
+    ];
+  } catch {
+    return [];
+  }
+}
+
+export function isCiWorkerRepo(fullName) {
+  const slug = normalizeRepoSlug(fullName);
+  if (!slug) return false;
+  const repoName = slug.split("/")[1] || "";
+  return /^ci-worker/i.test(repoName);
+}
+
 export function extractDependenciesFromFiles(repoName, filesMap) {
   const findings = [];
   if (!filesMap || typeof filesMap !== "object") return findings;
@@ -338,7 +370,9 @@ export function extractDependenciesFromFiles(repoName, filesMap) {
   for (const [rawPath, content] of Object.entries(filesMap)) {
     if (typeof content !== "string") continue;
     const p = rawPath.replace(/\\/g, "/").replace(/^\.\//, "");
-    if (p === ".gitmodules") {
+    if (p === ".pengj-templates/manifest.json") {
+      findings.push(...parseTemplateManifest(content, p));
+    } else if (p === ".gitmodules") {
       findings.push(...parseGitmodules(content, p));
     } else if (p === ".pengj-templates/subrepo.toml") {
       findings.push(...parseSubrepoToml(content, p));
@@ -363,7 +397,10 @@ export function extractDependenciesFromFiles(repoName, filesMap) {
 // Active repo filtering & graph construction
 // ---------------------------------------------------------------------------
 
-export function filterActiveRepos(repos, { includeArchived = false, includeForks = false } = {}) {
+export function filterActiveRepos(
+  repos,
+  { includeArchived = false, includeForks = false, includeCiWorkers = false } = {}
+) {
   const seen = new Set();
   const out = [];
   for (const r of repos || []) {
@@ -373,6 +410,7 @@ export function filterActiveRepos(repos, { includeArchived = false, includeForks
     if (seen.has(key)) continue;
     if (!includeArchived && r.archived) continue;
     if (!includeForks && r.fork) continue;
+    if (!includeCiWorkers && isCiWorkerRepo(fullName)) continue;
     if (r.disabled) continue;
     seen.add(key);
     out.push({
@@ -744,15 +782,29 @@ export function formatClearanceMarkdown(result) {
 // Live GitHub API discovery via gh CLI
 // ---------------------------------------------------------------------------
 
-function runGhJson(args) {
+export function parseGhJsonOutput(stdout, { flattenPages = false } = {}) {
+  const raw = String(stdout || "").trim();
+  if (!raw) return flattenPages ? [] : null;
+  const parsed = JSON.parse(raw);
+  if (flattenPages && Array.isArray(parsed)) {
+    return parsed.every((page) => Array.isArray(page)) ? parsed.flat() : parsed;
+  }
+  return parsed;
+}
+
+function runGhJson(args, { flattenPages = false } = {}) {
   const res = spawnSync("gh", args, {
     encoding: "utf8",
+    maxBuffer: GH_MAX_BUFFER,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  if (res.error) {
+    throw new Error(`gh ${args.join(" ")} failed: ${res.error.message}`);
+  }
   if (res.status !== 0) {
     throw new Error(`gh ${args.join(" ")} failed: ${(res.stderr || "").trim()}`);
   }
-  return JSON.parse(res.stdout || "null");
+  return parseGhJsonOutput(res.stdout, { flattenPages });
 }
 
 function fetchFileAtBranch(repo, path, branch) {
@@ -796,23 +848,28 @@ function discoverLiveRepos({ allowlist = [], includeArchived = false } = {}) {
       }
     }
   } else {
-    const userRepos = runGhJson([
-      "api",
-      "--paginate",
-      "user/repos?affiliation=owner,organization_member&per_page=100",
-    ]);
+    const userRepos = runGhJson(
+      [
+        "api",
+        "--paginate",
+        "--slurp",
+        "user/repos?affiliation=owner,organization_member&per_page=100",
+      ],
+      { flattenPages: true }
+    );
     if (Array.isArray(userRepos)) rawRepos.push(...userRepos);
 
     try {
-      const orgs = runGhJson(["api", "--paginate", "user/orgs?per_page=100"]);
+      const orgs = runGhJson(["api", "--paginate", "--slurp", "user/orgs?per_page=100"], {
+        flattenPages: true,
+      });
       for (const org of orgs || []) {
         if (!org?.login) continue;
         try {
-          const orgRepos = runGhJson([
-            "api",
-            "--paginate",
-            `orgs/${org.login}/repos?per_page=100`,
-          ]);
+          const orgRepos = runGhJson(
+            ["api", "--paginate", "--slurp", `orgs/${org.login}/repos?per_page=100`],
+            { flattenPages: true }
+          );
           if (Array.isArray(orgRepos)) rawRepos.push(...orgRepos);
         } catch {
           // Ignore orgs without repo read permission.
@@ -823,11 +880,15 @@ function discoverLiveRepos({ allowlist = [], includeArchived = false } = {}) {
     }
   }
 
-  const active = filterActiveRepos(rawRepos, { includeArchived });
+  const active = filterActiveRepos(rawRepos, {
+    includeArchived,
+    includeCiWorkers: allowlist.length > 0,
+  });
   for (const repo of active) {
     const allPaths = listTreePaths(repo.full_name, repo.default_branch);
     const probePaths = allPaths.filter(
       (p) =>
+        p === ".pengj-templates/manifest.json" ||
         p === ".gitmodules" ||
         p === ".pengj-templates/subrepo.toml" ||
         p === ".pengj-templates/migrations.toml" ||
@@ -917,7 +978,10 @@ export async function main(argv = process.argv.slice(2)) {
   if (args.fixtures) {
     const raw = JSON.parse(readFileSync(resolve(args.fixtures), "utf8"));
     const list = Array.isArray(raw) ? raw : raw.repos || [];
-    repos = filterActiveRepos(list, { includeArchived: args.includeArchived });
+    repos = filterActiveRepos(list, {
+      includeArchived: args.includeArchived,
+      includeCiWorkers: args.repos.length > 0,
+    });
     if (args.repos.length > 0) {
       const allow = new Set(args.repos.map((r) => normalizeRepoSlug(r).toLowerCase()));
       repos = repos.filter((r) => allow.has(r.full_name.toLowerCase()));

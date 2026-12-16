@@ -579,19 +579,54 @@ export function resolveSubmoduleRef(repoRoot, subPath) {
   return null;
 }
 
-export function resolveCargoGitRef(cargoTomlContent, repoSlug, packageName = "") {
+export function isHexSha(s) {
+  const trimmed = String(s || "").trim();
+  return trimmed.length >= 7 && trimmed.length <= 40 && /^[0-9a-f]+$/i.test(trimmed);
+}
+
+export function refsMatch(a, b) {
+  const left = String(a || "").trim();
+  const right = String(b || "").trim();
+  if (!left || !right) return false;
+  if (left === right) return true;
+  if (isHexSha(left) && isHexSha(right)) {
+    const ll = left.toLowerCase();
+    const rl = right.toLowerCase();
+    return ll.startsWith(rl) || rl.startsWith(ll);
+  }
+  return false;
+}
+
+export function gitUrlMatchesRepo(url, targetRepo) {
+  const target = String(targetRepo || "").trim().replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "");
+  if (!target) return true;
+  let cleaned = String(url || "").trim().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/\.git$/i, "");
+  let pathPart = cleaned;
+  const schemeIdx = cleaned.indexOf("://");
+  if (schemeIdx !== -1) {
+    const rest = cleaned.slice(schemeIdx + 3);
+    const slashIdx = rest.indexOf("/");
+    pathPart = slashIdx === -1 ? "" : rest.slice(slashIdx + 1);
+  } else {
+    const colonIdx = cleaned.indexOf(":");
+    if (colonIdx !== -1) {
+      pathPart = cleaned.slice(colonIdx + 1);
+    }
+  }
+  return pathPart.replace(/^\/+|\/+$/g, "").toLowerCase() === target.toLowerCase();
+}
+
+function parseCargoGitRefSpec(cargoTomlContent, repoSlug, packageName = "") {
   if (typeof cargoTomlContent !== "string" || !cargoTomlContent.trim()) return null;
-  const normalizedSlug = String(repoSlug || "").toLowerCase().replace(/\.git$/, "");
   const lines = cargoTomlContent.replace(/\r\n/g, "\n").split("\n");
 
   // Strategy 1: inline table dependency line containing git = "...owner/repo..."
   for (const rawLine of lines) {
     const line = stripInlineComment(rawLine).trim();
-    if (!line || !line.includes("git")) continue;
+    if (!line || !line.includes("git") || !line.includes("{")) continue;
     const gitMatch = /git\s*=\s*["']([^"']+)["']/.exec(line);
     if (!gitMatch) continue;
-    const urlLower = gitMatch[1].toLowerCase().replace(/\.git$/, "");
-    if (normalizedSlug && !urlLower.includes(normalizedSlug)) continue;
+    if (!gitUrlMatchesRepo(gitMatch[1], repoSlug)) continue;
     if (packageName) {
       const keyMatch = /^([A-Za-z0-9_-]+)\s*=/.exec(line);
       const pkgMatch = /package\s*=\s*["']([^"']+)["']/.exec(line);
@@ -599,11 +634,12 @@ export function resolveCargoGitRef(cargoTomlContent, repoSlug, packageName = "")
       if (effectivePkg && effectivePkg !== packageName) continue;
     }
     const rev = /rev\s*=\s*["']([^"']+)["']/.exec(line);
-    if (rev) return rev[1];
+    if (rev) return { ref: rev[1], pinned: true };
     const tag = /tag\s*=\s*["']([^"']+)["']/.exec(line);
-    if (tag) return tag[1];
+    if (tag) return { ref: tag[1], pinned: true };
     const branch = /branch\s*=\s*["']([^"']+)["']/.exec(line);
-    if (branch) return branch[1];
+    if (branch) return { ref: branch[1], pinned: false };
+    return { ref: null, pinned: false };
   }
 
   // Strategy 2: [dependencies.<crate>] or [workspace.dependencies.<crate>] table section
@@ -611,17 +647,21 @@ export function resolveCargoGitRef(cargoTomlContent, repoSlug, packageName = "")
   let sectionName = "";
   let sectionGit = "";
   let sectionPkg = "";
-  let sectionRef = null;
+  let sectionRev = null;
+  let sectionTag = null;
+  let sectionBranch = null;
 
   const flushSection = () => {
-    if (!inDepSection || !sectionGit || !sectionRef) return null;
-    const urlLower = sectionGit.toLowerCase().replace(/\.git$/, "");
-    if (normalizedSlug && !urlLower.includes(normalizedSlug)) return null;
+    if (!inDepSection || !sectionGit) return null;
+    if (!gitUrlMatchesRepo(sectionGit, repoSlug)) return null;
     if (packageName) {
       const effectivePkg = sectionPkg || sectionName;
       if (effectivePkg && effectivePkg !== packageName) return null;
     }
-    return sectionRef;
+    if (sectionRev) return { ref: sectionRev, pinned: true };
+    if (sectionTag) return { ref: sectionTag, pinned: true };
+    if (sectionBranch) return { ref: sectionBranch, pinned: false };
+    return { ref: null, pinned: false };
   };
 
   for (const rawLine of lines) {
@@ -636,7 +676,9 @@ export function resolveCargoGitRef(cargoTomlContent, repoSlug, packageName = "")
       sectionName = inDepSection ? header.split(".").pop().trim() : "";
       sectionGit = "";
       sectionPkg = "";
-      sectionRef = null;
+      sectionRev = null;
+      sectionTag = null;
+      sectionBranch = null;
       continue;
     }
     if (!inDepSection) continue;
@@ -645,14 +687,35 @@ export function resolveCargoGitRef(cargoTomlContent, repoSlug, packageName = "")
     const pkgM = /^package\s*=\s*["']([^"']+)["']/.exec(line);
     if (pkgM) sectionPkg = pkgM[1];
     const revM = /^rev\s*=\s*["']([^"']+)["']/.exec(line);
-    if (revM) sectionRef = revM[1];
+    if (revM) sectionRev = revM[1];
     const tagM = /^tag\s*=\s*["']([^"']+)["']/.exec(line);
-    if (tagM && !sectionRef) sectionRef = tagM[1];
+    if (tagM) sectionTag = tagM[1];
     const branchM = /^branch\s*=\s*["']([^"']+)["']/.exec(line);
-    if (branchM && !sectionRef) sectionRef = branchM[1];
+    if (branchM) sectionBranch = branchM[1];
   }
 
   return flushSection();
+}
+
+export function resolveCargoLockGitRef(cargoLockContent, repoSlug, packageName = "") {
+  if (typeof cargoLockContent !== "string" || !cargoLockContent.trim()) return null;
+  const blocks = cargoLockContent.replace(/\r\n/g, "\n").split(/^\[\[package\]\]\s*$/m);
+  for (let i = 1; i < blocks.length; i++) {
+    const block = blocks[i];
+    const nameMatch = /^name\s*=\s*["']([^"']+)["']/m.exec(block);
+    if (packageName && nameMatch && nameMatch[1] !== packageName) continue;
+    const srcMatch = /^source\s*=\s*["']git\+([^"'#]+)#([0-9a-f]{7,40})["']/mi.exec(block);
+    if (!srcMatch) continue;
+    if (gitUrlMatchesRepo(srcMatch[1], repoSlug)) {
+      return srcMatch[2];
+    }
+  }
+  return null;
+}
+
+export function resolveCargoGitRef(cargoTomlContent, repoSlug, packageName = "") {
+  const spec = parseCargoGitRefSpec(cargoTomlContent, repoSlug, packageName);
+  return spec ? spec.ref : null;
 }
 
 export function resolveReleasePinRef(fileContent, pattern) {
@@ -679,7 +742,21 @@ export function resolveCurrentRef(upstream, repoRoot, fixtureRefs = null) {
     const manifestAbs = isAbsolute(manifestRel) ? manifestRel : resolve(repoRoot, manifestRel);
     if (!existsSync(manifestAbs)) return null;
     const content = readFileSync(manifestAbs, "utf8");
-    return resolveCargoGitRef(content, upstream.repo, upstream.package || "");
+    const spec = parseCargoGitRefSpec(content, upstream.repo, upstream.package || "");
+    if (!spec) return null;
+    if (spec.pinned && spec.ref) return spec.ref;
+    // Fallback to nearest Cargo.lock (manifest dir, then repo root) when only branch/git is declared.
+    const lockCandidates = [resolve(dirname(manifestAbs), "Cargo.lock"), resolve(repoRoot, "Cargo.lock")];
+    for (const lockPath of lockCandidates) {
+      if (!existsSync(lockPath)) continue;
+      const lockRef = resolveCargoLockGitRef(
+        readFileSync(lockPath, "utf8"),
+        upstream.repo,
+        upstream.package || ""
+      );
+      if (lockRef) return lockRef;
+    }
+    return spec.ref;
   }
   if (upstream.kind === "release-pin") {
     const targetRel = upstream.file || upstream.path || upstream.manifest_path;
@@ -716,14 +793,14 @@ export function extractSubmoduleDiff({
   newRef,
   docDir = DEFAULT_DOC_DIR,
 }) {
-  if (!oldRef || !newRef || oldRef === newRef) return [];
+  if (!oldRef || !newRef || refsMatch(oldRef, newRef)) return [];
   const fullPath = isAbsolute(subPath) ? subPath : resolve(repoRoot, subPath);
   if (!existsSync(fullPath)) {
     throw new Error(`Submodule path not found: ${fullPath}`);
   }
   const diffRes = runCmd(
     "git",
-    ["-C", fullPath, "diff", "--name-status", "--diff-filter=AM", `${oldRef}..${newRef}`, "--", docDir],
+    ["-C", fullPath, "-c", "core.quotepath=false", "diff", "--name-status", "--diff-filter=AM", `${oldRef}..${newRef}`, "--", docDir],
     repoRoot
   );
   if (diffRes.status !== 0) {
@@ -765,7 +842,7 @@ export function extractRemoteCompareDiff({
   docDir = DEFAULT_DOC_DIR,
   ghRunner = null,
 }) {
-  if (!oldRef || !newRef || oldRef === newRef) return [];
+  if (!oldRef || !newRef || refsMatch(oldRef, newRef)) return [];
   const execGh =
     ghRunner ||
     ((args) => {
@@ -823,7 +900,7 @@ export function extractMigrationDiff({
   fixtures = null,
   ghRunner = null,
 }) {
-  if (!oldRef || !newRef || oldRef === newRef) return [];
+  if (!oldRef || !newRef || refsMatch(oldRef, newRef)) return [];
 
   if (fixtures?.diffs) {
     const keyExact = `${upstream.repo}:${oldRef}..${newRef}`;
@@ -887,11 +964,12 @@ export function computePendingMigrations({
     const lastRef = upstream.last_migrated_ref || "";
     const appliedSet = new Set(upstream.applied_ids || []);
     const dismissedSet = new Set(upstream.dismissed_ids || []);
-    const drifted = Boolean(currentRef && lastRef && currentRef !== lastRef);
+    const uninitialized = Boolean(currentRef && !lastRef);
+    const drifted = Boolean(currentRef && (!lastRef || !refsMatch(currentRef, lastRef)));
 
     let extracted = [];
     let error = null;
-    if (drifted) {
+    if (drifted && lastRef) {
       try {
         extracted = extractMigrationDiff({
           upstream,
@@ -935,6 +1013,7 @@ export function computePendingMigrations({
       last_migrated_ref: lastRef,
       current_ref: currentRef,
       watermark_drifted: drifted,
+      uninitialized,
       pending_count: pending.length,
       pending,
       skipped,
@@ -971,9 +1050,11 @@ export function formatPendingMarkdown(report) {
       ? `ERROR: ${u.error}`
       : !u.current_ref
         ? "UNRESOLVED"
-        : u.watermark_drifted
-          ? "DRIFTED"
-          : "SYNCED";
+        : !u.last_migrated_ref
+          ? "UNINITIALIZED"
+          : u.watermark_drifted
+            ? "DRIFTED"
+            : "SYNCED";
     lines.push(
       `| ${u.name} | ${u.repo} | ${u.kind} | \`${u.last_migrated_ref || "-"}\` | \`${u.current_ref || "-"}\` | ${status} | ${u.pending_count} |`
     );

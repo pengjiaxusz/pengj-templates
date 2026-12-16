@@ -650,6 +650,8 @@ fn probe_submodule_pending_migrations(
     let Some(output) = git_output(
         sub_dir,
         &[
+            "-c",
+            "core.quotepath=false",
             "diff",
             "--name-only",
             "--diff-filter=AM",
@@ -747,11 +749,17 @@ fn probe_cargo_git_ref(
     }
 
     let text = std::fs::read_to_string(&manifest_file).map_err(|e| {
-        let detail = match lang {
-            Lang::Zh => format!("无法读取 {rel_manifest}: {e}"),
-            Lang::En => format!("cannot read {rel_manifest}: {e}"),
+        let (detail, remedy) = match lang {
+            Lang::Zh => (
+                format!("无法读取 {rel_manifest}: {e}"),
+                format!("检查 {rel_manifest} 的文件读取权限"),
+            ),
+            Lang::En => (
+                format!("cannot read {rel_manifest}: {e}"),
+                format!("check file permissions for {rel_manifest}"),
+            ),
         };
-        (detail, format!("check file permissions for {rel_manifest}"))
+        (detail, remedy)
     })?;
 
     let doc: toml::Value = text.parse().map_err(|e| {
@@ -953,11 +961,17 @@ fn probe_release_pin_ref(
     }
 
     let text = std::fs::read_to_string(&target).map_err(|e| {
-        let detail = match lang {
-            Lang::Zh => format!("无法读取 {rel_path}: {e}"),
-            Lang::En => format!("cannot read {rel_path}: {e}"),
+        let (detail, remedy) = match lang {
+            Lang::Zh => (
+                format!("无法读取 {rel_path}: {e}"),
+                format!("检查 {rel_path} 的文件读取权限"),
+            ),
+            Lang::En => (
+                format!("cannot read {rel_path}: {e}"),
+                format!("check file permissions for {rel_path}"),
+            ),
         };
-        (detail, format!("check file permissions for {rel_path}"))
+        (detail, remedy)
     })?;
 
     let regex = MiniRegex::compile(pat).map_err(|e| {
@@ -1594,7 +1608,7 @@ fn eval_seq(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "正则量词递归求值需要传递匹配范围与捕获状态")]
 fn eval_repeat(
     inner: &RegexNode,
     min: usize,

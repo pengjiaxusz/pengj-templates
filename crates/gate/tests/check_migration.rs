@@ -582,3 +582,105 @@ last_migrated_ref = "{sub_v2}"
             .is_file()
     );
 }
+
+#[test]
+fn diverged_default_branch_uses_merge_base_to_avoid_false_positive() {
+    let repo = TempRepo::new("merge-base-diverged");
+    repo.write(
+        ".pengj-templates/gate.toml",
+        r#"
+mode = "english"
+
+[migration]
+watch_paths = ["crates/core/src/**"]
+"#,
+    );
+    repo.write("crates/core/src/lib.rs", "pub fn v1() {}
+");
+    repo.write("README.md", "# hello
+");
+    repo.commit_all("chore(init): 初始化");
+
+    // 创建特性分支，仅修改无关文件 README.md
+    repo.git(&["checkout", "-q", "-b", "feat/readme-only"]);
+    repo.write("README.md", "# hello world
+");
+    let feat_head = repo.commit_all("docs(readme): 更新说明");
+
+    // 切回 main 推进一个命中 watch_paths 的并行提交（带迁移文档，但未合入 feat 分支）
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("crates/core/src/lib.rs", "pub fn v2() {}
+");
+    repo.write(
+        "docs/migrations/2026-12-16-v2.md",
+        "---
+id: 2026-12-16-v2
+kind: breaking
+---
+",
+    );
+    repo.commit_all("feat(core): 主干并行变更");
+
+    // 回到 feat 分支并以 main 作为 base 评估：应使用 merge-base，不把 main 并行提交反向计入 diff
+    repo.git(&["checkout", "-q", "feat/readme-only"]);
+    let cfg = repo.load_config();
+    let report = migration::evaluate_in(
+        &repo.dir,
+        &cfg,
+        &CheckOptions {
+            base: Some("main".to_string()),
+            head: Some(feat_head),
+            pr_body: None,
+        },
+    )
+    .expect("evaluate diverged branch");
+    assert!(
+        !report.has_violations(),
+        "diverged main commits must not cause false violations: {report:?}"
+    );
+}
+
+#[test]
+fn auto_base_prefers_origin_head_on_non_main_default_branch() {
+    let repo = TempRepo::new("origin-head-dev");
+    repo.git(&["branch", "-m", "dev"]);
+    repo.write(
+        ".pengj-templates/gate.toml",
+        r#"
+mode = "english"
+
+[migration]
+watch_paths = ["crates/core/src/**"]
+"#,
+    );
+    repo.write("crates/core/src/lib.rs", "pub fn init() {}
+");
+    let dev_base = repo.commit_all("chore(init): 初始化 dev 默认分支");
+
+    // 模拟远端 origin/dev 与 origin/HEAD 指向 dev_base（无 main/master 分支）
+    repo.git(&["update-ref", "refs/remotes/origin/dev", &dev_base]);
+    repo.git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/dev",
+    ]);
+
+    // 特性分支提交 2 次：第 1 次改监控路径且无迁移文档，第 2 次仅改 README
+    repo.git(&["checkout", "-q", "-b", "feat/two-commits"]);
+    repo.write("crates/core/src/lib.rs", "pub fn changed() {}
+");
+    repo.commit_all("feat(core): 修改监控路径");
+    repo.write("README.md", "note
+");
+    repo.commit_all("docs(readme): 补充说明");
+
+    // 若未优先探测 origin/HEAD，将退化为 HEAD~1 漏检第 1 次提交；探测 origin/HEAD 后必须拦截
+    let cfg = repo.load_config();
+    let report = migration::evaluate_in(&repo.dir, &cfg, &CheckOptions::default())
+        .expect("evaluate origin/HEAD");
+    assert!(
+        report.has_violations(),
+        "must detect watched path change in earlier commit via origin/HEAD"
+    );
+    assert_eq!(report.upstream_missing_files, vec!["crates/core/src/lib.rs"]);
+}

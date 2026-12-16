@@ -32,7 +32,7 @@ pub const FALLBACK_PR_BODY_ENV: &str = "PR_BODY";
 pub const GATE_BASE_ENV: &str = "GATE_BASE";
 
 /// 尝试作为默认基线的候选分支引用，与 `commit` 模块保持一致。
-const BASE_CANDIDATES: [&str; 4] = ["origin/main", "origin/master", "main", "master"];
+const BASE_CANDIDATES: [&str; 5] = ["origin/HEAD", "origin/main", "origin/master", "main", "master"];
 
 /// 迁移门禁检查参数。
 #[derive(Debug, Clone, Default)]
@@ -981,7 +981,11 @@ fn evaluate_range(
     has_watermark_file: bool,
     explicit_pr_body: Option<&str>,
 ) -> Result<MigrationReport, String> {
-    let range = format!("{base_ref}..{head_ref}");
+    // 优先计算共同祖先，避免主干并行提交反向混入 diff 引发无关 PR 误拦截。
+    let effective_base = git::probe_in(root, &["merge-base", base_ref, head_ref])
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| base_ref.to_string());
+    let range = format!("{effective_base}..{head_ref}");
     let changed_all_raw = git::run_in(
         root,
         &["-c", "core.quotepath=false", "diff", "--name-only", &range],
@@ -1062,16 +1066,22 @@ fn evaluate_range(
 
         if let Some(head_text) = head_toml {
             let head_entries = parse_migrations_toml(&head_text)?;
-            let base_entries = match file_content_at(root, base_ref, WATERMARK_FILE) {
+            let base_entries = match file_content_at(root, &effective_base, WATERMARK_FILE) {
                 Some(base_text) => parse_migrations_toml(&base_text)?,
                 None => Vec::new(),
             };
 
             for entry in &head_entries {
-                let old_entry = base_entries.iter().find(|b| {
-                    b.name == entry.name
-                        || normalize_repo_slug(&b.repo) == normalize_repo_slug(&entry.repo)
-                });
+                let old_entry = base_entries
+                    .iter()
+                    .find(|b| b.name == entry.name)
+                    .or_else(|| {
+                        base_entries.iter().find(|b| {
+                            b.kind == entry.kind
+                                && normalize_repo_slug(&b.repo)
+                                    == normalize_repo_slug(&entry.repo)
+                        })
+                    });
                 let old_watermark = old_entry.map(|b| b.last_migrated_ref.as_str());
 
                 match entry.kind {
@@ -1079,7 +1089,7 @@ fn evaluate_range(
                         let Some(sub_path) = entry.path.as_deref() else {
                             continue;
                         };
-                        let base_sha = submodule_sha_at(root, base_ref, sub_path);
+                        let base_sha = submodule_sha_at(root, &effective_base, sub_path);
                         let head_sha = submodule_sha_at(root, head_ref, sub_path);
                         if base_sha == head_sha {
                             continue;
@@ -1115,7 +1125,7 @@ fn evaluate_range(
                         if !changed_all.iter().any(|f| f == manifest) {
                             continue;
                         }
-                        let base_refs = file_content_at(root, base_ref, manifest)
+                        let base_refs = file_content_at(root, &effective_base, manifest)
                             .map(|txt| extract_cargo_git_refs(&txt, &entry.repo))
                             .unwrap_or_default();
                         let head_refs = file_content_at(root, head_ref, manifest)
@@ -1152,7 +1162,7 @@ fn evaluate_range(
                     UpstreamKind::ReleasePin => {
                         let Some(changed_file) = release_pin_changed(
                             root,
-                            base_ref,
+                            &effective_base,
                             head_ref,
                             &changed_all,
                             entry,

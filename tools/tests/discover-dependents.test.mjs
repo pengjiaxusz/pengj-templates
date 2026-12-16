@@ -10,15 +10,21 @@ import {
   buildCascadeClearance,
   buildDependencyGraph,
   detectCyclesAndBreak,
+  extractDependenciesFromFiles,
   extractRepoFromUrl,
   filterActiveRepos,
   formatClearanceMarkdown,
+  GH_MAX_BUFFER,
+  isCiWorkerRepo,
   parseCargoTomlGitDeps,
   parseCliArgs,
+  parseGhJsonOutput,
   parseGitmodules,
   parseMigrationsTomlRefs,
   parseReleasePinRefs,
   parseSubrepoToml,
+  parseTemplateManifest,
+  TEMPLATES_UPSTREAM_REPO,
 } from "../../templates/agent/.agents/skills/autopilot/scripts/discover-dependents.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -377,4 +383,85 @@ test("parseCliArgs parses repeatable --upstream and flags", () => {
   ]);
   assert.equal(args.format, "json");
   assert.equal(args.fixtures, "sample.json");
+});
+
+// ---------------------------------------------------------------------------
+// Regression tests: paginated --slurp parsing & maxBuffer (B2),
+// template manifest.json detection & ci-worker* exclusion (B5)
+// ---------------------------------------------------------------------------
+
+test("parseGhJsonOutput flattens multi-page --slurp arrays and GH_MAX_BUFFER >= 32 MiB", () => {
+  assert.ok(GH_MAX_BUFFER >= 32 * 1024 * 1024, "GH_MAX_BUFFER must be at least 32 MiB");
+  const slurped = JSON.stringify([
+    [{ full_name: "org/repo-1" }, { full_name: "org/repo-2" }],
+    [{ full_name: "org/repo-3" }],
+  ]);
+  const flattened = parseGhJsonOutput(slurped, { flattenPages: true });
+  assert.deepEqual(
+    flattened.map((r) => r.full_name),
+    ["org/repo-1", "org/repo-2", "org/repo-3"]
+  );
+  assert.deepEqual(parseGhJsonOutput("", { flattenPages: true }), []);
+});
+
+test("parseTemplateManifest detects .pengj-templates/manifest.json consumers and excludes self", () => {
+  const manifest = JSON.stringify({
+    tool: "pengj-templates",
+    version: "0.97.0",
+    layers: ["common", "agent"],
+  });
+  const parsed = parseTemplateManifest(manifest);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].upstream, TEMPLATES_UPSTREAM_REPO);
+  assert.equal(parsed[0].kind, "template");
+  assert.equal(parsed[0].ref, "0.97.0");
+
+  // Self-dependency on pengjiaxusz/pengj-templates must be filtered out
+  const selfDeps = extractDependenciesFromFiles(TEMPLATES_UPSTREAM_REPO, {
+    ".pengj-templates/manifest.json": manifest,
+  });
+  assert.equal(selfDeps.length, 0);
+
+  // Downstream cascade for --upstream pengjiaxusz/pengj-templates finds template consumers
+  const repos = filterActiveRepos([
+    {
+      full_name: TEMPLATES_UPSTREAM_REPO,
+      default_branch: "main",
+      files: { ".pengj-templates/manifest.json": manifest },
+    },
+    {
+      full_name: "unbound-ui/unbound-ui",
+      default_branch: "main",
+      files: { ".pengj-templates/manifest.json": manifest },
+    },
+    {
+      full_name: "pengjiaxusz/ci-worker",
+      default_branch: "main",
+      files: { ".pengj-templates/manifest.json": manifest },
+    },
+  ]);
+
+  assert.equal(repos.some((r) => r.full_name === "pengjiaxusz/ci-worker"), false);
+  const cascade = buildCascadeClearance(repos, { upstreams: [TEMPLATES_UPSTREAM_REPO] });
+  assert.deepEqual(cascade.topo_order, [TEMPLATES_UPSTREAM_REPO, "unbound-ui/unbound-ui"]);
+});
+
+test("filterActiveRepos excludes ci-worker* proxy repos unless explicitly included", () => {
+  assert.equal(isCiWorkerRepo("pengjiaxusz/ci-worker"), true);
+  assert.equal(isCiWorkerRepo("unbound-ui/ci-worker-linux"), true);
+  assert.equal(isCiWorkerRepo("pengjiaxusz/pengj-templates"), false);
+
+  const input = [
+    { full_name: "pengjiaxusz/ci-worker", default_branch: "main", archived: false, fork: false },
+    { full_name: "unbound-ui/ci-worker-win", default_branch: "main", archived: false, fork: false },
+    { full_name: "unbound-ui/unbound-ui", default_branch: "main", archived: false, fork: false },
+  ];
+  const defaultActive = filterActiveRepos(input);
+  assert.deepEqual(
+    defaultActive.map((r) => r.full_name),
+    ["unbound-ui/unbound-ui"]
+  );
+
+  const explicitActive = filterActiveRepos(input, { includeCiWorkers: true });
+  assert.equal(explicitActive.length, 3);
 });

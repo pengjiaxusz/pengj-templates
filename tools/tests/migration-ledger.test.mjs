@@ -16,11 +16,16 @@ import { fileURLToPath } from "node:url";
 import {
   computePendingMigrations,
   extractRemoteCompareDiff,
+  formatPendingMarkdown,
+  gitUrlMatchesRepo,
   lintMigrationEntries,
   parseCliArgs,
   parseFrontmatter,
   parseMigrationsToml,
+  refsMatch,
   resolveCargoGitRef,
+  resolveCargoLockGitRef,
+  resolveCurrentRef,
   resolveReleasePinRef,
   updateMigrationsToml,
   validateMigrationEntry,
@@ -94,6 +99,8 @@ test("dependency-migrate SKILL.md renders zero Han in en and contains Han in zh"
   assert.ok(enRendered.includes("new-system"), "en branch must document new-system kind");
   assert.ok(enRendered.includes("deprecation"), "en branch must document deprecation kind");
   assert.ok(zhRendered.includes("migrations.toml"), "zh branch must document migrations.toml");
+  assert.ok(enRendered.includes("(`path` + `pattern`"), "en branch must document release-pin path field");
+  assert.ok(zhRendered.includes("（通过 `path` + `pattern`"), "zh branch must document release-pin path field");
 });
 
 // ---------------------------------------------------------------------------
@@ -550,6 +557,119 @@ test("CLI --help works directly and via symlink", () => {
     assert.equal(res.status, 0);
     assert.ok(res.stdout.includes("mark-applied"));
     assert.ok(res.stdout.includes("lint"));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Regression tests: short/full SHA matching (B1), uninitialized watermark (B1),
+// strict Cargo git URL matching & Cargo.lock fallback (S1)
+// ---------------------------------------------------------------------------
+
+test("refsMatch supports short/full hex SHA prefix matching and rejects mismatches", () => {
+  const full = "97f406cb1234567890abcdef1234567890abcdef";
+  assert.equal(refsMatch("97f406cb", full), true);
+  assert.equal(refsMatch(full, "97F406CB"), true);
+  assert.equal(refsMatch("v0.2.0", "v0.2.0"), true);
+  assert.equal(refsMatch("97f406", full), false, "prefix shorter than 7 chars must not match");
+  assert.equal(refsMatch("97f406cb", "77e19feb1234567890abcdef1234567890abcdef"), false);
+  assert.equal(refsMatch("", full), false);
+});
+
+test("computePendingMigrations treats short-SHA match as SYNCED and empty watermark as UNINITIALIZED/DRIFTED", () => {
+  const fullSha = "97f406cb1234567890abcdef1234567890abcdef";
+  const config = {
+    upstreams: [
+      {
+        name: "synced-short-sha",
+        repo: "unbound-ui/unbound-ui",
+        kind: "submodule",
+        path: "deps/ui",
+        last_migrated_ref: "97f406cb",
+        applied_ids: [],
+        dismissed_ids: [],
+      },
+      {
+        name: "unset-watermark",
+        repo: "unbound-ui/unbound-3d",
+        kind: "cargo-git",
+        manifest_path: "Cargo.toml",
+        last_migrated_ref: "",
+        applied_ids: [],
+        dismissed_ids: [],
+      },
+    ],
+  };
+
+  const report = computePendingMigrations({
+    config,
+    repoRoot: REPO_ROOT,
+    fixtures: {
+      current_refs: {
+        "synced-short-sha": fullSha,
+        "unset-watermark": "77e19feb",
+      },
+    },
+  });
+
+  assert.equal(report.upstreams[0].watermark_drifted, false);
+  assert.equal(report.upstreams[0].uninitialized, false);
+  assert.equal(report.upstreams[1].watermark_drifted, true);
+  assert.equal(report.upstreams[1].uninitialized, true);
+  assert.equal(report.drifted_upstreams, 1);
+
+  const md = formatPendingMarkdown(report);
+  assert.ok(md.includes("| synced-short-sha |") && md.includes("| SYNCED |"));
+  assert.ok(md.includes("| unset-watermark |") && md.includes("| UNINITIALIZED |"));
+});
+
+test("gitUrlMatchesRepo avoids prefix collisions and resolveCurrentRef falls back to Cargo.lock", () => {
+  assert.equal(
+    gitUrlMatchesRepo("https://github.com/unbound-ui/unbound-ui-extra.git", "unbound-ui/unbound-ui"),
+    false
+  );
+  assert.equal(
+    gitUrlMatchesRepo("https://github.com/unbound-ui/unbound-ui.git", "unbound-ui/unbound-ui"),
+    true
+  );
+  assert.equal(
+    gitUrlMatchesRepo("git@github.com:unbound-ui/unbound-ui.git", "unbound-ui/unbound-ui"),
+    true
+  );
+
+  const cargoToml = `
+[dependencies]
+extra = { git = "https://github.com/unbound-ui/unbound-ui-extra", rev = "deadbeef" }
+core = { git = "https://github.com/unbound-ui/unbound-ui", branch = "main" }
+`;
+  assert.equal(resolveCargoGitRef(cargoToml, "unbound-ui/unbound-ui"), "main");
+
+  const cargoLock = `
+[[package]]
+name = "unbound-ui"
+version = "0.1.0"
+source = "git+https://github.com/unbound-ui/unbound-ui?branch=main#11223344556677889900aabbccddeeff00112233"
+`;
+  assert.equal(
+    resolveCargoLockGitRef(cargoLock, "unbound-ui/unbound-ui"),
+    "11223344556677889900aabbccddeeff00112233"
+  );
+
+  const tmp = mkdtempSync(join(tmpdir(), "migration-ledger-lock-"));
+  try {
+    writeFileSync(join(tmp, "Cargo.toml"), cargoToml, "utf8");
+    writeFileSync(join(tmp, "Cargo.lock"), cargoLock, "utf8");
+    const resolved = resolveCurrentRef(
+      {
+        name: "unbound-ui",
+        repo: "unbound-ui/unbound-ui",
+        kind: "cargo-git",
+        manifest_path: "Cargo.toml",
+      },
+      tmp
+    );
+    assert.equal(resolved, "11223344556677889900aabbccddeeff00112233");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
