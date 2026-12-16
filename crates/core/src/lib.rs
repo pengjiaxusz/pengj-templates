@@ -12,6 +12,7 @@ pub mod error;
 pub mod i18n_audit;
 pub mod layer;
 pub mod manifest;
+pub mod migration_watermark;
 pub mod migrations;
 pub mod render;
 pub mod repo;
@@ -51,6 +52,11 @@ pub use i18n_audit::{
 };
 pub use layer::{LayerInfo, SkillInfo};
 pub use manifest::{MANIFEST_FILE, ProjectManifest};
+pub use migration_watermark::{
+    MIGRATION_WATERMARK_REL, MigrationCheckItem, MigrationCheckReport, MigrationWatermarkRegistry,
+    UpstreamEntry, UpstreamKind, check_migration_watermarks, check_migration_watermarks_with_lang,
+    refs_match,
+};
 pub use migrations::{MIGRATIONS, MigrationNote, notes_between};
 pub use repo::{LinkSpec, RepoItem, RepoReport, RepoStatus, default_links, repo_init, repo_status};
 pub use setup::{
