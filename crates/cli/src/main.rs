@@ -211,6 +211,13 @@ enum Command {
         #[command(subcommand)]
         cmd: SubrepoCommand,
     },
+    /// 依赖迁移水位线：检查 .pengj-templates/migrations.toml 与当前实际依赖指针的一致性
+    ///
+    /// 不依赖模板目录；退出码分级与 subrepo check 一致：0 全部通过，1 有失败项，2 仅有警告项。
+    Migration {
+        #[command(subcommand)]
+        cmd: MigrationCommand,
+    },
     /// 工作树：共享编译目录的推导与校验、按名新建工作树
     ///
     /// 共享目录就是主工作树的 `target/`（取 `git worktree list` 第一条），
@@ -381,6 +388,21 @@ enum SubrepoCommand {
     /// 对项目做子仓库体检：嵌套工作区红线、子模块就绪状态、依赖模式自洽
     ///
     /// 退出码分级：0 全部通过，1 有失败项，2 只有警告项。
+    Check {
+        /// 项目目录（默认当前目录）
+        #[arg(short, long, default_value = ".")]
+        dir: PathBuf,
+        /// 以 JSON 格式输出（供脚本/自动化消费）
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand, Clone)]
+enum MigrationCommand {
+    /// 检查当前依赖实际引用与 .pengj-templates/migrations.toml 水位线是否一致
+    ///
+    /// 退出码分级：0 全部通过，1 有失败项，2 仅有警告项。
     Check {
         /// 项目目录（默认当前目录）
         #[arg(short, long, default_value = ".")]
@@ -797,6 +819,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     if let Command::Subrepo { cmd } = &cli.command {
         return cmd_subrepo(cmd.clone());
     }
+    // migration 子命令读取项目里的迁移水位线配置，同样不依赖模板目录，提前分发
+    if let Command::Migration { cmd } = &cli.command {
+        return cmd_migration(cmd.clone());
+    }
     // worktree 子命令只作用于项目目录（推导共享编译目录、新建工作树），不依赖模板目录
     if let Command::Worktree { cmd } = &cli.command {
         return cmd_worktree(cmd.clone());
@@ -966,6 +992,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Command::Mcp { .. } => unreachable!("mcp 子命令已在加载模板前分发"),
         Command::Gate { .. } => unreachable!("gate 子命令已在加载模板前分发"),
         Command::Subrepo { .. } => unreachable!("subrepo 子命令已在加载模板前分发"),
+        Command::Migration { .. } => unreachable!("migration 子命令已在加载模板前分发"),
         Command::Target { .. } => unreachable!("target 子命令已在加载模板前分发"),
         Command::TestPart { .. } => unreachable!("test-part 子命令已在加载模板前分发"),
         Command::Worktree { .. } => unreachable!("worktree 子命令已在加载模板前分发"),
@@ -1741,6 +1768,62 @@ fn cmd_mcp_doctor(
 // ---------------------------------------------------------------------------
 // subrepo：子仓库登记表
 // ---------------------------------------------------------------------------
+
+fn cmd_migration(cmd: MigrationCommand) -> anyhow::Result<()> {
+    match cmd {
+        MigrationCommand::Check { dir, json } => cmd_migration_check(&dir, json),
+    }
+}
+
+/// 依赖迁移水位线检查：逐条结论 + 分级退出码（0 通过 / 1 失败 / 2 仅警告）。
+fn cmd_migration_check(dir: &Path, json: bool) -> anyhow::Result<()> {
+    let report = pengj_core::check_migration_watermarks(dir)
+        .context("迁移水位线检查失败（配置文件不存在，或内容不是合法的 migrations.toml）")?;
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!(
+            "依赖迁移水位线检查（{}，来源: {}）",
+            report.root, report.config_path
+        );
+        println!("------------------------------------------------------------");
+        for item in &report.items {
+            let label = match item.level {
+                pengj_core::CheckLevel::Pass => "通过",
+                pengj_core::CheckLevel::Warn => "警告",
+                pengj_core::CheckLevel::Fail => "失败",
+            };
+            println!("[{}] {}：{}", label, item.name, item.detail);
+            if let Some(remedy) = &item.remedy {
+                println!("        → {remedy}");
+            }
+        }
+        let failures = report
+            .items
+            .iter()
+            .filter(|i| i.level == pengj_core::CheckLevel::Fail)
+            .count();
+        let warnings = report
+            .items
+            .iter()
+            .filter(|i| i.level == pengj_core::CheckLevel::Warn)
+            .count();
+        println!("------------------------------------------------------------");
+        println!(
+            "共 {} 项检查：{} 个失败，{} 个警告",
+            report.items.len(),
+            failures,
+            warnings
+        );
+    }
+
+    let code = report.exit_code();
+    if code != 0 {
+        update::exit(code);
+    }
+    Ok(())
+}
 
 fn cmd_subrepo(cmd: SubrepoCommand) -> anyhow::Result<()> {
     match cmd {
@@ -2695,6 +2778,33 @@ mod setup_cli_tests {
                 assert_eq!(format, "gha-matrix");
             }
             _ => panic!("预期解析为 Command::TestPart(Plan)"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod migration_cli_tests {
+    use super::*;
+
+    #[test]
+    fn migration_check子命令参数解析支持dir与json() {
+        let cli = Cli::try_parse_from([
+            "pengj-templates-cli",
+            "migration",
+            "check",
+            "--dir",
+            "/tmp/demo",
+            "--json",
+        ])
+        .expect("应成功解析 migration check 参数");
+        match cli.command {
+            Command::Migration {
+                cmd: MigrationCommand::Check { dir, json },
+            } => {
+                assert_eq!(dir, PathBuf::from("/tmp/demo"));
+                assert!(json);
+            }
+            _ => panic!("应解析为 Command::Migration"),
         }
     }
 }

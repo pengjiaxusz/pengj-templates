@@ -15,6 +15,7 @@ use crate::ci_worker::validate_ci_worker_file;
 use crate::error::{CoreError, Result};
 use crate::i18n_audit::{Lang, contains_han};
 use crate::manifest::ProjectManifest;
+use crate::migration_watermark::{MIGRATION_WATERMARK_REL, check_migration_watermarks_with_lang};
 use crate::repo::{RepoItem, RepoStatus, default_links, repo_init, repo_status};
 use crate::setup::{
     NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES, NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES, probe_system_memory,
@@ -206,6 +207,11 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
     // 10.6 ci-worker 层：纯离线校验 `.pengj-templates/ci-worker.toml`
     if has_layer(&manifest, "ci-worker") {
         items.push(validate_ci_worker_file(&root, lang));
+    }
+
+    // 10.7 下游迁移水位线：存在 `.pengj-templates/migrations.toml` 时自动纳入检查，无配置时静默跳过
+    if root.join(MIGRATION_WATERMARK_REL).is_file() {
+        items.push(check_migration_watermark(&root, lang));
     }
 
     // 11. 自定义扩展 .pengj-templates/scripts/doctor.d/
@@ -1521,6 +1527,88 @@ fn check_subrepo(root: &Path, fix: bool, lang: Lang) -> DoctorItem {
                 details: vec![DoctorDetail {
                     level: DoctorLevel::Error,
                     name: crate::subrepo::SUBREPO_REGISTRY_REL.to_string(),
+                    message,
+                    remedy: Some(remedy),
+                }],
+                output: None,
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 下游迁移水位线检查（.pengj-templates/migrations.toml）
+// ---------------------------------------------------------------------------
+
+fn check_migration_watermark(root: &Path, lang: Lang) -> DoctorItem {
+    match check_migration_watermarks_with_lang(root, lang) {
+        Ok(report) => {
+            let details: Vec<DoctorDetail> = report
+                .items
+                .into_iter()
+                .map(|item| DoctorDetail {
+                    level: match item.level {
+                        CheckLevel::Pass => DoctorLevel::Ok,
+                        CheckLevel::Warn => DoctorLevel::Warn,
+                        CheckLevel::Fail => DoctorLevel::Error,
+                    },
+                    name: item.name,
+                    message: item.detail,
+                    remedy: item.remedy,
+                })
+                .collect();
+
+            let level = max_detail_level(&details);
+            let summary = match (lang, level) {
+                (Lang::Zh, DoctorLevel::Ok) => "依赖迁移水位线已对齐".to_string(),
+                (Lang::Zh, DoctorLevel::Warn) => "检测到未消费的上游迁移漂移".to_string(),
+                (Lang::Zh, DoctorLevel::Error) => "依赖迁移水位线检查未通过".to_string(),
+                (Lang::En, DoctorLevel::Ok) => {
+                    "dependency migration watermarks aligned".to_string()
+                }
+                (Lang::En, DoctorLevel::Warn) => {
+                    "unconsumed upstream migration drift detected".to_string()
+                }
+                (Lang::En, DoctorLevel::Error) => {
+                    "dependency migration watermark check failed".to_string()
+                }
+            };
+
+            DoctorItem {
+                id: "migration-watermark".to_string(),
+                category: "migration".to_string(),
+                level,
+                summary,
+                details,
+                output: None,
+            }
+        }
+        Err(err) => {
+            let err_text = err.to_string();
+            let message = if lang == Lang::En && contains_han(&err_text) {
+                format!("failed to load or parse {MIGRATION_WATERMARK_REL}")
+            } else {
+                err_text
+            };
+            let remedy = match lang {
+                Lang::Zh => format!(
+                    "确认 {MIGRATION_WATERMARK_REL} 语法及字段合法，再运行 pengj-templates-cli migration check --dir ."
+                ),
+                Lang::En => format!(
+                    "ensure {MIGRATION_WATERMARK_REL} is valid TOML with required fields, then run `pengj-templates-cli migration check --dir .`"
+                ),
+            };
+            DoctorItem {
+                id: "migration-watermark".to_string(),
+                category: "migration".to_string(),
+                level: DoctorLevel::Error,
+                summary: match lang {
+                    Lang::Zh => "依赖迁移水位线配置无效".to_string(),
+                    Lang::En => "invalid dependency migration watermark config".to_string(),
+                },
+                details: vec![DoctorDetail {
+                    level: DoctorLevel::Error,
+                    name: MIGRATION_WATERMARK_REL.to_string(),
                     message,
                     remedy: Some(remedy),
                 }],
@@ -3165,5 +3253,90 @@ test:
         ];
         let missing = evaluate_defender_exclusions(&exclusions, &targets);
         assert_eq!(missing, vec![r"D:\pengj2\other".to_string()]);
+    }
+
+    #[test]
+    fn doctor_skips_migration_watermark_when_config_absent() {
+        let dir = temp_dir("migration-absent");
+        write_manifest(&dir, &["common"], BTreeMap::new());
+        let report = run_doctor(&dir, &DoctorOptions::default()).expect("doctor 应成功");
+        assert!(
+            report.items.iter().all(|i| i.id != "migration-watermark"),
+            "无 migrations.toml 时应静默跳过"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn doctor_checks_migration_watermark_when_present_in_zh_and_en() {
+        let dir = temp_dir("migration-present");
+        write_manifest(&dir, &["common"], BTreeMap::new());
+        write_file(
+            &dir.join("packaging/install.ps1"),
+            "$Version = \"v0.3.0\"\n",
+        );
+        write_file(
+            &dir.join(MIGRATION_WATERMARK_REL),
+            r#"
+[[upstream]]
+name = "installer"
+repo = "unbound-ui/unbound-installer"
+kind = "release-pin"
+path = "packaging/install.ps1"
+pattern = 'Version\s*=\s*"(v[0-9]+\.[0-9]+\.[0-9]+)"'
+last_migrated_ref = "v0.2.0"
+"#,
+        );
+
+        let zh = run_doctor(&dir, &DoctorOptions::default()).expect("zh doctor 应成功");
+        let item_zh = zh
+            .items
+            .iter()
+            .find(|i| i.id == "migration-watermark")
+            .expect("存在 migrations.toml 时应纳入检查");
+        assert_eq!(item_zh.level, DoctorLevel::Warn);
+        assert_eq!(zh.exit_code(), 0, "仅警告时 doctor 退出码仍为 0");
+
+        let en = run_doctor(
+            &dir,
+            &DoctorOptions {
+                fix: false,
+                lang: Some(Lang::En),
+            },
+        )
+        .expect("en doctor 应成功");
+        let item_en = en
+            .items
+            .iter()
+            .find(|i| i.id == "migration-watermark")
+            .expect("en 模式也应纳入检查");
+        assert_eq!(item_en.level, DoctorLevel::Warn);
+        assert!(!contains_han(&item_en.summary));
+        for d in &item_en.details {
+            assert!(!contains_han(&d.message));
+            if let Some(r) = &d.remedy {
+                assert!(!contains_han(r));
+            }
+        }
+
+        // 非法配置时应报 Error 且 doctor 退出码为 1
+        write_file(
+            &dir.join(MIGRATION_WATERMARK_REL),
+            r#"
+[[upstream]]
+name = "bad"
+repo = "o/r"
+kind = "unknown"
+"#,
+        );
+        let invalid = run_doctor(&dir, &DoctorOptions::default()).expect("doctor 应返回报告");
+        let item_err = invalid
+            .items
+            .iter()
+            .find(|i| i.id == "migration-watermark")
+            .expect("非法配置应输出错误项");
+        assert_eq!(item_err.level, DoctorLevel::Error);
+        assert_eq!(invalid.exit_code(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
