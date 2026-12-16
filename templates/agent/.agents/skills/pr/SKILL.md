@@ -171,6 +171,9 @@ Concrete evidence that the change works. Show a before and after.
   - Capture on **Cloud Desktop Live DevBox (software-rasterized real OS desktop)** with pre-capture sanitization (clear screen / target window only, zero tokens/secrets) and pass the 6-point Capture-as-QA visual gate before attaching; reserve **Physical GPU Machine (L4)** notes strictly for GPU-hardware-dependent items.
   - **Four-skill scope boundary**: `pr` only delivers 1–3 curated PR-level visuals to pass the visual evidence gate and **does not** maintain persistent main-branch galleries (delegate persistent visual board updates to `visual-boards`, L1–L4 sweeps/capture/defect triage to `qa-accept`, and end-to-end orchestration/parent-spec closure to `autopilot`).
   - Pure non-visual refactors touching `ui_paths` must state `[skip-visual: <reason>]` explicitly; repeat iterations update the single visual comment in place (`--edit-last`) instead of stacking comments.
+- **Migration Ledger & Watermark Gate (Mandatory when `[migration]` or `.pengj-templates/migrations.toml` applies)**:
+  - **Upstream repos**: whenever the PR changes public APIs, adds a new subsystem, or touches `[migration].watch_paths` in `.pengj-templates/gate.toml`, include a sharded `docs/migrations/YYYY-MM-DD-<slug>.md` entry and reference it in the PR body—or, if there is strictly zero downstream migration impact (internal refactor, tests, or packaging-only change), include an explicit `[skip-migration: <concrete reason>]` in the PR body (never leave the reason blank).
+  - **Downstream repos**: whenever the PR bumps a dependency tracked in `.pengj-templates/migrations.toml`, confirm that `dependency-migrate` was executed and `last_migrated_ref` was advanced, summarizing any `applied_ids` or intentionally `dismissed_ids`.
 - **Execution-based evidence** is A-tier for non-visual changes: test results, console output. Show the exact test that now fails and passes, using pseudocode.
 
 ### Merge Danger
@@ -335,6 +338,9 @@ function expandSkill(command: string): string {
   - 在**云端桌面热机（软光栅实机 / Live DevBox）**采集并严格执行采集前脱敏（清屏且仅留目标窗口，禁令牌入镜）及 6 项采图即 QA 门禁；仅涉及物理 GPU 驱动/解码/高刷等硬件项时才标注**物理显卡实机（L4 硬件实机）**待验项。
   - **四技能职责边界**：`pr` 仅负责在 PR 正文或评论交付 1–3 个精选省流量视觉证据以通过门禁，**不维护**主干常驻视觉画廊（常驻画廊更新委派 `visual-boards`，热机巡检/采图/缺陷分流归 `qa-accept`，端到端编排与父 Spec 视觉收口归 `autopilot`）。
   - 命中 `ui_paths` 的纯重构无视觉变化改动须显式声明 `[skip-visual: <理由>]`；同 PR 多轮迭代原地编辑更新唯一视觉评论（`--edit-last`），禁止盖楼。
+- **迁移账本与水位线门禁（命中 `[migration]` 或 `.pengj-templates/migrations.toml` 时强制）**：
+  - **上游仓库**：凡改动公开 API、引入新子系统或命中 `.pengj-templates/gate.toml` 中 `[migration].watch_paths`，必须同步提交分片迁移条目 `docs/migrations/YYYY-MM-DD-<slug>.md` 并在 PR 正文注明；若确无下游迁移影响（纯内部重构、测试补充或纯打包变更），须在 PR 正文显式填写 `[skip-migration: <具体理由>]`（严禁留空理由）。
+  - **下游仓库**：凡改动升级了 `.pengj-templates/migrations.toml` 登记的依赖指针，须确认已运行 `dependency-migrate` 并推进 `last_migrated_ref`，并在 PR 正文简要说明已应用的 `applied_ids` 或显式忽略的 `dismissed_ids` 理由。
 - **非视觉改动**使用基于执行的 A 级证据：测试结果、控制台输出，用伪代码或真实片段展示原本失败、如今通过的具体测试。
 
 ### Merge Danger（合并风险）

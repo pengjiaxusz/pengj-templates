@@ -24,6 +24,7 @@ pub mod fmt;
 pub mod git;
 pub mod hooks;
 pub mod lang_guard;
+pub mod migration;
 pub mod prepush;
 pub mod release_workflow;
 pub mod scanner;

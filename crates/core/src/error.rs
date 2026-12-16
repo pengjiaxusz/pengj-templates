@@ -53,6 +53,9 @@ pub enum CoreError {
     #[error("子仓库登记表无效: {0}")]
     SubrepoRegistry(String),
 
+    #[error("迁移水位线配置无效: {0}")]
+    MigrationWatermark(String),
+
     #[error("测试分区配置或执行失败: {0}")]
     TestPartitions(String),
 

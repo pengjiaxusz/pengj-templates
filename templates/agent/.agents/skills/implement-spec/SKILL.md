@@ -37,13 +37,14 @@ Communication to and from subagents should be sparse. Communicate primarily thro
    - Each implementer subagent:
      - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
      - calls the Skill tool with `tdd` to build the ticket, placing new unit tests in L1/L2 sub-crates during incremental implementation when feasible to avoid mega root-crate link timeouts;
+     - **Upstream migration ledger & downstream watermark compliance**: when modifying public APIs, introducing a new subsystem, or touching files matching `[migration].watch_paths` in `.pengj-templates/gate.toml`, author a sharded entry under `docs/migrations/YYYY-MM-DD-<slug>.md` (following `dependency-migrate` frontmatter rules and verified via `migration-ledger.mjs lint`) or record an explicit `[skip-migration: <concrete reason>]` in the commit/PR body; if `.pengj-templates/migrations.toml` shows `current_ref != last_migrated_ref`, invoke `dependency-migrate` silently and advance the watermark before reporting done;
      - merges the integration branch tip into its own branch before reporting done.
 
 5. Once an **implementer subagent** completes, merge its work to the integration branch with a **merger subagent**.
 
 6. If this changes the **frontier** of available tickets, kick off more **implementer subagents** (flipping each newly started ticket to `In progress`) to maintain maximum concurrency.
 
-7. Once all tickets are complete on the integration branch, transition the **parent spec and all completed tickets** to `In review` via `gh-issue-ops.mjs set-status --issue <spec,t1,t2,...> --status "In review"`, then call the Skill tool with `code-review` on the integration branch. Fix all issues raised by the code review in a single fresh **implementer subagent**. Whenever the PR advances a git submodule pointer, run the host's full `--lib` regression suite during `FinalVerify` before marking Ready for Review.
+7. Once all tickets are complete on the integration branch, transition the **parent spec and all completed tickets** to `In review` via `gh-issue-ops.mjs set-status --issue <spec,t1,t2,...> --status "In review"`, then call the Skill tool with `code-review` on the integration branch. Fix all issues raised by the code review in a single fresh **implementer subagent**. Confirm upstream `docs/migrations/YYYY-MM-DD-<slug>.md` entries (or `[skip-migration: <reason>]`) and downstream `.pengj-templates/migrations.toml` watermarks pass `gate check-migration`; whenever the PR advances a git submodule pointer, run the host's full `--lib` regression suite during `FinalVerify` before marking Ready for Review.
 
 8. If a draft PR exists, mark it **Ready for Review** (keeping spec and tickets in `In review` until merge closes them as `Done`). Otherwise, resolve each ticket the way the issue tracker closes work, and report the integration branch.
 
@@ -76,13 +77,14 @@ issue tracker 的配置应当已经提供给你；如果没有，请提示用户
    - 每个实现者 subagent 需做到：
      - 动工前确认自己的 worktree 基于当前集成分支创建，若不是则 reset 到集成分支；
      - 调用 Skill 工具执行 `tdd` 来完成该工单；增量实现阶段优先将单测下沉至 L1/L2 子 crate，避开巨型根 crate 链接超时；
+     - **上游迁移账本与下游水位线守卫**：当改动涉及公开 API、引入新子系统或命中 `.pengj-templates/gate.toml` 中 `[migration].watch_paths` 时，强制编写分片迁移条目 `docs/migrations/YYYY-MM-DD-<slug>.md`（遵循 `dependency-migrate` Frontmatter 契约并通过 `migration-ledger.mjs lint` 校验），或仅在无下游迁移影响时于提交/PR 正文显式填写 `[skip-migration: <具体理由>]`；若本仓 `.pengj-templates/migrations.toml` 存在 `current_ref != last_migrated_ref`，静默运行 `dependency-migrate` 完成适配并推进水位线后再汇报完成；
      - 在汇报完成前，先把集成分支最新 tip 合并回自己的分支。
 
 5. 一旦某个**实现者 subagent** 完成，通过一个**合并者 subagent（merger subagent）**将其工作合并到集成分支。
 
 6. 如果这次合并推进了可用工单的**前沿**，立刻拉起更多**实现者 subagent**（同步把新开工的工单切为 `In progress`）处理新解锁的工单，保持最大并发。
 
-7. 所有工单合入集成分支后，先调用 `gh-issue-ops.mjs set-status --issue <spec,t1,t2,...> --status "In review"` 将 **父 spec 与所有已完成工单** 转为 `In review`，再在集成分支上调用 Skill 工具执行 `code-review`。用一个全新的**实现者 subagent** 集中修复 code review 提出的所有问题。凡 PR 升级 git submodule 指针，`FinalVerify` 必跑宿主全量 `--lib` 回归测试后再转为 Ready for Review。
+7. 所有工单合入集成分支后，先调用 `gh-issue-ops.mjs set-status --issue <spec,t1,t2,...> --status "In review"` 将 **父 spec 与所有已完成工单** 转为 `In review`，再在集成分支上调用 Skill 工具执行 `code-review`。用一个全新的**实现者 subagent** 集中修复 code review 提出的所有问题。确认上游 `docs/migrations/YYYY-MM-DD-<slug>.md`（或 `[skip-migration: <理由>]`）及下游 `.pengj-templates/migrations.toml` 水位线均通过 `gate check-migration`；凡 PR 升级 git submodule 指针，`FinalVerify` 必跑宿主全量 `--lib` 回归测试后再转为 Ready for Review。
 
 8. 如果存在草稿 PR，将其标记为 **Ready for Review**（保持 spec 与工单为 `In review`，待 PR 合并后自动关闭为 `Done`）；否则按 issue tracker 的关闭方式逐一关闭工单，并汇报集成分支情况。
 

@@ -2,6 +2,7 @@
 name: autopilot
 description: >-
   全自动端到端工程托管编排器：只需抛出痛点、目标或 `/qa-accept` 指令，自动完成实证调研、串行分片 QA 巡检（Q 档）、对抗式双代理 Grill（Griller ↔ Commander）、不停步 Wayfinder 寻路接力（C 档）、原型/基准验证、长期最优架构拍板、由 Planner 子代理自读技能并发起单次合批反向请示的 `to-spec`/`to-tickets` 规划、带步数压缩与二态检查点续跑协议（严禁输出人工停机哨兵或中途停下问人）的有界上下文子 Agent 并发实现、既有与非目标问题直接根治、独立审查、远程 CI 验收、强制直合默认分支、全账号关联仓库级联同步适配，以及 `wait-what` 风格极简交付总结。
+
 disable-model-invocation: true
 ---
 
@@ -34,7 +35,7 @@ disable-model-invocation: true
 
 ## 全自动覆写契约（子代理自读技能 + 反向请示主代理）
 
-所有底层原子技能（`wayfinder`、`six-thinking-hats`、`grilling`、`grill-with-docs`、`qa-accept`、`repo-hygiene`、`visual-boards`、`research`、`prototype`、`to-spec`、`to-tickets`、`implement-spec`、`diagnosing-bugs`、`code-review`、`template-sync`、`subrepo-sync`、`handoff`、`verify-routing`、`dagu`、`pr`、`tdd`、`wait-what`）保持独立不变，供用户随时手动调用。当 `autopilot` 编排调度它们时：
+所有底层原子技能（`wayfinder`、`six-thinking-hats`、`grilling`、`grill-with-docs`、`qa-accept`、`repo-hygiene`、`visual-boards`、`research`、`prototype`、`to-spec`、`to-tickets`、`implement-spec`、`diagnosing-bugs`、`code-review`、`template-sync`、`subrepo-sync`、`dependency-migrate`、`handoff`、`verify-routing`、`dagu`、`pr`、`tdd`、`wait-what`）保持独立不变，供用户随时手动调用。当 `autopilot` 编排调度它们时：
 - **指针派单 + 首步自读铁律**：主代理派单**只传目标 `SKILL.md` 路径与上下文指针**，严禁在提示词中转述/复述技能细则，也严禁跳过子代理亲自在主上下文建 `wayfinder:map`/Spec/工单。子代理首步必须完整实读目标 `SKILL.md`，复用其产物格式、确定性脚本（`gh-issue-ops.mjs`、`pengj-templates-cli`）、标签/原生 Status 规范与验证路由。
 - **规划/决策类技能 → 重定向为向主代理反向请示（Reverse Check-in）**：`autopilot` 覆写面向人类的 HITL 停步，并将规划/决策类技能（`wayfinder:map`、`to-spec`、`to-tickets`）的确认点**重定向为向 Commander 反向请示**。`Planner` 合并执行 `to-spec` + `to-tickets` 时采用**单次合批反向请示**：读完两份技能后，一次性向 Commander 呈报「测试接缝（seams）+ Spec 7 节骨架（若 Grill/Prototype 有产出，须在 `## 实现决策` 下包含 `### 硬约束与不变量` 与 `### 已否决方案及原因`）+ 拟拆工单表（标题/标签/阻塞边/同边界合包理由）」，获批后再以单次聚合脚本完成建单、原生挂链与 `verify-spec`。
 - **执行类技能 → 首步实读，遇边界/歧义再反向请示**：执行类子代理（`implement-spec`、`tdd`、`code-review`、`qa-accept` 等）首步完整实读对应 `SKILL.md` 后自主推进，仅在遇到未决边界或歧义时向主代理发起反向请示。
@@ -122,7 +123,7 @@ disable-model-invocation: true
   2. **父 `spec` 关单前强制视觉收口与 `visual-boards` 画廊委派（涉及 UI 时）**：涉及 UI/视觉改动合入默认分支或父 `spec` 关单前，必须发布 1 条 4 段式**《视觉收口简报》**评论——① 核心效果演示（1 句话 + 经 `gh >= v2.107.0 --attach` 上传的端到端高压缩 H.264 MP4 `libx264`、`yuv420p`、`CRF 28`、`15–20fps`、`+faststart`、`<= 20s`、目标 `< 1.5 MiB`、硬上限 `4 MiB` 裸链接独占一行，或 WebP `q=82–85` 目标 `< 300 KB`、硬上限 `1 MiB`）；② 观测盲区 / 待**物理显卡实机（L4 硬件实机）**验证清单（无物理显卡依赖项时明确写“无”）；③ 已知残余 S2/S3 瑕疵；④ 下一步规划候选（2–3 项）——并在仓库启用 `visual-delivery` / `visual-boards` 时**统一委派 `visual-boards` 原地更新常驻视觉画廊**（经 `sync-visual-board.mjs --qa-checked` 全展开纯展示、零工程元信息噪声）。**严禁**再手写 `<details>` 折叠面板刷新总览 Issue（旧版折叠面板刷新规范已彻底废除）。
   3. **合后强制核验与合并关单防呆**：**严禁将 `gh pr merge` 与 `gh issue close` / `set-status Done` 拼在同一条未设 `set -e`（或等价错误中止）的命令链中**；必须先执行合并并经 `gh pr view <N> --json state,mergedAt -q '.state == "MERGED"'`（或 REST API `.merged == true`；注意 `gh pr view --json` 不含 `merged` 字段）确认默认分支 HEAD 已推进后，才允许执行 Issue 关闭与 `set-status Done`。随后确认主 Issue 状态为 `CLOSED`（若关闭关键词未自动关闭则显式关闭）、原生 Status 已切为 `Done`，并运行 `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-issue --issue <N> --expect-status Done`（B/C/Q 档运行 `verify-spec`）通过。**主 PR 仍处于 OPEN 或 `verify-issue`/`verify-spec` 未通过时严禁进入阶段 4 汇报**（除非命中需要外部人工审批的硬分支保护）。
 - **Q 档合后终验与水位线推进**：全部修复 PR 合并进默认分支后，执行合后终验（优先通过 `send_message` 复用已完成槽位以节约会话额度），清理临时 worktree/DAG，确认 100% 绿灯后再推进 QA 水位线。
-- **联邦下游级联**：若本次合入涉及 `pengj-templates` 或任意上游库/子仓库，立即触发**联邦下游级联**（见 `references/cross-repo-topology.md`）：动态扫描可访问账号/组织下的受影响仓库，按拓扑序逐仓拉起独立子 Agent 执行同步/破坏性适配/审查/CI 验收，并**逐仓执行合并 + 核验 `state == "MERGED"`（或 REST `.merged == true`）** 进各自默认分支。
+- **联邦下游级联（强制 DAG 清账门禁）**：若本次合入涉及 `pengj-templates` 或任意上游库/子仓库，立即触发**联邦下游级联**（见 `references/cross-repo-topology.md`）：**级联前强制运行** `node .agents/skills/autopilot/scripts/discover-dependents.mjs --upstream <owner/repo> --markdown` 生成全账号 DAG 级联清账表（自适应各仓真实 `default_branch`），按拓扑序逐仓拉起独立子 Agent 执行 `dependency-migrate` / 同步 / 破坏性适配 / 审查 / CI 验收，并**逐仓执行合并 + 核验 `state == "MERGED"`（或 REST `.merged == true`）** 进各自默认分支；清账表中全部受影响活跃仓均完成升级合入或显式记录豁免后，方允许结案输出 `AUTOPILOT_DONE`。
 
 ### 阶段 4：最终交付总结（`wait-what` 风格）与二态哨兵收口
 严格按照 **`wait-what` 技能风格**撰写收尾总结：先给清晰上下文、使用简明受控技术语言（ASD-STE100 风格）并统一使用仓库 `GLOSSARY.md` 中的通用术语。必须满足以下 4 条硬要求：
@@ -130,3 +131,4 @@ disable-model-invocation: true
 2. **只说重点并交代自评闭环，不写实现细节**：交代核心结果（含 QA 巡检/下游级联结果）；凡本轮自主评估过后续建议或 ADR，必须简明列出**① 评估了什么（含涉及的 ADR）、② 评估结论是什么（采纳执行 / 驳回放弃 / 判定为重大留给人）、③ 实际改了什么（含 ADR 修订与合入 PR）**；面向人类的后续建议栏**仅保留真正大规模/颠覆核心定位的重大建议**（常规建议严禁甩给人）；**不写**实现过程、改动文件明细与排错细节。
 3. **必填主 PR 与主 Issue，不列子项**：必须明确写明**合并了哪个主 PR**（进默认分支）与**关闭了哪个主 Issue**（附编号/链接）；**不要列出子 Issue 和子 PR**。
 4. **末行二态哨兵与退场自检**：结束本回合前必须逐项核对——是否全部 PR 已 `MERGED`、全部已发现缺陷已根治合入、全部归属主代理的后续建议已完成子代理评估（值得做的已实施合并）、且合后终验/下游级联全部完成？若**全部完成**，在最后一行裸输出 `AUTOPILOT_DONE`；若**仍有未合 PR 或剩余待办**，必须先外置检查点并在最后一行裸输出 `AUTOPILOT_CONTINUE:<step_fingerprint>`——**严禁**输出 `AUTOPILOT_BLOCKED_HUMAN`、**严禁**漏发哨兵、**严禁**以“如需继续推进……”停下问人。
+
