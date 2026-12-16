@@ -1,0 +1,380 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  buildCascadeClearance,
+  buildDependencyGraph,
+  detectCyclesAndBreak,
+  extractRepoFromUrl,
+  filterActiveRepos,
+  formatClearanceMarkdown,
+  parseCargoTomlGitDeps,
+  parseCliArgs,
+  parseGitmodules,
+  parseMigrationsTomlRefs,
+  parseReleasePinRefs,
+  parseSubrepoToml,
+} from "../../templates/agent/.agents/skills/autopilot/scripts/discover-dependents.mjs";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(__dirname, "../..");
+const SCRIPT_PATH = resolve(
+  REPO_ROOT,
+  "templates/agent/.agents/skills/autopilot/scripts/discover-dependents.mjs"
+);
+
+function runNode(scriptPath, args, cwd = REPO_ROOT) {
+  const res = spawnSync(process.execPath, [scriptPath, ...args], {
+    cwd,
+    encoding: "utf8",
+  });
+  return {
+    status: res.status,
+    stdout: res.stdout || "",
+    stderr: res.stderr || "",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Source hygiene
+// ---------------------------------------------------------------------------
+
+test("discover-dependents.mjs contains zero Han characters", () => {
+  const src = readFileSync(SCRIPT_PATH, "utf8");
+  assert.equal(/\p{Script=Han}/u.test(src), false, "Script source must be pure English");
+});
+
+// ---------------------------------------------------------------------------
+// URL normalization & dependency file parsers
+// ---------------------------------------------------------------------------
+
+test("extractRepoFromUrl normalizes HTTPS, SSH, and direct slugs", () => {
+  assert.equal(
+    extractRepoFromUrl("https://github.com/unbound-ui/unbound-ui.git"),
+    "unbound-ui/unbound-ui"
+  );
+  assert.equal(
+    extractRepoFromUrl("git@github.com:ChahuProject/chahu-render-debugger.git"),
+    "ChahuProject/chahu-render-debugger"
+  );
+  assert.equal(
+    extractRepoFromUrl("https://github.com/unbound-ui/unbound-installer/releases/download/v0.2.0/app.exe"),
+    "unbound-ui/unbound-installer"
+  );
+  assert.equal(extractRepoFromUrl("DuntingProject/dunting"), "DuntingProject/dunting");
+});
+
+test("parseGitmodules, parseSubrepoToml, parseMigrationsTomlRefs, parseCargoTomlGitDeps, and parseReleasePinRefs detect all dependency types", () => {
+  const gitmodules = `
+[submodule "deps/unbound-ui"]
+  path = deps/unbound-ui
+  url = https://github.com/unbound-ui/unbound-ui.git
+[submodule "deps/unbound-3d"]
+  path = deps/unbound-3d
+  url = git@github.com:unbound-ui/unbound-3d.git
+`;
+  const gmDeps = parseGitmodules(gitmodules);
+  assert.equal(gmDeps.length, 2);
+  assert.equal(gmDeps[0].upstream, "unbound-ui/unbound-ui");
+  assert.equal(gmDeps[1].upstream, "unbound-ui/unbound-3d");
+
+  const subrepoToml = `
+[[subrepo]]
+name = "unbound-ui"
+repo = "unbound-ui/unbound-ui"
+path = "third_party/unbound-ui"
+`;
+  const srDeps = parseSubrepoToml(subrepoToml);
+  assert.equal(srDeps.length, 1);
+  assert.equal(srDeps[0].kind, "submodule");
+  assert.equal(srDeps[0].upstream, "unbound-ui/unbound-ui");
+
+  const migrationsToml = `
+[[upstream]]
+name = "unbound-updater"
+repo = "unbound-ui/unbound-updater"
+kind = "cargo-git"
+last_migrated_ref = "abc1234"
+`;
+  const migDeps = parseMigrationsTomlRefs(migrationsToml);
+  assert.equal(migDeps.length, 1);
+  assert.equal(migDeps[0].kind, "cargo-git");
+  assert.equal(migDeps[0].watermark, "abc1234");
+
+  const cargoToml = `
+[workspace.dependencies]
+unbound-ui = { git = "https://github.com/unbound-ui/unbound-ui", rev = "97f406cb" }
+
+[dependencies.unbound-3d]
+git = "https://github.com/unbound-ui/unbound-3d.git"
+rev = "77e19feb"
+`;
+  const cargoDeps = parseCargoTomlGitDeps(cargoToml);
+  assert.equal(cargoDeps.length, 2);
+  assert.deepEqual(
+    cargoDeps.map((d) => d.upstream),
+    ["unbound-ui/unbound-ui", "unbound-ui/unbound-3d"]
+  );
+
+  const releaseYml = `
+env:
+  INSTALLER_REPO: unbound-ui/unbound-installer
+steps:
+  - run: curl -fsSL https://github.com/unbound-ui/unbound-installer/releases/download/v0.2.0/installer.zip -o inst.zip
+  - run: gh release download v0.1.0 -R unbound-ui/unbound-updater
+`;
+  const relDeps = parseReleasePinRefs(
+    releaseYml,
+    ".github/workflows/release.yml",
+    "DuntingProject/dunting"
+  );
+  assert.ok(relDeps.some((d) => d.upstream === "unbound-ui/unbound-installer" && d.ref === "v0.2.0"));
+  assert.ok(relDeps.some((d) => d.upstream === "unbound-ui/unbound-updater" && d.ref === "v0.1.0"));
+});
+
+// ---------------------------------------------------------------------------
+// Active repo filtering & non-main default branch adaptation
+// ---------------------------------------------------------------------------
+
+test("filterActiveRepos excludes archived and fork repos while preserving non-main default_branch", () => {
+  const active = filterActiveRepos([
+    { full_name: "ChahuProject/chahu-render-debugger", default_branch: "dev", archived: false, fork: false },
+    { full_name: "org/old-archived", default_branch: "main", archived: true, fork: false },
+    { full_name: "org/community-fork", default_branch: "main", archived: false, fork: true },
+    { full_name: "ChahuProject/chahu-render-debugger", default_branch: "dev", archived: false, fork: false },
+  ]);
+
+  assert.equal(active.length, 1);
+  assert.equal(active[0].full_name, "ChahuProject/chahu-render-debugger");
+  assert.equal(active[0].default_branch, "dev");
+});
+
+// ---------------------------------------------------------------------------
+// Directed cycle detection, release-pin break order, and DAG topological sort
+// ---------------------------------------------------------------------------
+
+test("buildCascadeClearance detects source<->release-pin cycle, breaks on release-pin, and orders waves topologically", () => {
+  const repos = filterActiveRepos([
+    {
+      full_name: "unbound-ui/unbound-ui",
+      default_branch: "main",
+      archived: false,
+      fork: false,
+      files: {
+        ".github/workflows/release.yml":
+          "curl -L https://github.com/unbound-ui/unbound-installer/releases/download/v0.2.0/setup.exe",
+      },
+    },
+    {
+      full_name: "unbound-ui/unbound-installer",
+      default_branch: "main",
+      archived: false,
+      fork: false,
+      files: {
+        "Cargo.toml":
+          'unbound-ui = { git = "https://github.com/unbound-ui/unbound-ui", rev = "97f406cb" }',
+      },
+    },
+    {
+      full_name: "unbound-ui/unbound-3d",
+      default_branch: "main",
+      archived: false,
+      fork: false,
+      files: {
+        "Cargo.toml":
+          'unbound-ui = { git = "https://github.com/unbound-ui/unbound-ui", rev = "97f406cb" }',
+        "packaging/installer.ps1":
+          "https://github.com/unbound-ui/unbound-installer/releases/download/v0.2.0/setup.exe",
+      },
+    },
+    {
+      full_name: "ChahuProject/chahu-render-debugger",
+      default_branch: "dev",
+      archived: false,
+      fork: false,
+      files: {
+        ".gitmodules":
+          '[submodule "deps/unbound-ui"]\n  path = deps/unbound-ui\n  url = https://github.com/unbound-ui/unbound-ui.git\n',
+        "Cargo.toml":
+          'unbound-3d = { git = "https://github.com/unbound-ui/unbound-3d", rev = "77e19feb" }',
+        ".pengj-templates/migrations.toml":
+          '[[upstream]]\nname = "unbound-ui"\nrepo = "unbound-ui/unbound-ui"\nkind = "submodule"\nlast_migrated_ref = "97f406cb"\n',
+      },
+    },
+    {
+      full_name: "pengjiaxusz/unrelated-tool",
+      default_branch: "main",
+      archived: false,
+      fork: false,
+      files: {},
+    },
+  ]);
+
+  const result = buildCascadeClearance(repos, { upstreams: ["unbound-ui/unbound-ui"] });
+
+  // Unrelated repo must be excluded from --upstream subgraph
+  assert.equal(
+    result.topo_order.includes("pengjiaxusz/unrelated-tool"),
+    false,
+    "Unrelated repo should not appear in filtered cascade"
+  );
+
+  // Directed cycle between unbound-ui and unbound-installer must be detected and broken on release-pin
+  assert.equal(result.cycles.length, 1);
+  assert.equal(result.cycles[0].broken_edge.upstream, "unbound-ui/unbound-installer");
+  assert.equal(result.cycles[0].broken_edge.downstream, "unbound-ui/unbound-ui");
+  assert.deepEqual(result.cycles[0].broken_edge.kinds, ["release-pin"]);
+  assert.ok(result.cycles[0].break_hint.includes("[skip-migration:"));
+
+  // Topological ordering: unbound-ui -> unbound-installer -> unbound-3d -> chahu-render-debugger
+  const idxUi = result.topo_order.indexOf("unbound-ui/unbound-ui");
+  const idxInst = result.topo_order.indexOf("unbound-ui/unbound-installer");
+  const idx3d = result.topo_order.indexOf("unbound-ui/unbound-3d");
+  const idxChahu = result.topo_order.indexOf("ChahuProject/chahu-render-debugger");
+  assert.ok(idxUi < idxInst, "unbound-ui must precede unbound-installer");
+  assert.ok(idxInst < idx3d, "unbound-installer must precede unbound-3d");
+  assert.ok(idx3d < idxChahu, "unbound-3d must precede chahu-render-debugger");
+
+  // Non-main default_branch preserved in clearance table
+  const chahuRow = result.clearance_table.find(
+    (r) => r.repo === "ChahuProject/chahu-render-debugger"
+  );
+  assert.equal(chahuRow.default_branch, "dev");
+  assert.equal(chahuRow.has_migrations_toml, true);
+
+  // Markdown output contains cycle section, dev branch, and table
+  const md = formatClearanceMarkdown(result);
+  assert.ok(md.includes("## Directed Cycles & Break Order"));
+  assert.ok(md.includes("`dev`"));
+  assert.ok(md.includes("| Wave "));
+});
+
+test("detectCyclesAndBreak handles multi-node cycle deterministically", () => {
+  const { edges } = buildDependencyGraph(
+    filterActiveRepos([
+      { full_name: "org/a", default_branch: "main", files: { "Cargo.toml": 'c = { git = "https://github.com/org/c", rev = "1" }' } },
+      { full_name: "org/b", default_branch: "main", files: { "Cargo.toml": 'a = { git = "https://github.com/org/a", rev = "1" }' } },
+      { full_name: "org/c", default_branch: "main", files: { "Cargo.toml": 'b = { git = "https://github.com/org/b", rev = "1" }' } },
+    ])
+  );
+  const { cycles, acyclicEdges } = detectCyclesAndBreak(edges);
+  assert.equal(cycles.length, 1);
+  assert.equal(acyclicEdges.length, 2);
+});
+
+// ---------------------------------------------------------------------------
+// CLI end-to-end with --fixtures, --upstream, --json, --markdown, and symlink
+// ---------------------------------------------------------------------------
+
+test("CLI executes with --fixtures, --upstream, --json, and --markdown", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "discover-dependents-cli-"));
+  try {
+    const fixtureFile = join(tmp, "repos.json");
+    writeFileSync(
+      fixtureFile,
+      JSON.stringify({
+        repos: [
+          {
+            full_name: "unbound-ui/unbound-ui",
+            default_branch: "main",
+            archived: false,
+            fork: false,
+            files: {},
+          },
+          {
+            full_name: "DuntingProject/dunting",
+            default_branch: "main",
+            archived: false,
+            fork: false,
+            files: {
+              ".pengj-templates/subrepo.toml":
+                '[[subrepo]]\nrepo = "unbound-ui/unbound-ui"\npath = "third_party/unbound-ui"\n',
+            },
+          },
+          {
+            full_name: "ChahuProject/chahu-render-debugger",
+            default_branch: "dev",
+            archived: false,
+            fork: false,
+            files: {
+              ".gitmodules":
+                '[submodule "third_party/unbound-ui"]\n  url = https://github.com/unbound-ui/unbound-ui.git\n',
+            },
+          },
+          {
+            full_name: "org/archived-consumer",
+            default_branch: "main",
+            archived: true,
+            fork: false,
+            files: {
+              "Cargo.toml":
+                'unbound-ui = { git = "https://github.com/unbound-ui/unbound-ui", rev = "123" }',
+            },
+          },
+        ],
+      }),
+      "utf8"
+    );
+
+    const jsonRes = runNode(SCRIPT_PATH, [
+      "--fixtures",
+      fixtureFile,
+      "--upstream",
+      "unbound-ui/unbound-ui",
+      "--json",
+    ]);
+    assert.equal(jsonRes.status, 0);
+    const parsed = JSON.parse(jsonRes.stdout);
+    assert.equal(parsed.scanned_repos, 3);
+    assert.equal(parsed.clearance_table.length, 3);
+    assert.equal(
+      parsed.clearance_table.some((r) => r.repo === "org/archived-consumer"),
+      false
+    );
+
+    const mdRes = runNode(SCRIPT_PATH, [
+      "--fixtures",
+      fixtureFile,
+      "--upstream",
+      "unbound-ui/unbound-ui",
+      "--markdown",
+    ]);
+    assert.equal(mdRes.status, 0);
+    assert.ok(mdRes.stdout.includes("ChahuProject/chahu-render-debugger"));
+    assert.ok(mdRes.stdout.includes("`dev`"));
+
+    // Symlink invocation --help
+    const linkPath = join(tmp, "linked-discover.mjs");
+    symlinkSync(SCRIPT_PATH, linkPath);
+    const helpRes = runNode(linkPath, ["--help"]);
+    assert.equal(helpRes.status, 0);
+    assert.ok(helpRes.stdout.includes("--upstream"));
+    assert.ok(helpRes.stdout.includes("--fixtures"));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("parseCliArgs parses repeatable --upstream and flags", () => {
+  const args = parseCliArgs([
+    "--upstream",
+    "unbound-ui/unbound-ui,unbound-ui/unbound-3d",
+    "--upstream",
+    "unbound-ui/unbound-installer",
+    "--json",
+    "--fixtures",
+    "sample.json",
+  ]);
+  assert.deepEqual(args.upstreams, [
+    "unbound-ui/unbound-ui",
+    "unbound-ui/unbound-3d",
+    "unbound-ui/unbound-installer",
+  ]);
+  assert.equal(args.format, "json");
+  assert.equal(args.fixtures, "sample.json");
+});
