@@ -177,3 +177,21 @@ _避免使用_：多仓清单、静态仓库表
 **熔断红线（Circuit Breaker）**：
 全自动托管流程中触发单点硬阻断隔离的硬边界，严格限定于生产数据库/持久化数据不可逆风险、外部付费或凭据权限缺失，以及经实证仍反复失效的计划级硬伤（第 3 次 `SPEC_INVALIDATED`）；命中时仅隔离该单点子项、继续推进其余安全改动并在检查点记录精确前置证据，严守二态哨兵铁律（严禁输出 `HUMAN` 停机哨兵）。
 _避免使用_：人工确认点、审批卡点
+
+## 跨仓依赖迁移与级联（Cross-Repo Dependency Migration & Cascade）
+
+**迁移账本（Migration Ledger）**：
+上游仓库按「单变更单文件」落盘于 `docs/migrations/YYYY-MM-DD-<slug>.md` 的结构化分片迁移目录，每条文件携带统一 YAML Frontmatter（`id`、`kind`、`crates`/`scope`、`adrs`、`summary`、`verification`），供下游按 `(old_ref, new_ref]` 区间确定性消费，并行 PR 零合并冲突（见 [ADR 0014](./docs/adr/0014-cross-repo-dependency-migration-and-cascade.md)）。
+_避免使用_：升级日志、CHANGELOG、迁移总表
+
+**迁移水位线（Migration Watermark）**：
+下游仓库提交在 `.pengj-templates/migrations.toml` 中的上游消费进度真源（列入 `update_ignore`，顶部保留受管说明块），逐条记录 `last_migrated_ref`、`applied_ids` 与 `dismissed_ids`；一旦检测到 `current_ref != last_migrated_ref`，Agent 静默执行 `dependency-migrate` 完成适配并推进水位线。
+_避免使用_：同步记录、上游版本号缓存
+
+**依赖接入形态（Dependency Kind）**：
+下游迁移水位线对上游消费方式的封闭三选一枚举：`submodule`（本地 git 子模块）、`cargo-git`（`Cargo.toml` Git `rev` 锁定）与 `release-pin`（打包脚本或发布工作流中的二进制版本锁定），决定脚本与体检读取当前引用和提取迁移区间的方式。
+_避免使用_：引入类型、依赖来源
+
+**DAG 级联清账表（DAG Cascade Reconciliation Table）**：
+由 `discover-dependents.mjs` 扫描当前凭证可访问的全部非归档、非 Fork 活跃仓库（自适应各自真实 `default_branch`）后按拓扑序生成的受影响下游清单；`autopilot` 级联阶段要求表中所有活跃仓全部升级合入或显式记录豁免后方可结案。
+_避免使用_：下游名单、手工升级表

@@ -166,6 +166,11 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(gate.contains(".github/visual-manifest.toml"));
     assert!(gate.contains("user-attachments"));
     assert!(gate.contains("skip-visual"));
+    assert!(gate.contains("check_migration:"));
+    assert!(gate.contains("gate check-migration"));
+    assert!(gate.contains("docs/migrations/"));
+    assert!(gate.contains(".pengj-templates/migrations.toml"));
+    assert!(gate.contains("skip-migration"));
 
     let cleanup = std::fs::read_to_string(wf_dir.join("cache-cleanup-reusable.yml"))
         .expect("缺少 cache-cleanup-reusable.yml");
@@ -268,9 +273,8 @@ fn rust_ci_template_renders_reusable_callers_in_both_languages() {
         );
         assert!(sweep_yml.contains("*/30 * * * *"));
 
-        let warmer_yml =
-            std::fs::read_to_string(proj.join(".github/workflows/cache-warmer.yml"))
-                .expect("应生成 .github/workflows/cache-warmer.yml");
+        let warmer_yml = std::fs::read_to_string(proj.join(".github/workflows/cache-warmer.yml"))
+            .expect("应生成 .github/workflows/cache-warmer.yml");
         assert!(
             warmer_yml.contains(
                 "pengjiaxusz/pengj-templates/.github/workflows/cache-warmer-reusable.yml@main"
@@ -321,7 +325,8 @@ fn visual_delivery_template_renders_cleanly_in_both_languages() {
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).expect("创建临时输出目录失败");
 
-    for (lang_str, lang_enum, name) in [("zh", Lang::Zh, "visual_zh"), ("en", Lang::En, "visual_en")]
+    for (lang_str, lang_enum, name) in
+        [("zh", Lang::Zh, "visual_zh"), ("en", Lang::En, "visual_en")]
     {
         let mut options = BTreeMap::new();
         options.insert("skill_lang".to_string(), json!(lang_str));
@@ -379,6 +384,127 @@ fn visual_delivery_template_renders_cleanly_in_both_languages() {
             vb_script.is_ascii(),
             "{name} sync-visual-board.mjs 源码必须为 100% 纯 ASCII"
         );
+
+        let audit = audit_generated(&proj, lang_enum);
+        assert!(
+            !audit.has_violations(),
+            "{lang_str} 渲染结果存在语言门禁违规: {:?}",
+            audit.findings
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn migration_system_templates_render_and_pass_bilingual_audit() {
+    let root = repo_root();
+    let templates = Templates::new(root.join("templates"));
+    let tmp = std::env::temp_dir().join(format!(
+        "pengj-migration-system-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).expect("创建临时输出目录失败");
+
+    for (lang_str, lang_enum, name) in [("zh", Lang::Zh, "mig_zh"), ("en", Lang::En, "mig_en")] {
+        let mut options = BTreeMap::new();
+        options.insert("skill_lang".to_string(), json!(lang_str));
+        if lang_str == "en" {
+            options.insert("commit_zh".to_string(), json!(false));
+        }
+        generate(
+            &templates,
+            name,
+            &[
+                "agent".to_string(),
+                "gate".to_string(),
+                "subrepo".to_string(),
+                "rust-workspace".to_string(),
+            ],
+            options,
+            &tmp,
+        )
+        .expect("渲染跨仓依赖迁移模板失败");
+
+        let proj = tmp.join(name);
+
+        let agents_md = std::fs::read_to_string(proj.join("AGENTS.md")).expect("应生成 AGENTS.md");
+        assert!(agents_md.contains("current_ref != last_migrated_ref"));
+        assert!(agents_md.contains("dependency-migrate"));
+        assert!(agents_md.contains(".pengj-templates/migrations.toml"));
+
+        let migrations_toml =
+            std::fs::read_to_string(proj.join(".pengj-templates/migrations.toml"))
+                .expect("应生成 .pengj-templates/migrations.toml");
+        assert!(migrations_toml.contains("# PENGJ_TEMPLATE_START"));
+        assert!(migrations_toml.contains("# PENGJ_TEMPLATE_END"));
+        assert!(migrations_toml.contains("last_migrated_ref"));
+
+        let gate_toml = std::fs::read_to_string(proj.join(".pengj-templates/gate.toml"))
+            .expect("应生成 .pengj-templates/gate.toml");
+        assert!(gate_toml.contains("[migration]"));
+
+        let gate_yml = std::fs::read_to_string(proj.join(".github/workflows/gate.yml"))
+            .expect("应生成 .github/workflows/gate.yml");
+        assert!(gate_yml.contains("gate check-migration"));
+        assert!(gate_yml.contains("skip-migration"));
+
+        let dep_skill =
+            std::fs::read_to_string(proj.join(".agents/skills/dependency-migrate/SKILL.md"))
+                .expect("应生成 dependency-migrate 技能");
+        assert!(dep_skill.contains("name: dependency-migrate"));
+        assert!(dep_skill.contains("migration-ledger.mjs"));
+
+        let ledger_script = std::fs::read_to_string(
+            proj.join(".agents/skills/dependency-migrate/scripts/migration-ledger.mjs"),
+        )
+        .expect("应生成 migration-ledger.mjs");
+        assert!(
+            ledger_script.is_ascii(),
+            "{name} migration-ledger.mjs 必须为 100% 纯 ASCII"
+        );
+
+        let discover_script = std::fs::read_to_string(
+            proj.join(".agents/skills/autopilot/scripts/discover-dependents.mjs"),
+        )
+        .expect("应生成 discover-dependents.mjs");
+        assert!(
+            discover_script.is_ascii(),
+            "{name} discover-dependents.mjs 必须为 100% 纯 ASCII"
+        );
+
+        let subrepo_skill =
+            std::fs::read_to_string(proj.join(".agents/skills/subrepo-sync/SKILL.md"))
+                .expect("应生成 subrepo-sync 技能");
+        assert!(subrepo_skill.contains("dependency-migrate"));
+        assert!(subrepo_skill.contains(".pengj-templates/migrations.toml"));
+
+        let autopilot_skill =
+            std::fs::read_to_string(proj.join(".agents/skills/autopilot/SKILL.md"))
+                .expect("应生成 autopilot 技能");
+        assert!(autopilot_skill.contains("discover-dependents.mjs --upstream"));
+
+        let topology_ref = std::fs::read_to_string(
+            proj.join(".agents/skills/autopilot/references/cross-repo-topology.md"),
+        )
+        .expect("应生成 cross-repo-topology.md");
+        assert!(topology_ref.contains("discover-dependents.mjs --upstream"));
+        assert!(topology_ref.contains("dependency-migrate"));
+
+        for skill_name in ["implement-spec", "code-review", "pr"] {
+            let content =
+                std::fs::read_to_string(proj.join(format!(".agents/skills/{skill_name}/SKILL.md")))
+                    .expect("应生成核心工作流技能");
+            assert!(
+                content.contains("docs/migrations/"),
+                "{name} {skill_name} 应包含 docs/migrations/ 迁移账本规则"
+            );
+            assert!(
+                content.contains("[skip-migration:"),
+                "{name} {skill_name} 应包含 [skip-migration:] 豁免语法"
+            );
+        }
 
         let audit = audit_generated(&proj, lang_enum);
         assert!(

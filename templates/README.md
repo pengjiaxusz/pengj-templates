@@ -82,3 +82,9 @@
   1. 在下游仓库接入或刷新 `live-desktop.yml`（公开仓）或同步 `ci-worker`（私有仓）并验证热机池 `acquire` → 增量改错/桌面验收 → 原地 `merge_main` 终检 → `release` 闭环。
   2. 保留轻量的 `.github/workflows/gate.yml`（提交信息、格式化、语言守卫、ADR 唯一性与可选 `test-layout` 静态门禁），在 GitHub Ruleset 中移除对重型冷启动 `ci/*` 作业的强依赖。
   3. 归档或删除旧 `.github/workflows/ci.yml`（或仅保留 `workflow_dispatch` 按需触发），同时在 `.pengj-templates/gate.toml` 中按需启用 `test_layout.forbid_scattered_dirs` 防止集成测试根目录再次散落大量独立测试二进制。
+
+## 跨仓依赖迁移与全拓扑级联
+
+- `agent` 层新增受更新黑名单保护的 `.pengj-templates/migrations.toml`（列入 `update_ignore`：顶部双语 `# PENGJ_TEMPLATE_START/END` 受管说明块随模板刷新，下方项目 `[[upstream]]` 表永不被覆盖），原生覆盖 `submodule`、`cargo-git`、`release-pin` 三类上游依赖水位线追踪；配套提供领域无关的 `dependency-migrate` 技能与零依赖纯 ASCII 脚本 `scripts/migration-ledger.mjs`，以及 `autopilot` 的全账号拓扑扫描脚本 `scripts/discover-dependents.mjs`。
+- `AGENTS.md` 受管块固化「依赖迁移静默自动升级」与防污染红线：检测到 `current_ref != last_migrated_ref` 即自动调用 `dependency-migrate` 消费区间 `docs/migrations/*.md` 并推进水位线；普通无关功能或修 bug PR 严禁擅自拉取远端 bump 上游。`subrepo-sync`、`autopilot`、`implement-spec`、`code-review`、`pr` 均已联动迁移账本、水位线推进与 DAG 清账表门禁。
+- `gate` 层在 `.pengj-templates/gate.toml` 新增可选 `[migration]` 段（`watch_paths`、`doc_dir`），由 `pengj-templates-cli gate check-migration`（已接入本地 `pre-push` 与服务端 `gate.yml` / `gate-reusable.yml`）双向拦截上游遗漏迁移文档（未写账本且无 `[skip-migration: <具体理由>]`）与下游改了已登记依赖指针却未推进 `last_migrated_ref` 的变更；`pengj-templates-cli doctor` 与 `migration check` 同步提供离线/在线水位线体检（详见 `docs/adr/0014-cross-repo-dependency-migration-and-cascade.md`）。
