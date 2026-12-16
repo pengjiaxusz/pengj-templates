@@ -215,7 +215,6 @@ pub fn check_fmt() -> Result<(), String> {
     ))
 }
 
-
 /// 增量格式检查：仅对本次变更涉及且仍存在的非子模块 `.rs` 文件运行 `rustfmt --check`。
 ///
 /// 适用于在 `.pengj-templates/gate.toml` 中配置了 `fmt.scope = "diff"` 的仓库，避免存量格式漂移
@@ -419,10 +418,7 @@ refs/heads/b\t2222\trefs/heads/b\t3333
                 "src\\lib.rs".to_string(),
                 "crates/a/src/main.rs".to_string(),
             ]),
-            vec![
-                "src/lib.rs".to_string(),
-                "crates/a/src/main.rs".to_string()
-            ]
+            vec!["src/lib.rs".to_string(), "crates/a/src/main.rs".to_string()]
         );
     }
 
