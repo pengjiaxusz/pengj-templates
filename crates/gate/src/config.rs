@@ -312,7 +312,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
 /// which quietly loosened the language guard instead of failing loudly.
 fn expected_kind(key: &str) -> Option<ValueKind> {
     match key {
-        "mode" | "commit.subject_lang" | "fmt.scope" => Some(ValueKind::Str),
+        "mode" | "commit.subject_lang" | "fmt.scope" | "migration.doc_dir" => Some(ValueKind::Str),
         "lang.max_ratio"
         | "lang.max_ident_ratio"
         | "max_ratio"
@@ -326,7 +326,8 @@ fn expected_kind(key: &str) -> Option<ValueKind> {
         | "disabled"
         | "prepush.commands"
         | "test_layout.forbid_scattered_dirs"
-        | "test_layout.allowed_top_level_files" => Some(ValueKind::List),
+        | "test_layout.allowed_top_level_files"
+        | "migration.watch_paths" => Some(ValueKind::List),
         _ => None,
     }
 }
@@ -435,5 +436,25 @@ types = ["feat", "fix"]
         assert!(bad_cfg.fmt_scope().is_err());
 
         assert!(parse(r#"fmt.scope = ["diff"]"#).is_err());
+    }
+
+    #[test]
+    fn migration_section_parses_watch_paths_and_doc_dir() {
+        let cfg = parse(
+            r#"
+[migration]
+watch_paths = ["crates/core/src/**", "crates/ui/src/**"]
+doc_dir = "docs/migrations"
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.list("migration.watch_paths").unwrap(),
+            ["crates/core/src/**", "crates/ui/src/**"]
+        );
+        assert_eq!(cfg.string("migration.doc_dir"), Some("docs/migrations"));
+
+        assert!(parse("[migration]\nwatch_paths = \"crates/core/src/**\"\n").is_err());
+        assert!(parse("[migration]\ndoc_dir = [\"docs/migrations\"]\n").is_err());
     }
 }

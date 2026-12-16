@@ -7,7 +7,8 @@
 
 use crate::config::Mode;
 use crate::{
-    adr, commit, config, fmt, git, hooks, lang_guard, prepush, release_workflow, test_layout,
+    adr, commit, config, fmt, git, hooks, lang_guard, migration, prepush, release_workflow,
+    test_layout,
 };
 
 /// The help text, shown by `pengj-templates-cli gate --help`.
@@ -25,6 +26,7 @@ USAGE
   pengj-templates-cli gate check-commits [--base REF]   validate the commit messages in a range
   pengj-templates-cli gate check-adr                    verify docs/adr/ 4-digit prefix uniqueness
   pengj-templates-cli gate check-test-layout            verify configured crate tests/ have no scattered top-level files
+  pengj-templates-cli gate check-migration [FLAGS]      verify upstream migration docs and downstream watermarks
   pengj-templates-cli gate selftest                     run the built-in rule self-test
 
 FLAGS
@@ -205,6 +207,12 @@ fn audit_command(args: &[String]) -> Result<u8, String> {
         if layout_code != 0 {
             return Ok(layout_code);
         }
+        if !config.is_disabled("migration") {
+            let migration_code = migration::check_default(&cwd, &config)?;
+            if migration_code != 0 {
+                return Ok(migration_code);
+            }
+        }
     }
     Ok(lang_code)
 }
@@ -276,6 +284,12 @@ fn hook_pre_push() -> Result<u8, String> {
     if layout_code != 0 {
         return Ok(layout_code);
     }
+    if !config.is_disabled("migration") {
+        let migration_code = migration::check_for_push_refs(&cwd, &config, &refs)?;
+        if migration_code != 0 {
+            return Ok(migration_code);
+        }
+    }
 
     // 若本次推送范围内全部为纯文档文件（零代码/构建文件变更），直接放行，避免纯文档推送
     // 触发无关的 `cargo fmt --check`、代码语言守卫或重型自定义命令。
@@ -300,15 +314,17 @@ fn hook_pre_push() -> Result<u8, String> {
     if !config.is_disabled("fmt") {
         let fmt_result = match config.fmt_scope()? {
             config::FmtScope::All => prepush::check_fmt(),
-            config::FmtScope::Diff => match changed_files.as_deref().map(prepush::changed_rust_files) {
-                Some(rs_files) => prepush::check_fmt_files(&rs_files),
-                None => {
-                    println!(
-                        "[gate] pre-push: fmt.scope=diff (no push range provided, skipping whole-tree fmt check)"
-                    );
-                    Ok(())
+            config::FmtScope::Diff => {
+                match changed_files.as_deref().map(prepush::changed_rust_files) {
+                    Some(rs_files) => prepush::check_fmt_files(&rs_files),
+                    None => {
+                        println!(
+                            "[gate] pre-push: fmt.scope=diff (no push range provided, skipping whole-tree fmt check)"
+                        );
+                        Ok(())
+                    }
                 }
-            },
+            }
         };
         if let Err(err) = fmt_result {
             fmt_err = Some(err);
@@ -481,6 +497,61 @@ fn check_adr_command(rest: &[String]) -> Result<u8, String> {
     Ok(code)
 }
 
+fn check_migration_command(rest: &[String]) -> Result<u8, String> {
+    let mut base: Option<String> = None;
+    let mut head: Option<String> = None;
+    let mut pr_body: Option<String> = None;
+    let mut index = 0;
+    while index < rest.len() {
+        let flag = rest[index].as_str();
+        let value = rest.get(index + 1).ok_or_else(|| {
+            format!(
+                "{flag} needs a value; expected --base REF, --head REF, --pr-body TEXT or --pr-body-file FILE"
+            )
+        })?;
+        match flag {
+            "--base" => base = Some(value.clone()),
+            "--head" => head = Some(value.clone()),
+            "--pr-body" => pr_body = Some(value.clone()),
+            "--pr-body-file" => {
+                let text = std::fs::read_to_string(value)
+                    .map_err(|err| format!("cannot read --pr-body-file `{value}`: {err}"))?;
+                pr_body = Some(text);
+            }
+            other => {
+                return Err(format!(
+                    "unknown flag for check-migration: {other}; expected --base, --head, --pr-body or --pr-body-file"
+                ));
+            }
+        }
+        index += 2;
+    }
+
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, _) = config::load(&cwd)?;
+    if config.is_disabled("migration") {
+        println!(
+            "[gate] migration check is disabled in .pengj-templates/gate.toml; nothing to check"
+        );
+        return Ok(0);
+    }
+    let options = migration::CheckOptions {
+        base,
+        head,
+        pr_body,
+    };
+    let report = migration::evaluate_in(&cwd, &config, &options)?;
+    if report.skipped {
+        println!("[gate] migration check skipped (not configured or no comparison range)");
+        return Ok(0);
+    }
+    let code = migration::report_and_exit_code(&report);
+    if code == 0 {
+        println!("[gate] migration check passed in {}", report.range);
+    }
+    Ok(code)
+}
+
 /// Run the gate with the given arguments and return the process exit code.
 ///
 /// `pengj-templates-cli gate ...` is the only public entry point, so there is
@@ -501,6 +572,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         "check-commits" => check_commits(rest),
         "check-adr" => check_adr_command(rest),
         "check-test-layout" => check_test_layout_command(rest),
+        "check-migration" => check_migration_command(rest),
         "fmt" => {
             let files = if rest.is_empty() {
                 git::staged_rust_files()?

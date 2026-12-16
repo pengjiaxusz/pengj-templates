@@ -141,8 +141,42 @@ jobs:
           fi
           exit "$status"
 
+      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check migration docs and watermarks{% else %}校验迁移文档与下游水位线{% endif %}
+        env:
+          GATE_BASE: {% raw %}${{ github.event.pull_request.base.sha || github.event.before }}{% endraw %}
+          PENGJ_GATE_PR_BODY: {% raw %}${{ github.event.pull_request.body }}{% endraw %}
+        run: |
+          base="${GATE_BASE:-}"
+          if printf '%s' "$base" | grep -qE '^0+$' || { [ -n "$base" ] && ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; }; then
+            base=""
+          fi
+          set +e
+          if [ -n "$base" ]; then
+            output=$(pengj-templates-cli gate check-migration --base "$base" 2>&1)
+          else
+            output=$(pengj-templates-cli gate check-migration 2>&1)
+          fi
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## {% if options["skill_lang"] | default("zh") == "en" %}Migration gate failed{% else %}迁移门禁未通过{% endif %}"
+              echo ""
+              echo '```'
+              printf '%s\n' "$output"
+              echo '```'
+              echo ""
+              echo '{% if options["skill_lang"] | default("zh") == "en" %}Add or update a migration ledger entry under `docs/migrations/`, advance `last_migrated_ref` in `.pengj-templates/migrations.toml`, or declare `[skip-migration: <reason>]` in the PR body or commit message.{% else %}请在 `docs/migrations/` 新增或更新迁移账本条目、同步推进 `.pengj-templates/migrations.toml` 中的 `last_migrated_ref`，或在 PR 正文 / 提交说明中显式声明 `[skip-migration: <具体理由>]`。{% endif %}'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
       - name: {% if options["skill_lang"] | default("zh") == "en" %}Run the code language guard{% else %}运行代码语言守卫{% endif %}
         if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
+        env:
+          GATE_BASE: {% raw %}${{ github.event.pull_request.base.sha || github.event.before }}{% endraw %}
+          PENGJ_GATE_PR_BODY: {% raw %}${{ github.event.pull_request.body }}{% endraw %}
         run: |
           set +e
           output=$(pengj-templates-cli gate check 2>&1)
