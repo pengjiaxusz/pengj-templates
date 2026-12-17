@@ -14,7 +14,9 @@ import {
   loadPrivateRepoKeywords,
   parseArgs,
   preflightCreateIssue,
+  resolveLabelsFlag,
   resolveTicketLabels,
+  validateCommandFlags,
   validateIssueRecord,
   validateSpecBundle,
 } from "../../templates/agent/.agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs";
@@ -847,4 +849,72 @@ test("CLI create-ticket fails fast locally without network on invalid title or c
   assert.equal(parsed.ok, false);
   assert.equal(parsed.preflight, true);
   assert.ok(parsed.violations.some((v) => v.includes("crates/core/src/engine.rs")));
+});
+
+test("resolveLabelsFlag and buildCreateTicketInput accept --label as an alias for --labels", () => {
+  assert.equal(resolveLabelsFlag({ label: "ticket:fix,needs-triage" }), "ticket:fix,needs-triage");
+  assert.equal(resolveLabelsFlag({ labels: "ticket:feat", label: "bug" }), "ticket:feat");
+
+  const { flags } = parseArgs([
+    "node",
+    "gh-issue-ops.mjs",
+    "create-ticket",
+    "--title",
+    "fix(cli): accept singular label flag",
+    "--what",
+    "Support --label alias alongside --labels.",
+    "--criteria",
+    "Singular --label is parsed identically",
+    "--label",
+    "bug,needs-triage",
+  ]);
+  validateCommandFlags("create-ticket", flags);
+  const input = buildCreateTicketInput(flags);
+  assert.deepEqual(input.labels, ["bug", "needs-triage"]);
+});
+
+test("validateCommandFlags and CLI fail fast on unknown flags with nearest-flag hint", () => {
+  assert.doesNotThrow(() =>
+    validateCommandFlags("create-ticket", {
+      title: "feat(a): ok",
+      what: "x",
+      criteria: "y",
+      label: "ticket:feat",
+    })
+  );
+
+  assert.throws(
+    () => validateCommandFlags("create-ticket", { titel: "feat(a): typo", stauts: "Todo" }),
+    (err) =>
+      err.message.includes("--titel") &&
+      err.message.includes('did you mean "--title"') &&
+      err.message.includes("--stauts") &&
+      err.message.includes('did you mean "--status"')
+  );
+
+  let failed = false;
+  let stderr = "";
+  try {
+    execFileSync(
+      process.execPath,
+      [TEMPLATE_SCRIPT, "create-ticket", "--titel", "feat(a): typo", "--what", "x", "--criteria", "y"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GH_ISSUE_OPS_TRANSPORT: "fetch",
+          GH_TOKEN: "",
+          GITHUB_TOKEN: "",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      }
+    );
+  } catch (err) {
+    failed = true;
+    stderr = String(err.stderr || "");
+    assert.notEqual(err.status, 0);
+  }
+  assert.equal(failed, true, "CLI should fail fast on unknown flag");
+  assert.match(stderr, /Unknown flag\(s\) for command "create-ticket"/);
+  assert.match(stderr, /did you mean "--title"/);
 });
