@@ -13,8 +13,10 @@ import {
   formatAcceptanceCriteria,
   loadPrivateRepoKeywords,
   parseArgs,
+  parseNumberList,
   preflightCreateIssue,
   resolveLabelsFlag,
+  resolveSpecIdFlag,
   resolveTicketLabels,
   extractClosingIssueNumbersFromPr,
   formatUnknownCommandError,
@@ -1041,4 +1043,38 @@ test("formatUnknownCommandError and CLI emit exact correction hints for common s
   );
   assert.notEqual(res.status, 0);
   assert.match(res.stderr, /Unknown command: "add-sub-issue" \(did you mean "link-sub-issue"\?\)/);
+});
+
+// ---------------------------------------------------------------------------
+// Retro R Item 6a: verify-spec --issue alias for --spec
+// ---------------------------------------------------------------------------
+
+test("verify-spec accepts --issue as a compatible alias for --spec", () => {
+  const withSpec = parseArgs([
+    "node",
+    "gh-issue-ops.mjs",
+    "verify-spec",
+    "--spec",
+    "314",
+    "--repo",
+    "pengjiaxusz/pengj-templates",
+  ]);
+  const withIssue = parseArgs([
+    "node",
+    "gh-issue-ops.mjs",
+    "verify-spec",
+    "--issue",
+    "314",
+    "--repo",
+    "pengjiaxusz/pengj-templates",
+  ]);
+  assert.doesNotThrow(() => validateCommandFlags(withSpec.cmd, withSpec.flags));
+  assert.doesNotThrow(() => validateCommandFlags(withIssue.cmd, withIssue.flags));
+  assert.deepEqual(
+    parseNumberList(resolveSpecIdFlag(withIssue.flags), "spec"),
+    parseNumberList(resolveSpecIdFlag(withSpec.flags), "spec")
+  );
+  assert.deepEqual(parseNumberList(resolveSpecIdFlag(withIssue.flags), "spec"), [314]);
+  // --spec remains primary when both are passed
+  assert.equal(resolveSpecIdFlag({ spec: "314", issue: "999" }), "314");
 });
