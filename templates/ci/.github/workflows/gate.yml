@@ -2,7 +2,7 @@ name: {% if options["skill_lang"] | default("zh") == "en" %}gate{% else %}提交
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   merge_group:
   push:
     branches: [main, master]
@@ -216,7 +216,7 @@ jobs:
           exit "$status"
 
       - name: {% if options["skill_lang"] | default("zh") == "en" %}Check visual delivery evidence{% else %}校验视觉交付证据{% endif %}
-        if: {% raw %}github.event_name == 'pull_request'{% endraw %}
+        if: {% raw %}github.event_name == 'pull_request' && github.event.pull_request.draft != true{% endraw %}
         env:
           GATE_BASE: {% raw %}${{ github.event.pull_request.base.sha }}{% endraw %}
           PR_NUMBER: {% raw %}${{ github.event.pull_request.number }}{% endraw %}

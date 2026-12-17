@@ -224,6 +224,47 @@ export function parseMigrationsTomlRefs(content, sourcePath = ".pengj-templates/
   return deps;
 }
 
+export function parseAppliedMigrationIds(content) {
+  if (typeof content !== "string" || !content.trim()) return [];
+  const ids = new Set();
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  let collecting = false;
+  let buffer = "";
+
+  const extractQuoted = (raw) => {
+    const re = /"([^"]+)"|'([^']+)'/g;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      const val = (m[1] || m[2] || "").trim();
+      if (val) ids.add(val);
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = stripTomlComment(rawLine).trim();
+    if (!line) continue;
+    if (!collecting) {
+      const m = /^applied_ids\s*=\s*(.*)$/.exec(line);
+      if (!m) continue;
+      const rhs = m[1].trim();
+      if (rhs.includes("[") && rhs.includes("]")) {
+        extractQuoted(rhs);
+      } else if (rhs.includes("[")) {
+        collecting = true;
+        buffer = rhs;
+      }
+    } else {
+      buffer += " " + line;
+      if (line.includes("]")) {
+        extractQuoted(buffer);
+        collecting = false;
+        buffer = "";
+      }
+    }
+  }
+  return Array.from(ids).sort();
+}
+
 export function parseCargoTomlGitDeps(content, sourcePath = "Cargo.toml") {
   if (typeof content !== "string" || !content.trim()) return [];
   const deps = [];
@@ -448,6 +489,9 @@ export function buildDependencyGraph(repos) {
         r.files && Object.prototype.hasOwnProperty.call(r.files, ".pengj-templates/migrations.toml")
       ),
       watermarks: {},
+      applied_ids: parseAppliedMigrationIds(
+        r.files?.[".pengj-templates/migrations.toml"] || ""
+      ),
       latest_release_tag: r.latest_release_tag || null,
     });
   }
@@ -653,7 +697,7 @@ export function computeTopologicalWaves(nodeList, acyclicEdges) {
   return { waves, topoOrder };
 }
 
-export function buildCascadeClearance(repos, { upstreams = [], latestReleases = {} } = {}) {
+export function buildCascadeClearance(repos, { upstreams = [], latestReleases = {}, checkMigration = "" } = {}) {
   const { nodes, edges } = buildDependencyGraph(repos);
 
   // If upstream filter is specified, extract reachable downstream subgraph.
@@ -717,6 +761,7 @@ export function buildCascadeClearance(repos, { upstreams = [], latestReleases = 
     });
   }
 
+  const migrationId = typeof checkMigration === "string" ? checkMigration.trim() : "";
   const filterSetLower = new Set(normalizedFilter.map((u) => u.toLowerCase()));
   const clearanceTable = topoOrder.map((repoName) => {
     const info = nodes.get(repoName.toLowerCase()) || {
@@ -724,11 +769,23 @@ export function buildCascadeClearance(repos, { upstreams = [], latestReleases = 
       default_branch: "unknown",
       has_migrations_toml: false,
       watermarks: {},
+      applied_ids: [],
     };
     const deps = incomingByRepo.get(repoName) || [];
     const kinds = Array.from(new Set(deps.flatMap((d) => d.kinds))).sort();
     const isRootUpstream = filterSetLower.has(repoName.toLowerCase());
-    return {
+    const appliedSet = new Set(info.applied_ids || []);
+    const absorbed = Boolean(migrationId) && appliedSet.has(migrationId);
+    const migrationStatus = migrationId
+      ? isRootUpstream
+        ? "UPSTREAM"
+        : absorbed
+          ? "ALREADY_ABSORBED"
+          : info.has_migrations_toml
+            ? "PENDING"
+            : "NO_LEDGER"
+      : null;
+    const row = {
       wave: waveOf.get(repoName) ?? 0,
       repo: repoName,
       default_branch: info.default_branch,
@@ -738,8 +795,12 @@ export function buildCascadeClearance(repos, { upstreams = [], latestReleases = 
       has_migrations_toml: info.has_migrations_toml,
       watermarks: info.watermarks,
       cycle_broken_inputs: deps.filter((d) => d.cycle_broken).map((d) => d.upstream),
-      status: isRootUpstream ? "UPSTREAM" : "PENDING",
+      status: isRootUpstream ? "UPSTREAM" : absorbed ? "ALREADY_ABSORBED" : "PENDING",
     };
+    if (migrationId) {
+      row.migration_status = migrationStatus;
+    }
+    return row;
   });
 
   const normalizedLatest = new Map();
@@ -772,6 +833,7 @@ export function buildCascadeClearance(repos, { upstreams = [], latestReleases = 
 
   return {
     upstream_filter: normalizedFilter,
+    check_migration: migrationId || null,
     scanned_repos: repos.length,
     edges: annotatedEdges,
     cycles,
@@ -787,6 +849,9 @@ export function formatClearanceMarkdown(result) {
   lines.push("");
   if (result.upstream_filter.length > 0) {
     lines.push(`- Upstream filter: ${result.upstream_filter.map((u) => `\`${u}\``).join(", ")}`);
+  }
+  if (result.check_migration) {
+    lines.push(`- Migration check: \`${result.check_migration}\``);
   }
   lines.push(
     `- Scanned active repos: ${result.scanned_repos} | Dependency edges: ${result.edges.length} | Detected cycles: ${result.cycles.length}`
@@ -806,15 +871,29 @@ export function formatClearanceMarkdown(result) {
     lines.push("");
   }
 
-  lines.push("| Wave | Repo | Default Branch | Depends On | Kind(s) | migrations.toml | Status |");
-  lines.push("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |");
-  for (const row of result.clearance_table) {
-    const deps = row.depends_on.length > 0 ? row.depends_on.join(", ") : "-";
-    const kinds = row.kinds.length > 0 ? row.kinds.join(", ") : "-";
-    const mig = row.has_migrations_toml ? "yes" : "no";
-    lines.push(
-      `| Wave ${row.wave} | ${row.repo} | \`${row.default_branch}\` | ${deps} | ${kinds} | ${mig} | ${row.status} |`
-    );
+  if (result.check_migration) {
+    lines.push("| Wave | Repo | Default Branch | Depends On | Kind(s) | migrations.toml | Migration | Status |");
+    lines.push("| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |");
+    for (const row of result.clearance_table) {
+      const deps = row.depends_on.length > 0 ? row.depends_on.join(", ") : "-";
+      const kinds = row.kinds.length > 0 ? row.kinds.join(", ") : "-";
+      const mig = row.has_migrations_toml ? "yes" : "no";
+      const migStatus = row.migration_status || "-";
+      lines.push(
+        `| Wave ${row.wave} | ${row.repo} | \`${row.default_branch}\` | ${deps} | ${kinds} | ${mig} | ${migStatus} | ${row.status} |`
+      );
+    }
+  } else {
+    lines.push("| Wave | Repo | Default Branch | Depends On | Kind(s) | migrations.toml | Status |");
+    lines.push("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |");
+    for (const row of result.clearance_table) {
+      const deps = row.depends_on.length > 0 ? row.depends_on.join(", ") : "-";
+      const kinds = row.kinds.length > 0 ? row.kinds.join(", ") : "-";
+      const mig = row.has_migrations_toml ? "yes" : "no";
+      lines.push(
+        `| Wave ${row.wave} | ${row.repo} | \`${row.default_branch}\` | ${deps} | ${kinds} | ${mig} | ${row.status} |`
+      );
+    }
   }
 
   return lines.join("\n") + "\n";
@@ -1137,6 +1216,7 @@ export function parseCliArgs(argv) {
     upstreams: [],
     repos: [],
     fixtures: "",
+    checkMigration: "",
     format: "markdown",
     includeArchived: false,
     cacheTtlMs: DEFAULT_CACHE_TTL_MS,
@@ -1176,6 +1256,8 @@ export function parseCliArgs(argv) {
       );
     } else if (a === "--fixtures" && argv[i + 1]) {
       args.fixtures = argv[++i];
+    } else if (a === "--check-migration" && argv[i + 1]) {
+      args.checkMigration = argv[++i].trim();
     }
   }
 
@@ -1189,6 +1271,7 @@ Options:
   --upstream <owner/repo>   Filter downstream cascade subgraph for one or more upstreams (comma-separated or repeatable)
   --repos <owner/repo,...>  Restrict scan to an explicit comma-separated repository list
   --fixtures <json>         Load offline repository fixture JSON instead of calling GitHub API
+  --check-migration <id>    Check downstream default-branch migrations.toml applied_ids for <id> (ALREADY_ABSORBED vs PENDING/NO_LEDGER)
   --include-archived        Include archived repositories (excluded by default)
   --cache-ttl <duration>    Local discovery cache TTL (default: 30m; set 0 to disable)
   --no-cache                Disable local discovery cache
@@ -1231,11 +1314,36 @@ export async function main(argv = process.argv.slice(2)) {
     });
     repos = live.repos;
     latestReleases = live.latestReleases || {};
+
+    // Refresh default-branch .pengj-templates/migrations.toml live when --check-migration is set.
+    if (args.checkMigration) {
+      const pre = buildCascadeClearance(repos, { upstreams: args.upstreams, latestReleases });
+      const downstreamSet = new Set(
+        pre.clearance_table
+          .filter((row) => row.role !== "upstream")
+          .map((row) => row.repo.toLowerCase())
+      );
+      const toProbe = repos.filter((r) => downstreamSet.has(r.full_name.toLowerCase()));
+      await mapWithConcurrency(toProbe, DEFAULT_SCAN_CONCURRENCY, async (repo) => {
+        const fresh = await fetchFileAtBranchAsync(
+          repo.full_name,
+          ".pengj-templates/migrations.toml",
+          repo.default_branch
+        );
+        if (!repo.files) repo.files = {};
+        if (fresh !== null) {
+          repo.files[".pengj-templates/migrations.toml"] = fresh;
+        } else {
+          delete repo.files[".pengj-templates/migrations.toml"];
+        }
+      });
+    }
   }
 
   const result = buildCascadeClearance(repos, {
     upstreams: args.upstreams,
     latestReleases,
+    checkMigration: args.checkMigration,
   });
   if (args.format === "json") {
     console.log(JSON.stringify(result, null, 2));
