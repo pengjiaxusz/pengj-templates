@@ -24,14 +24,22 @@ just wt-create feature-a
 
 That one command creates the branch, the sibling directory (`<main-repo>-feature-a`, same parent as the main repo), wires the shared build directory, and fills in submodules through the repository init entry point. It refuses to run when the directory or the branch already exists — it never reuses or overwrites an existing worktree.
 
-When manually creating a worktree via `git worktree add` in a repository with submodules, check whether the main worktree's submodule is shallow (`git -C <main-repo-submodule-path> rev-parse --is-shallow-repository` or a `shallow` file in its git dir). Pass `--reference` only for non-shallow submodules to reuse the local object store; when the main submodule is shallow, skip `--reference` and initialize with `--depth 1`:
+When manually creating a worktree via `git worktree add` in a repository with submodules, check whether the main worktree's submodule is shallow (`git -C <main-repo-submodule-path> rev-parse --is-shallow-repository` or a `shallow` file in its git dir). For non-shallow submodules, pass `--reference` pointing to the main repository's local `.git/modules/<name>` object store (or `<main-repo-submodule-path>`) to avoid re-cloning submodules over the network; when the main submodule is shallow, skip `--reference` and initialize with `--depth 1`:
 
 ```sh
-# Non-shallow submodule: reuse main worktree local objects
-git submodule update --init --reference <main-repo-submodule-path>
+# Non-shallow submodule: reuse the main repo's local .git/modules/ object store (zero network re-clone)
+git submodule update --init --reference <main-repo>/.git/modules/<name> -- <submodule-path>
 
 # Shallow submodule (or default lightweight init): skip --reference
 git submodule update --init --depth 1
+```
+
+## Removing a worktree
+
+`git worktree remove` can fail when a linked worktree contains initialized submodules. Always use the submodule-safe removal template:
+
+```sh
+git worktree remove --force <path> || (rm -rf <path> && git worktree prune)
 ```
 
 ## How the shared directory works
@@ -76,14 +84,22 @@ just wt-create feature-a
 
 一条命令建分支、建同级目录（`<主仓名>-feature-a`，与主仓同级）、接线共享编译目录，并通过仓库初始化入口把子模块补齐。目录或分支已存在时它直接报错——不复用、不覆盖已有工作树。
 
-在带子模块的仓库中手动使用 `git worktree add` 新建工作树时，先探测主仓子模块是否为浅克隆（`git -C <主仓子模块路径> rev-parse --is-shallow-repository` 为 `true`，或其 git 目录下存在 `shallow` 文件）。非浅克隆时传 `--reference` 复用本地对象库；主仓子模块为浅克隆时跳过 `--reference`，改用 `--depth 1` 初始化：
+在带子模块的仓库中手动使用 `git worktree add` 新建工作树时，先探测主仓子模块是否为浅克隆（`git -C <主仓子模块路径> rev-parse --is-shallow-repository` 为 `true`，或其 git 目录下存在 `shallow` 文件）。非浅克隆时传 `--reference` 指向主仓本地 `.git/modules/<name>` 对象库（或 `<主仓子模块路径>`），避免通过网络重复克隆子模块；主仓子模块为浅克隆时跳过 `--reference`，改用 `--depth 1` 初始化：
 
 ```sh
-# 非浅克隆子模块：复用主仓本地对象库
-git submodule update --init --reference <主仓子模块路径>
+# 非浅克隆子模块：复用主仓本地 .git/modules/ 对象库（免网络重复克隆）
+git submodule update --init --reference <主仓路径>/.git/modules/<name> -- <子模块路径>
 
 # 浅克隆子模块（或默认轻量初始化）：跳过 --reference
 git submodule update --init --depth 1
+```
+
+## 清理工作树
+
+当链接工作树内存在已初始化的子模块时，`git worktree remove` 可能报错失败。清理工作树一律使用子模块安全移除模板：
+
+```sh
+git worktree remove --force <path> || (rm -rf <path> && git worktree prune)
 ```
 
 ## 共享目录怎么来的
