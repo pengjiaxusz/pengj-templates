@@ -217,6 +217,24 @@ fn audit_command(args: &[String]) -> Result<u8, String> {
     Ok(lang_code)
 }
 
+fn maybe_run_pre_commit_fmt(
+    config: &config::Config,
+    files: &[String],
+    cloud_sandbox: bool,
+) -> Result<bool, String> {
+    if config.is_disabled("fmt") {
+        return Ok(false);
+    }
+    if cloud_sandbox {
+        eprintln!(
+            "[gate] pre-commit: PENGJ_CLOUD_SANDBOX=1 detected, skipping local `rustfmt`; verify formatting via `devbox fmt-diff`."
+        );
+        return Ok(false);
+    }
+    fmt::run(files)?;
+    Ok(true)
+}
+
 fn hook_pre_commit() -> Result<u8, String> {
     let cwd = std::env::current_dir().unwrap_or_default();
     let (config, _) = config::load(&cwd)?;
@@ -243,9 +261,7 @@ fn hook_pre_commit() -> Result<u8, String> {
         return Ok(0);
     }
 
-    if !config.is_disabled("fmt") {
-        fmt::run(&files)?;
-    }
+    maybe_run_pre_commit_fmt(&config, &files, prepush::is_cloud_sandbox())?;
     if config.is_disabled("lang-guard") {
         return Ok(0);
     }
@@ -613,5 +629,31 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         // Bare arguments keep working as file paths, the way the old
         // `check-lang.mjs <files...>` invocation did.
         _ => audit_command(args),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pre_commit_skips_rustfmt_in_cloud_sandbox_while_keeping_hook_alive() {
+        let cfg = config::parse("mode = \"english\"\n").expect("parse config");
+        let files = vec!["src/lib.rs".to_string()];
+        let ran_fmt = maybe_run_pre_commit_fmt(&cfg, &files, true)
+            .expect("cloud sandbox should skip rustfmt without error");
+        assert!(
+            !ran_fmt,
+            "rustfmt must be skipped when PENGJ_CLOUD_SANDBOX=1"
+        );
+    }
+
+    #[test]
+    fn pre_commit_skips_rustfmt_when_disabled_in_config() {
+        let cfg = config::parse("[project]\ndisabled = [\"fmt\"]\n").expect("parse config");
+        let files = vec!["src/lib.rs".to_string()];
+        let ran_fmt = maybe_run_pre_commit_fmt(&cfg, &files, false)
+            .expect("disabled fmt should return cleanly");
+        assert!(!ran_fmt);
     }
 }
