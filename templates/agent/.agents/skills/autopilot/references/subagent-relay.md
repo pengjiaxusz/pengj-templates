@@ -36,7 +36,7 @@ Every subagent **slot at initial spawn and upon replacement** must start in a **
 | **Merger** | **On-demand** (conflict-free/fast-forward merges run via Commander's aggregate script): resolve multi-branch merge conflicts, coordinate merge order, update Draft PR (retires after wave) | Integration branch worktree |
 | **Reviewer** | Self-read `code-review`; run independent review + Architecture Health Gate on full integration diff; externalize full review to `~/.cache/autopilot/<run-slug>/` or comment and return <= 15-line receipt | Read-only fresh context on integration branch |
 | **Fixer** | Address all Reviewer findings cleanly in one focused pass; MUST `git fetch && git rebase` before pushing. CI failure log retrieval and root-cause diagnosis are handled directly by the active subagent, returning only a concise root-cause summary to Commander; for tricky or non-deterministic failures self-read `diagnosing-bugs/SKILL.md` by pointer, and if log inspection saturates context, persist a `handoff` under trigger 3 and swap to a fresh successor before rewriting | Integration branch worktree |
-| **Downstream Propagator** | Sync/adapt/verify/merge **1 downstream repository** | Strictly 1 repo = 1 fresh context (never reused across repos) |
+| **Downstream Propagator** | Sync/adapt/verify/merge **1 downstream repository** (format fixes MUST run `devbox --run-id <ID> fmt-diff --workdir <repo>`, auto-fetching and applying locally without hand-parsing stdout with regex) | Strictly 1 repo = 1 fresh context (never reused across repos) |
 
 ## 3. Step-Budget Compression, Worker Pool, Slot Isolation & Forced Handoff Triggers
 
@@ -67,7 +67,7 @@ Never let a single subagent drag on until its context bloats, never exhaust suba
   3. **Phase Shift / Log Saturation**: A subagent has accumulated heavy source/log inspection and is about to pivot into a different phase (e.g., deep diagnosis → large code rewrite).
 - **Tool Economy & Pre-Edit Verification (Fast, Low-Token Execution)**:
   - **Pre-Edit Signature Lookup & Zero-Compile Local Preflight**: Before writing new tests or cross-crate edits, run one targeted `grep` for exact enum/struct/method signatures; before handing off to a remote hot runner, run all zero-compile local checks (e.g., `dep-guard.py`, line-count ratchets, static gate scripts) locally in <1s.
-  - **Compound Remote Commands, Log Redirection & One-Shot `rustfmt`**: Combine remote verification (clippy + targeted nextest + smoke) into one compound `sync-exec` command; redirect verbose build logs to remote `/tmp/*.log` and return only failure summaries (e.g., `--tail 80` and `cargo clippy --message-format=short`). Never hand-edit formatting across multiple remote round-trips—**Verifier `rustfmt` Failure Rule**: whenever `cargo fmt --all -- --check` or `rustfmt --check` fails, immediately run `devbox --run-id <ID> fmt-diff` to obtain the unified diff (or save it to `~/.cache/autopilot/<run-slug>/fmt.patch` for `Fixer` to apply with `git apply`), rather than retrying whitespace edits by hand.
+  - **Compound Remote Commands, Log Redirection & One-Shot `rustfmt`**: Combine remote verification (clippy + targeted nextest + smoke) into one compound `sync-exec` command; redirect verbose build logs to remote `/tmp/*.log` and return only failure summaries (e.g., `--tail 80` and `cargo clippy --message-format=short`). Never hand-edit formatting across multiple remote round-trips—**Verifier `rustfmt` Failure Rule**: format fixes MUST run `devbox --run-id <ID> fmt-diff --workdir <repo>` (auto-fetches and applies locally; never hand-parse stdout with regex or retry whitespace edits by hand).
   - **Local-Only Source Edits & GitHub REST API Economy**: Never use `devbox exec` to run `python3 -c` / `sed` in-place code patches on a warm worker (causes escaping failures, local/remote drift, and extra `github-relay` REST API round-trips). Batch all persistent code edits in the local sandbox and verify in one compound `devbox sync-exec` round-trip.
   - **Zero LLM Polling**: Never launch a background remote compile and poll with LLM `sleep` + log-check turns; always wait synchronously inside the client (`devbox sync-exec`) so waiting burns zero LLM turns/tokens.
   - **Light Implementation + Single FinalVerify (No Per-Ticket `--workspace --all-targets`)**: During per-ticket implementation, run only minimal incremental checks (`cargo check -p <crate>` + the ticket's targeted test name)—never run `cargo clippy --workspace --all-targets` on every ticket. Run full workspace clippy/verify **once** on the merged integration branch.
@@ -164,7 +164,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 | **Merger（合并）** | **按需触发**（无冲突/快进合并优先由主代理聚合脚本执行）：解决多分支合并冲突、协调合并顺序并维护 Draft PR（单波合并后即退） | 集成分支 worktree |
 | **Reviewer（独立审查）** | 首步自读 `code-review`，对完整集成分支 diff 执行独立审查与架构健康度门禁；完整审查清单落盘 `~/.cache/autopilot/<run-slug>/` 或评论并回传 ≤ 15 行摘要回执 | 集成分支只读全新上下文 |
 | **Fixer（集中修复）** | 一次性清零 Reviewer 提出的全部问题；推送前强制 `git fetch && git rebase`。CI 失败日志拉取与根因诊断一律由当前子代理承担，仅向 Commander 回传精炼根因摘要；遇疑难或非确定性故障按指针自读 `diagnosing-bugs/SKILL.md`，若日志阅读饱和则按事中接力规则 3 落盘 `handoff` 换新再改写 | 集成分支 worktree |
-| **Downstream Propagator（下游传播）** | 负责 **1 个下游仓库** 的同步、破坏性适配、CI 验收与直合主分支 | 严格 1 仓 1 全新上下文（严禁跨仓复用） |
+| **Downstream Propagator（下游传播）** | 负责 **1 个下游仓库** 的同步、破坏性适配、CI 验收与直合主分支（格式化修正统一执行 `devbox --run-id <ID> fmt-diff --workdir <repo>`，自动拉取并本地应用，勿手写 stdout 正则解析） | 严格 1 仓 1 全新上下文（严禁跨仓复用） |
 
 ## 3. 步数压缩、固定槽位池、跨技能槽位隔离与强制接力触发线
 
@@ -195,7 +195,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
   3. **阶段切换 / 日志饱和**：子 Agent 已阅读大量源码或失败日志，即将从“深度排查”转入“大规模改写”。
 - **工具经济性与编辑前预检（低 Token 高速执行）**：
   - **编辑前查准签名 + 本地零编译秒检前置**：新增测试或跨 crate 改动前，先做 1 次精准 `grep` 核对枚举/结构体/方法签名；提交热机编译前，纯编码 Worker 必须在本地跑完所有零编译秒级门禁（如 `dep-guard.py`、行数棘轮、静态脚本检查），0.5 秒内前置拦截。
-  - **远程复合命令、日志重定向与 `rustfmt` 一次回传**：把远程 clippy + 定向 nextest + smoke 合并为单条复合 `sync-exec` 命令；冗长日志重定向至远端 `/tmp/*.log`，stdout 仅回传失败摘要（配合 `--tail 80` 与 `cargo clippy --message-format=short`）。严禁 Agent 肉眼手改空格多轮重跑 `rustfmt`——**Verifier `rustfmt` 失败规则**：只要 `cargo fmt --all -- --check` 或 `rustfmt --check` 失败，立即执行 `devbox --run-id <ID> fmt-diff` 拉取统一 diff（或保存至 `~/.cache/autopilot/<run-slug>/fmt.patch` 供 `Fixer` 直接 `git apply`），一次性消除格式差异。
+  - **远程复合命令、日志重定向与 `rustfmt` 一次回传**：把远程 clippy + 定向 nextest + smoke 合并为单条复合 `sync-exec` 命令；冗长日志重定向至远端 `/tmp/*.log`，stdout 仅回传失败摘要（配合 `--tail 80` 与 `cargo clippy --message-format=short`）。严禁 Agent 肉眼手改空格多轮重跑 `rustfmt`——**Verifier `rustfmt` 失败规则**：格式化修正统一执行 `devbox --run-id <ID> fmt-diff --workdir <repo>`（自动拉取并本地应用，勿手写 stdout 正则解析，严禁肉眼手改空格）。
   - **本地单一真值改码与 REST API 省配额**：严禁通过 `devbox exec` 注入 `python3 -c` / `sed` 在热机侧原地改仓库源码（易转义出错、造成本地/热机漂移，在 `github-relay` 降级通道下会成倍消耗 GitHub REST API 限额）；所有持久化改码必须在本地批量完成后走单次复合 `devbox sync-exec` 验证。
   - **严禁 LLM 亲自轮询编译**：严禁后台启动远程编译后再由模型发起多轮 `sleep` + 查日志回合；所有编译等待与心跳保活一律在客户端同步完成（如 `devbox sync-exec`），做到等待零模型回合、零额外 Token。
   - **轻实现 + 单次全量终检（禁逐单 `--workspace --all-targets`）**：子工单实现阶段只跑最小增量检查（`cargo check -p <受影响crate>` + 本工单新增精确单测名），严禁每个子工单都跑 `--workspace --all-targets`；全量 clippy/终检只在集成分支合拢后跑 **1 次**。
