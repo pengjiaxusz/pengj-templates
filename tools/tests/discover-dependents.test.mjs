@@ -24,7 +24,13 @@ import {
   parseReleasePinRefs,
   parseSubrepoToml,
   parseTemplateManifest,
+  DEFAULT_CACHE_TTL_MS,
   TEMPLATES_UPSTREAM_REPO,
+  computeCacheKey,
+  mapWithConcurrency,
+  parseDurationMs,
+  readCachedDiscovery,
+  writeCachedDiscovery,
 } from "../../templates/agent/.agents/skills/autopilot/scripts/discover-dependents.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -464,4 +470,129 @@ test("filterActiveRepos excludes ci-worker* proxy repos unless explicitly includ
 
   const explicitActive = filterActiveRepos(input, { includeCiWorkers: true });
   assert.equal(explicitActive.length, 3);
+});
+
+// ---------------------------------------------------------------------------
+// N3 + O4: Concurrent batching, --cache-ttl local cache, and release-pin match boolean
+// ---------------------------------------------------------------------------
+
+test("discover-dependents.mjs template and managed copies are byte-identical", () => {
+  const managedPath = resolve(
+    REPO_ROOT,
+    ".agents/skills/autopilot/scripts/discover-dependents.mjs"
+  );
+  assert.equal(Buffer.compare(readFileSync(SCRIPT_PATH), readFileSync(managedPath)), 0);
+});
+
+test("parseDurationMs and parseCliArgs support --cache-ttl and --no-cache", () => {
+  assert.equal(DEFAULT_CACHE_TTL_MS, 30 * 60 * 1000);
+  assert.equal(parseDurationMs("30m"), 30 * 60 * 1000);
+  assert.equal(parseDurationMs("1h"), 60 * 60 * 1000);
+  assert.equal(parseDurationMs("45s"), 45 * 1000);
+  assert.equal(parseDurationMs("500ms"), 500);
+  assert.equal(parseDurationMs("0"), 0);
+  assert.throws(() => parseDurationMs("not-a-duration"), /Invalid duration/);
+
+  const defArgs = parseCliArgs([]);
+  assert.equal(defArgs.cacheTtlMs, 30 * 60 * 1000);
+
+  const customArgs = parseCliArgs(["--cache-ttl", "10m"]);
+  assert.equal(customArgs.cacheTtlMs, 10 * 60 * 1000);
+
+  const noCacheArgs = parseCliArgs(["--no-cache"]);
+  assert.equal(noCacheArgs.cacheTtlMs, 0);
+});
+
+test("mapWithConcurrency bounds parallel workers and preserves result order", async () => {
+  let active = 0;
+  let maxActive = 0;
+  const out = await mapWithConcurrency([1, 2, 3, 4, 5, 6], 2, async (n) => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((r) => setTimeout(r, 5));
+    active -= 1;
+    return n * 10;
+  });
+  assert.deepEqual(out, [10, 20, 30, 40, 50, 60]);
+  assert.ok(maxActive <= 2, `Expected concurrency <= 2, got ${maxActive}`);
+});
+
+test("readCachedDiscovery and writeCachedDiscovery honor TTL and computeCacheKey is order-insensitive", () => {
+  const k1 = computeCacheKey({ allowlist: ["org/b", "org/a"], includeArchived: false });
+  const k2 = computeCacheKey({ allowlist: ["org/a", "org/b"], includeArchived: false });
+  const k3 = computeCacheKey({ allowlist: ["org/a", "org/b"], includeArchived: true });
+  assert.equal(k1, k2);
+  assert.notEqual(k1, k3);
+
+  const tmp = mkdtempSync(join(tmpdir(), "discover-dependents-cache-"));
+  try {
+    const cacheFile = join(tmp, `${k1}.json`);
+    const t0 = 1_700_000_000_000;
+    writeCachedDiscovery(
+      cacheFile,
+      {
+        repos: [{ full_name: "org/a", default_branch: "main", files: {} }],
+        latestReleases: { "org/a": "v1.2.3" },
+      },
+      t0
+    );
+
+    // Hit within TTL
+    const hit = readCachedDiscovery(cacheFile, 30 * 60 * 1000, t0 + 10 * 60 * 1000);
+    assert.ok(hit);
+    assert.equal(hit.repos.length, 1);
+    assert.equal(hit.latestReleases["org/a"], "v1.2.3");
+
+    // Miss after TTL expires
+    const expired = readCachedDiscovery(cacheFile, 30 * 60 * 1000, t0 + 31 * 60 * 1000);
+    assert.equal(expired, null);
+
+    // Disabled when ttlMs === 0
+    assert.equal(readCachedDiscovery(cacheFile, 0, t0), null);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("buildCascadeClearance annotates release-pin edges with read-only release_pin_matches_latest boolean", () => {
+  const repos = filterActiveRepos([
+    {
+      full_name: "unbound-ui/unbound-installer",
+      default_branch: "main",
+      latest_release_tag: "v0.3.0",
+      files: {},
+    },
+    {
+      full_name: "unbound-ui/unbound-updater",
+      default_branch: "main",
+      latest_release_tag: "v0.1.0",
+      files: {},
+    },
+    {
+      full_name: "DuntingProject/dunting",
+      default_branch: "main",
+      files: {
+        ".github/workflows/release.yml": [
+          "curl -fsSL https://github.com/unbound-ui/unbound-installer/releases/download/v0.2.0/inst.zip",
+          "gh release download v0.1.0 -R unbound-ui/unbound-updater",
+        ].join("\n"),
+      },
+    },
+  ]);
+
+  const result = buildCascadeClearance(repos);
+  const instEdge = result.edges.find(
+    (e) =>
+      e.upstream === "unbound-ui/unbound-installer" &&
+      e.downstream === "DuntingProject/dunting"
+  );
+  const updEdge = result.edges.find(
+    (e) =>
+      e.upstream === "unbound-ui/unbound-updater" &&
+      e.downstream === "DuntingProject/dunting"
+  );
+  assert.equal(instEdge.release_pin_latest_tag, "v0.3.0");
+  assert.equal(instEdge.release_pin_matches_latest, false);
+  assert.equal(updEdge.release_pin_latest_tag, "v0.1.0");
+  assert.equal(updEdge.release_pin_matches_latest, true);
 });
