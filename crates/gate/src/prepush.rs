@@ -187,6 +187,16 @@ pub fn changed_files_for_refs(dir: &Path, refs: &[PushRef]) -> Option<Vec<String
 /// 只读是刻意的：pre-push 阶段改文件已经进不了提交了（`git am` 会把索引重置回它自己
 /// 写的那棵树），就地格式化只会留一棵脏工作树。要改就得由人来改、人再来一次。
 pub fn check_fmt() -> Result<(), String> {
+    check_fmt_with_sandbox(is_cloud_sandbox())
+}
+
+fn check_fmt_with_sandbox(cloud_sandbox: bool) -> Result<(), String> {
+    if cloud_sandbox {
+        eprintln!(
+            "[gate] pre-push: PENGJ_CLOUD_SANDBOX=1 detected, skipping local `cargo fmt --check`; verify formatting via `devbox fmt-diff`."
+        );
+        return Ok(());
+    }
     // 没有 Cargo.toml 说明不是 Rust 项目，没有格式可查；静默跳过，别拿一条无关错误
     // 去拦一次合法推送。
     if !Path::new("Cargo.toml").exists() {
@@ -220,6 +230,16 @@ pub fn check_fmt() -> Result<(), String> {
 /// 适用于在 `.pengj-templates/gate.toml` 中配置了 `fmt.scope = "diff"` 的仓库，避免存量格式漂移
 /// 阻塞无关提交，同时确保所有本次触及的源码文件严格符合 `rustfmt` 基线。
 pub fn check_fmt_files(files: &[String]) -> Result<(), String> {
+    check_fmt_files_with_sandbox(files, is_cloud_sandbox())
+}
+
+fn check_fmt_files_with_sandbox(files: &[String], cloud_sandbox: bool) -> Result<(), String> {
+    if cloud_sandbox {
+        eprintln!(
+            "[gate] pre-push: PENGJ_CLOUD_SANDBOX=1 detected, skipping local `rustfmt --check`; verify formatting via `devbox fmt-diff`."
+        );
+        return Ok(());
+    }
     if !Path::new("Cargo.toml").exists() {
         return Ok(());
     }
@@ -288,6 +308,22 @@ pub fn check_fmt_files(files: &[String]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// 云端免编译沙盒环境变量名：设为 `"1"` 时跳过本地 `rustfmt` / `cargo fmt --check`，
+/// 提示改由 `devbox fmt-diff` 验证格式，同时保留 `lang-guard` 与 `commit-msg` 门禁。
+pub const CLOUD_SANDBOX_ENV: &str = "PENGJ_CLOUD_SANDBOX";
+
+/// 判断环境变量值是否命中云端免编译沙盒模式（严格匹配 `"1"`）。
+pub fn is_cloud_sandbox_value(raw: &str) -> bool {
+    raw.trim() == "1"
+}
+
+/// 判断当前进程是否运行在 `PENGJ_CLOUD_SANDBOX=1` 云端沙盒中。
+pub fn is_cloud_sandbox() -> bool {
+    std::env::var(CLOUD_SANDBOX_ENV)
+        .map(|val| is_cloud_sandbox_value(&val))
+        .unwrap_or(false)
 }
 
 /// 受限环境下跳过 `prepush.commands`（但保留内置秒级门禁）的环境变量名。
@@ -388,6 +424,24 @@ refs/heads/b\t2222\trefs/heads/b\t3333
         assert!(!parse_skip_flag(""));
         assert!(!parse_skip_flag("0"));
         assert!(!parse_skip_flag("false"));
+    }
+
+    #[test]
+    fn detects_cloud_sandbox_env_value() {
+        assert!(is_cloud_sandbox_value("1"));
+        assert!(is_cloud_sandbox_value(" 1 "));
+        assert!(!is_cloud_sandbox_value(""));
+        assert!(!is_cloud_sandbox_value("0"));
+        assert!(!is_cloud_sandbox_value("true"));
+        assert!(!is_cloud_sandbox_value("2"));
+    }
+
+    #[test]
+    fn cloud_sandbox_skips_local_fmt_checks_cleanly() {
+        assert!(check_fmt_with_sandbox(true).is_ok());
+        assert!(
+            check_fmt_files_with_sandbox(&["crates/gate/src/prepush.rs".to_string()], true).is_ok()
+        );
     }
 
     #[test]
