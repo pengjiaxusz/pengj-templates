@@ -8,8 +8,13 @@ import { fileURLToPath } from "node:url";
 
 import {
   DEFAULT_PRIVATE_REPO_KEYWORDS,
+  assembleTicketBody,
+  buildCreateTicketInput,
+  formatAcceptanceCriteria,
   loadPrivateRepoKeywords,
+  parseArgs,
   preflightCreateIssue,
+  resolveTicketLabels,
   validateIssueRecord,
   validateSpecBundle,
 } from "../../templates/agent/.agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs";
@@ -725,4 +730,121 @@ test("CLI create-issue blocks private references in public repo offline when PEN
   assert.equal(parsed.ok, false);
   assert.equal(parsed.preflight, true);
   assert.ok(parsed.violations.some((v) => v.includes("Public repository privacy guard")));
+});
+
+test("resolveTicketLabels preserves explicit ticket/bug labels and infers missing ones from title", () => {
+  assert.deepEqual(resolveTicketLabels("feat(cli): add create-ticket"), ["ticket:feat"]);
+  assert.deepEqual(resolveTicketLabels("fix(gate): handle empty diff", "needs-triage"), [
+    "ticket:fix",
+    "needs-triage",
+  ]);
+  assert.deepEqual(resolveTicketLabels("bug(ui): crash on resize"), ["bug"]);
+  assert.deepEqual(resolveTicketLabels("docs(readme): refresh guide", "ticket:docs,needs-info"), [
+    "ticket:docs",
+    "needs-info",
+  ]);
+  assert.deepEqual(resolveTicketLabels("fix(cli): bug report", "bug"), ["bug"]);
+});
+
+test("assembleTicketBody builds compliant sections with optional parent and auto-formatted criteria", () => {
+  const standalone = assembleTicketBody({
+    what: "Add create-ticket subcommand with local preflight.",
+    criteria: "Parses flags cleanly\nPasses preflight checks",
+  });
+  assert.match(standalone, /^## What to build\n\nAdd create-ticket subcommand/);
+  assert.match(standalone, /## Acceptance criteria\n\n- \[ \] Parses flags cleanly\n- \[ \] Passes preflight checks$/);
+  assert.ok(!standalone.includes("## Parent"));
+
+  const withParent = assembleTicketBody({
+    parent: "#314",
+    what: "Wire child ticket helper.",
+    criteria: "- [x] Already checked item",
+  });
+  assert.match(withParent, /^## Parent\n\n#314\n\n## What to build/);
+  assert.match(withParent, /- \[x\] Already checked item$/);
+
+  const fromBody = assembleTicketBody({
+    body: "Use plain body text as What to build.",
+    criteria: "- Single dashed item",
+  });
+  assert.match(fromBody, /^## What to build\n\nUse plain body text/);
+  assert.match(fromBody, /- \[ \] Single dashed item$/);
+
+  assert.equal(formatAcceptanceCriteria("- [ ] Keep checkbox"), "- [ ] Keep checkbox");
+  assert.throws(() => assembleTicketBody({ parent: "not-a-number", what: "x", criteria: "y" }), /Invalid --parent/);
+});
+
+test("buildCreateTicketInput parses CLI args, defaults assignee/status, and passes preflight", () => {
+  const { cmd, flags } = parseArgs([
+    "node",
+    "gh-issue-ops.mjs",
+    "create-ticket",
+    "--title",
+    "feat(agent): add create-ticket helper",
+    "--what",
+    "Provide a single-command ticket creation helper.",
+    "--criteria",
+    "Validates ticket body locally",
+    "--parent",
+    "390",
+  ]);
+  assert.equal(cmd, "create-ticket");
+  const input = buildCreateTicketInput(flags);
+  assert.equal(input.assignee, "@me");
+  assert.equal(input.status, "In progress");
+  assert.deepEqual(input.labels, ["ticket:feat"]);
+  assert.ok(input.body.includes("## Parent\n\n#390"));
+  assert.ok(input.body.includes("## What to build"));
+  assert.ok(input.body.includes("## Acceptance criteria\n\n- [ ] Validates ticket body locally"));
+
+  const preflight = preflightCreateIssue({
+    title: input.title,
+    body: input.body,
+    labels: input.labels,
+    assignee: input.assignee,
+    status: input.status,
+    subTicket: false,
+    repo: "pengjiaxusz/pengj-templates",
+    keywordsFilePath: join(tmpdir(), "non-existent-kw-file"),
+  });
+  assert.equal(preflight.ok, true, `Assembled ticket should pass preflight: ${preflight.violations.join("; ")}`);
+});
+
+test("CLI create-ticket fails fast locally without network on invalid title or concrete source path", () => {
+  let failed = false;
+  let stdout = "";
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        TEMPLATE_SCRIPT,
+        "create-ticket",
+        "--title",
+        "feat(agent): update script",
+        "--what",
+        "Modify crates/core/src/engine.rs directly.",
+        "--criteria",
+        "Tests pass",
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GH_ISSUE_OPS_TRANSPORT: "fetch",
+          GH_TOKEN: "",
+          GITHUB_TOKEN: "",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      }
+    );
+  } catch (err) {
+    failed = true;
+    stdout = String(err.stdout || "");
+    assert.notEqual(err.status, 0);
+  }
+  assert.equal(failed, true, "CLI create-ticket should exit non-zero on concrete source path violation");
+  const parsed = JSON.parse(stdout);
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.preflight, true);
+  assert.ok(parsed.violations.some((v) => v.includes("crates/core/src/engine.rs")));
 });
