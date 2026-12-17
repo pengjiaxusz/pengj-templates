@@ -43,7 +43,7 @@ Every subagent **slot at initial spawn and upon replacement** must start in a **
 Never let a single subagent drag on until its context bloats, never exhaust subagent session quotas prematurely, never contaminate cross-skill reasoning by reusing slots across roles, and never burn Commander turn steps on serial housekeeping. Enforce **4 step-budget compression rules**, **cross-skill slot isolation**, **bi-state checkpointing**, and **mid-flight forced handoff**:
 
 - **Batching-First (Aggregate Scripts & Same-Turn Concurrency)**:
-  - `Planner`'s approved Spec + N ticket creation/linking/status/`verify-spec` pass and Commander's wave-level PR merge + `MERGED` verification + issue closure MUST be executed via **one single aggregate script** (with `set -e`), never serial per-item `gh` calls.
+  - `Planner`'s approved Spec + N ticket creation/linking/status/`verify-spec` pass and Commander's wave-level PR merge + `MERGED` verification + issue closure MUST be executed via **one single aggregate script** (with `set -e`), never serial per-item `gh` calls. All `gh-issue-ops.mjs` status transitions (`In progress` / `In review` / `Done`) are owned exclusively by Commander batch scripts so `Implementer` focuses strictly on code and tests.
   - Dispatching a wave of subagents and calling `conversations:read` to collect a finished wave's outputs MUST happen concurrently in the same turn.
 - **Fixed 4–5 Slot Worker Pool & Cross-Skill Slot Isolation**:
   - **Cross-Skill Slot Isolation (Hard Rule)**: Cross-skill roles—especially **`Griller` and `Planner`**—MUST **NEVER** share or reuse the same context slot. Always spawn `Planner` in a fresh context so adversarial debate history cannot bias spec/ticket structure.
@@ -54,7 +54,7 @@ Never let a single subagent drag on until its context bloats, never exhaust suba
     - `Fixer`: **same-PR multi-round reuse via `send_message`** across review/CI fix rounds and lightweight `rebase`/re-test on its *own current PR* (retire once the PR merges or hits a forced handoff trigger).
     - `QA Shard Inspector`: **<= 2 lightweight QA shard batches** (retire after 1 batch if it hit deep troubleshooting or large logs).
     - Maintain at most **4–5 concurrent active slots** per wave (`Worker-1..4`) so token cost stays bounded and parallel waves stay fast.
-    - **Single-Turn Subagent Count Soft Warning (8–9 Subagents)**: Track total subagents spawned in the current turn; once the turn reaches **8–9 subagents**, immediately stop opening new waves, cleanly close the active wave, externalize the checkpoint, and emit `AUTOPILOT_CONTINUE:<step_fingerprint>` before hitting the 10-subagent hard limit. To stay well inside the `<= 10` subagent budget, merge cross-repo read-only reconnaissance into **1 dual-repo `Scout`**, and allow the original `Implementer` or `Downstream Propagator` to handle their own PR's review fixes via `send_message` (reserving fresh slots for `Griller`, `Planner`, and `Reviewer`).
+    - **Single-Turn Subagent Count Soft Warning (8–9 Subagents) & Downstream Wave-Boundary Rule**: Track total subagents spawned in the current turn; once the turn reaches **8–9 subagents**—or right after an upstream merge when **>= 7 subagents** have already been dispatched in the current turn and **>= 2 downstream repositories** remain—immediately stop opening new waves, cleanly close the active wave, externalize the checkpoint, and emit `AUTOPILOT_CONTINUE:<step_fingerprint>` so the downstream wave runs cleanly in a fresh turn before hitting the 10-subagent hard limit. To stay well inside the `<= 10` subagent budget, merge cross-repo read-only reconnaissance into **1 dual-repo `Scout`**, and allow the original `Implementer` or `Downstream Propagator` to handle their own PR's review fixes via `send_message` (reserving fresh slots for `Griller`, `Planner`, and `Reviewer`).
     - **Strictly Non-Reusable Roles (Always Fresh Context)**: `Scout`/`Researcher`, `Griller`, `Evaluator`, `Prototyper`, `Planner`, `Reviewer`, `Merger` (retires after its single wave merge), and **`Downstream Propagator` (strictly 1 repo = 1 fresh context to eliminate public/private cross-repo context bleed and privacy leaks)**.
   - Keep QA sharding within **3–5 serial batches** and bundle same-crate / same-`giant_file_locks` / same-config-family micro-fixes into 1 ticket per `to-tickets`.
 - **Mandatory Pre-Push Rebase & Main-Drift Conflict Relay**:
@@ -171,7 +171,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 严禁让单个子 Agent 硬撑到上下文臃肿失焦，严禁无节制新开子 Agent 触及会话上限，严禁跨技能混用上下文槽位污染判断，也严禁在串行杂务上浪费主代理步数。必须同时执行 **4 条步数压缩规则**、**跨技能槽位隔离纪律**、**二态检查点续跑**与**事中强制接力**：
 
 - **聚合脚本优先铁律（Batching-First）**：
-  - `Planner` 获批后批量建 Spec + N 张工单/挂链/切状态/`verify-spec`，以及主代理整波合并 PR + 核验 `MERGED` + 关单，必须写成**单次聚合脚本（带 `set -e`）一步完成**，严禁逐个串行调用 `gh`。
+  - `Planner` 获批后批量建 Spec + N 张工单/挂链/切状态/`verify-spec`，以及主代理整波合并 PR + 核验 `MERGED` + 关单，必须写成**单次聚合脚本（带 `set -e`）一步完成**，严禁逐个串行调用 `gh`。所有 `gh-issue-ops.mjs` 状态流转（`In progress` / `In review` / `Done`）统一由 Commander 批处理脚本负责，`Implementer` 仅专注代码与测试。
   - 派发整波子代理与 `conversations:read` 读取整波结果强制在**同一回合并发**发出。
 - **固定 4–5 槽位复用子代理池与跨技能槽位隔离**：
   - **跨技能槽位隔离铁律**：跨技能角色——尤其是 **`Griller` 与 `Planner`**——**严禁混用同一上下文槽位**。`Planner` 必须以全新上下文启动，防止前序对抗辩论上下文污染 Spec 与工单结构判断。
@@ -182,7 +182,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
     - `Fixer`：**同 PR 多轮审查/CI 修复与轻量 `rebase`/补测默认经 `send_message` 复用**（直至本 PR 合并或命中强制接力触发线后退休）；
     - `QA Shard Inspector`：连续完成 **≤ 2 个轻量 QA 分片批次**后退休（若单批触发深度排错或大日志则 `1/1` 即退）；
     - 每波并发活跃槽位控制在 **4–5 个**（如 `Worker-1..4`），兼顾并发吞吐与低 Token 成本。
-    - **单回合子代理数软预警（8–9 个子代理）**：主代理持续计数本回合累计拉起的子代理总数；一旦达到 **8–9 个**，立即停止开启新波次，先干净收口当前波次、外置检查点并输出 `AUTOPILOT_CONTINUE:<step_fingerprint>`，避免撞上 10 个子代理硬上限。在 `<= 10` 子代理预算下，将跨仓只读侦察合并为 **1 个双仓 `Scout`**，并允许原 `Implementer` / `Downstream Propagator` 通过 `send_message` 直接承接本人 PR 的审查修复（把全新槽位优先留给 `Griller`、`Planner` 与 `Reviewer`）。
+    - **单回合子代理数软预警（8–9 个子代理）与下游波次边界规则**：主代理持续计数本回合累计拉起的子代理总数；一旦达到 **8–9 个**——或上游合入后本回合已派发 **>= 7 个子代理**且仍有 **>= 2 个下游仓库**待级联——立即停止开启新波次，先干净收口当前波次、外置检查点并输出 `AUTOPILOT_CONTINUE:<step_fingerprint>`，让下游波次在新回合干净执行，避免撞上 10 个子代理硬上限。在 `<= 10` 子代理预算下，将跨仓只读侦察合并为 **1 个双仓 `Scout`**，并允许原 `Implementer` / `Downstream Propagator` 通过 `send_message` 直接承接本人 PR 的审查修复（把全新槽位优先留给 `Griller`、`Planner` 与 `Reviewer`）。
     - **严禁跨任务/跨仓复用角色（每次全新上下文）**：`Scout`/`Researcher`、`Griller`、`Evaluator`、`Prototyper`、`Planner`、`Reviewer`、`Merger`（单波合并后即退），以及 **`Downstream Propagator`（严格 1 仓 1 全新上下文，杜绝公私仓上下文串台与隐私泄露）**。
   - QA 分片严格控制在 **3–5 批**，同 crate / 同 `giant_file_locks` / 同类配置文件的小改动按 `to-tickets` 合包为 1 张工单。
 - **推送前强制 `rebase` 与主干漂移冲突回派**：

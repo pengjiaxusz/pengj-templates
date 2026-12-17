@@ -10,9 +10,12 @@ import {
   CI_RED_LABEL,
   DEFAULT_EXCLUDE_BRANCH_NAMES,
   DEFAULT_EXCLUDE_BRANCH_PREFIXES,
+  DEFAULT_IGNORE_ISSUE_LABELS,
   DEFAULT_IGNORE_ISSUE_TITLE_PREFIXES,
   DEFAULT_STALE_HOURS,
+  buildBatchIssuesQuery,
   classifyBranch,
+  extractIssueNumberFromBranchName,
   classifyIssue,
   classifyPr,
   computeAgeHours,
@@ -142,7 +145,7 @@ test("mergeHygieneConfig applies defaults, deduplicates arrays, honors CLI over 
     "assets/",
   ]);
   assert.deepEqual(defaults.excludeBranchNames, ["prototype", "research"]);
-  assert.deepEqual(defaults.ignoreIssueTitlePrefixes, ["[Visual Status]"]);
+  assert.deepEqual(defaults.ignoreIssueTitlePrefixes, ["[Visual Status]", "[Visual Board]"]);
 
   // TOML overrides defaults; CLI overrides TOML; arrays merge and deduplicate.
   const merged = mergeHygieneConfig(
@@ -932,6 +935,7 @@ test("parseCliArgs parses all supported flags and defaults", () => {
     repos: [],
     staleHours: undefined,
     excludeBranchPrefixes: [],
+    topLevelOnly: false,
     format: "markdown",
     help: false,
   });
@@ -952,6 +956,7 @@ test("parseCliArgs parses all supported flags and defaults", () => {
     repos: ["org/repo-a", "org/repo-b", "org/repo-c"],
     staleHours: 24,
     excludeBranchPrefixes: ["vendor/", "spikes/"],
+    topLevelOnly: false,
     format: "json",
     help: true,
   });
@@ -1008,4 +1013,186 @@ test("repo-hygiene-scan.mjs prints usage via absolute path and symlink/junction,
     assert.equal(importCheck.stdout, "");
     assert.equal(importCheck.stderr, "");
   }
+});
+
+// ---------------------------------------------------------------------------
+// M1: Squash-remnant branch check, sub_issues / --top-level-only, [Visual Board] / visual-board
+// ---------------------------------------------------------------------------
+
+test("extractIssueNumberFromBranchName extracts dt-/uui-/dunting- and trailing issue numbers", () => {
+  assert.equal(extractIssueNumberFromBranchName("feat/dt-1234-fix-layout"), 1234);
+  assert.equal(extractIssueNumberFromBranchName("fix/uui-56"), 56);
+  assert.equal(extractIssueNumberFromBranchName("chore/dunting-789-deps"), 789);
+  assert.equal(extractIssueNumberFromBranchName("feat/DT-42-uppercase"), 42);
+  assert.equal(extractIssueNumberFromBranchName("feat/my-slice-301"), 301);
+  assert.equal(extractIssueNumberFromBranchName("fix/issue/99"), 99);
+  assert.equal(extractIssueNumberFromBranchName("feat/no-number-here"), null);
+  assert.equal(extractIssueNumberFromBranchName(""), null);
+});
+
+test("buildBatchIssuesQuery deduplicates, sorts, and builds GraphQL issue aliases", () => {
+  assert.equal(buildBatchIssuesQuery([]), null);
+  const q = buildBatchIssuesQuery([42, 10, 42, -1, 0]);
+  assert.ok(q.includes("i_10: issue(number: 10) { number state stateReason url }"));
+  assert.ok(q.includes("i_42: issue(number: 42) { number state stateReason url }"));
+  assert.ok(q.indexOf("i_10") < q.indexOf("i_42"));
+});
+
+test("classifyBranch classifies stale no-PR branch with CLOSED/COMPLETED referencedIssue as P1_auto_clean squash remnant", () => {
+  const ctx = {
+    nowMs: FIXED_NOW_MS,
+    defaultBranch: "main",
+    config: mergeHygieneConfig(),
+  };
+
+  const completed = classifyBranch(
+    {
+      name: "feat/dt-1234-done",
+      sha: "abc901",
+      committedDate: hoursAgoIso(36),
+      aheadBy: 3,
+      behindBy: 10,
+      associatedPr: null,
+      referencedIssue: {
+        number: 1234,
+        state: "CLOSED",
+        stateReason: "COMPLETED",
+        url: "https://github.com/org/repo/issues/1234",
+      },
+    },
+    ctx
+  );
+  assert.equal(completed.bucket, "P1_auto_clean");
+  assert.equal(completed.reason, "branch_issue_completed_squash_remnant");
+  assert.equal(completed.suggestedAction, "delete_remote_branch");
+
+  // NOT_PLANNED or OPEN issue stays P2_stalled_wip
+  const notPlanned = classifyBranch(
+    {
+      name: "feat/dt-1235-dropped",
+      sha: "abc902",
+      committedDate: hoursAgoIso(36),
+      aheadBy: 2,
+      associatedPr: null,
+      referencedIssue: {
+        number: 1235,
+        state: "CLOSED",
+        stateReason: "NOT_PLANNED",
+      },
+    },
+    ctx
+  );
+  assert.equal(notPlanned.bucket, "P2_stalled_wip");
+  assert.equal(notPlanned.reason, "stalled_orphan_branch_no_pr");
+
+  const stillOpen = classifyBranch(
+    {
+      name: "feat/uui-88-wip",
+      sha: "abc903",
+      committedDate: hoursAgoIso(36),
+      aheadBy: 2,
+      associatedPr: null,
+      referencedIssue: {
+        number: 88,
+        state: "OPEN",
+        stateReason: null,
+      },
+    },
+    ctx
+  );
+  assert.equal(stillOpen.bucket, "P2_stalled_wip");
+});
+
+test("classifyIssue ignores [Visual Board] title prefix and visual-board label (except ci:main-red)", () => {
+  assert.deepEqual(DEFAULT_IGNORE_ISSUE_LABELS, ["visual-board"]);
+  const ctx = { nowMs: FIXED_NOW_MS, config: mergeHygieneConfig() };
+
+  const byTitle = classifyIssue(
+    {
+      number: 601,
+      title: "[Visual Board] Theme Gallery",
+      labels: ["spec"],
+      assignees: ["alice"],
+      updatedAt: hoursAgoIso(72),
+    },
+    ctx
+  );
+  assert.equal(byTitle.bucket, "ignored");
+  assert.equal(byTitle.reason, "status_board");
+
+  const byLabel = classifyIssue(
+    {
+      number: 602,
+      title: "Component Showcase Gallery",
+      labels: ["visual-board"],
+      assignees: ["alice"],
+      updatedAt: hoursAgoIso(72),
+    },
+    ctx
+  );
+  assert.equal(byLabel.bucket, "ignored");
+  assert.equal(byLabel.reason, "status_board");
+
+  // ci:main-red still takes P0 priority over visual-board
+  const ciRed = classifyIssue(
+    {
+      number: 603,
+      title: "[Visual Board] CI failure",
+      labels: ["visual-board", CI_RED_LABEL],
+      updatedAt: hoursAgoIso(0.1),
+    },
+    ctx
+  );
+  assert.equal(ciRed.bucket, "P0_ci_red");
+});
+
+test("parseCliArgs --top-level-only and scanRepoData filter sub-issues with parent while preserving top-level & P0", () => {
+  const parsed = parseCliArgs(["--repo", "org/repo", "--top-level-only", "--json"]);
+  assert.equal(parsed.topLevelOnly, true);
+
+  const report = scanRepoData(
+    {
+      repo: "org/repo",
+      defaultBranch: "main",
+      issues: [
+        {
+          number: 10,
+          title: "spec(core): parent spec",
+          labels: ["spec"],
+          updatedAt: hoursAgoIso(48),
+          parent: null,
+        },
+        {
+          number: 11,
+          title: "feat(core): [1/2] child ticket",
+          labels: ["ticket:feat"],
+          updatedAt: hoursAgoIso(48),
+          parent: { number: 10, state: "OPEN" },
+        },
+        {
+          number: 12,
+          title: "ci red child",
+          labels: [CI_RED_LABEL],
+          updatedAt: hoursAgoIso(1),
+          parent: { number: 10, state: "OPEN" },
+        },
+      ],
+      prs: [],
+      branches: [],
+    },
+    { nowMs: FIXED_NOW_MS, topLevelOnly: true }
+  );
+
+  assert.equal(report.counts.P0_ci_red, 1);
+  assert.equal(report.counts.P2_stalled_wip, 1);
+  assert.equal(report.buckets.P2_stalled_wip[0].number, 10);
+  assert.equal(report.counts.ignored, 1);
+  assert.equal(report.buckets.ignored[0].number, 11);
+  assert.equal(report.buckets.ignored[0].reason, "sub_issue_filtered");
+});
+
+test("repo-hygiene-scan.mjs enables GraphQL-Features: sub_issues and queries parent { number state }", () => {
+  const src = readFileSync(TEMPLATE_SCRIPT, "utf8");
+  assert.ok(src.includes('"GraphQL-Features": "sub_issues"'));
+  assert.ok(src.includes("parent { number state }"));
 });

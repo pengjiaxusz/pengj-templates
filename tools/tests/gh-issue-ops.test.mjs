@@ -16,6 +16,8 @@ import {
   preflightCreateIssue,
   resolveLabelsFlag,
   resolveTicketLabels,
+  extractClosingIssueNumbersFromPr,
+  matchBranchesForIssueNumbers,
   validateCommandFlags,
   validateIssueRecord,
   validateSpecBundle,
@@ -917,4 +919,64 @@ test("validateCommandFlags and CLI fail fast on unknown flags with nearest-flag 
   assert.equal(failed, true, "CLI should fail fast on unknown flag");
   assert.match(stderr, /Unknown flag\(s\) for command "create-ticket"/);
   assert.match(stderr, /did you mean "--title"/);
+});
+
+// ---------------------------------------------------------------------------
+// M2: cleanup-merged-branches helper & flag validation tests
+// ---------------------------------------------------------------------------
+
+test("extractClosingIssueNumbersFromPr merges PR body closing keywords and GraphQL closingIssuesReferences", () => {
+  const body = [
+    "Summary of changes.",
+    "Closes #101, #102",
+    "Fixes org/repo#205",
+    "Resolves #102",
+    "Related mention #999 without closing keyword.",
+  ].join("\n");
+  const nums = extractClosingIssueNumbersFromPr(body, [{ number: 300 }, { number: 101 }]);
+  assert.deepEqual(nums, [101, 102, 205, 300]);
+});
+
+test("matchBranchesForIssueNumbers matches sub-ticket branches safely and skips default/protected branches", () => {
+  const branches = [
+    "main",
+    "dev",
+    "feat/dt-101-login",
+    "fix/uui-102",
+    "chore/issue-205-cleanup",
+    "feat/slice-300",
+    "feat/unrelated-999",
+    "prototype/dt-101-bench",
+    "research/uui-102-notes",
+    "archive/300",
+  ];
+  const matched = matchBranchesForIssueNumbers(branches, [101, 102, 205, 300], "main");
+  assert.deepEqual(matched, [
+    "chore/issue-205-cleanup",
+    "feat/dt-101-login",
+    "feat/slice-300",
+    "fix/uui-102",
+  ]);
+
+  // Custom default branch is never matched even if named numerically
+  assert.deepEqual(matchBranchesForIssueNumbers(["101", "feat/101"], [101], "101"), ["feat/101"]);
+  assert.deepEqual(matchBranchesForIssueNumbers(branches, [], "main"), []);
+});
+
+test("cleanup-merged-branches validates allowed flags and rejects unknown flags", () => {
+  assert.doesNotThrow(() =>
+    validateCommandFlags("cleanup-merged-branches", {
+      pr: "395",
+      repo: "pengjiaxusz/pengj-templates",
+      "dry-run": true,
+    })
+  );
+  assert.throws(
+    () =>
+      validateCommandFlags("cleanup-merged-branches", {
+        pr: "395",
+        dryrun: true,
+      }),
+    /Unknown flag.*--dryrun.*--dry-run/
+  );
 });
