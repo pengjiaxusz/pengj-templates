@@ -3,7 +3,7 @@
 # {{ project_name }} Coding Standards
 
 {%- if 'bque' in layers or (options["skills"] is defined and 'bque' in options["skills"]) %}
-- **Build and test**: Run `just check` / `just test`; use `cargo nextest run` for targeted tests (never `cargo test`, except `--doc`). In a Cloud Sandbox / No-Build Environment (`PENGJ_CLOUD_SANDBOX=1` or non-CI VM with `<= 2` CPU cores, total RAM `<= 4 GiB`, or avail `< 3 GiB`), **strictly forbid ALL local builds, tests, AND checks** (including `cargo check`/`clippy`/`test`/`fmt` and `just`) — route all checks and tests remotely via the Warm DevBox Pool (`devbox --run-id <RUN_ID> sync-exec --workdir . "<cmd>"`) or configured remote CI (see `verify-routing` skill).
+- **Build and test**: Run `just check` / `just test`; use `cargo nextest run` for targeted tests (never `cargo test`, except `--doc`). In cloud sandboxes or no-build environments, route all builds, checks, and tests remotely per the `verify-routing` skill instead of running them locally.
 {%- endif %}
 {%- if 'rust' in layers or 'rust-workspace' in layers %}
 - **Rust style & lints**: Write idiomatic Rust targeting zero `clippy::all` (`-D warnings`) and `clippy::pedantic` awareness, following the official Rust API Guidelines, Microsoft Pragmatic Rust Guidelines, and Google Rust Style Guide (no glob imports, avoid `unwrap`/`expect` in library code, prefer `#[expect]` over `#[allow]`); project-local conventions (including Chinese programming and rules outside this block) always take precedence.
@@ -42,7 +42,7 @@
 # {{ project_name }} 编码规范
 
 {%- if 'bque' in layers or (options["skills"] is defined and 'bque' in options["skills"]) %}
-- **构建与测试**：统一走 `just check` / `just test`；定向测试一律用 `cargo nextest run`（禁用 `cargo test`，`--doc` 除外）。在**免编译环境**（非 CI 虚拟机且总内存 `<= 4 GiB` 或可用 `< 3 GiB`）下**严禁**本地运行 `cargo check`/`clippy`/`test`，仅本地跑秒级非编译门禁，若已提供高性能 PC Dagu 节点则默认全走 Dagu（Windows + 同机 WSL2 Linux）直替慢速云端 CI（仅硬分支保护要求 `ci/*` 时临合并前触发一次云端 CI），未提供 Dagu 时回落云端 CI（公开库走自身 CI，私有库走同组织 `ci-worker`，详见 `verify-routing` 与 `dagu` 技能）。
+- **构建与测试**：统一走 `just check` / `just test`；定向测试一律用 `cargo nextest run`（禁用 `cargo test`，`--doc` 除外）。在云端沙盒或免编译环境下，所有构建、检查与测试一律按 `verify-routing` 技能路由至远程执行，不在本地运行。
 {%- endif %}
 {%- if 'rust' in layers or 'rust-workspace' in layers %}
 - **Rust 风格与静态检查**：编写地道 Rust，默认满足 `clippy::all`（`-D warnings` 零告警）并保持 `clippy::pedantic` 意识，遵循官方 Rust API Guidelines、Microsoft Pragmatic Rust Guidelines 与 Google Rust Style Guide（禁用 glob import、库代码避免 `unwrap`/`expect`、优先 `#[expect]` 替代 `#[allow]`）；与项目自身约定（含中文编程及本块外规则）冲突时以项目约定为准。
