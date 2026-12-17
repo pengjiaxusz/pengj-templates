@@ -17,6 +17,7 @@ import {
   GH_MAX_BUFFER,
   isCiWorkerRepo,
   parseCargoTomlGitDeps,
+  parseAppliedMigrationIds,
   parseCliArgs,
   parseGhJsonOutput,
   parseGitmodules,
@@ -595,4 +596,94 @@ test("buildCascadeClearance annotates release-pin edges with read-only release_p
   assert.equal(instEdge.release_pin_matches_latest, false);
   assert.equal(updEdge.release_pin_latest_tag, "v0.1.0");
   assert.equal(updEdge.release_pin_matches_latest, true);
+});
+
+// ---------------------------------------------------------------------------
+// Retro P Item 1: --check-migration <id> (ALREADY_ABSORBED vs PENDING / NO_LEDGER)
+// ---------------------------------------------------------------------------
+
+test("parseAppliedMigrationIds parses inline and multi-line applied_ids arrays from migrations.toml", () => {
+  const toml = `
+[[upstream]]
+name = "unbound-ui"
+repo = "unbound-ui/unbound-ui"
+applied_ids = ["2026-12-01-alpha", '2026-12-10-beta'] # inline comment
+
+[[upstream]]
+name = "unbound-3d"
+repo = "unbound-ui/unbound-3d"
+applied_ids = [
+  "2026-12-15-gamma", # trailing comment
+  "2026-12-10-beta",
+]
+`;
+  assert.deepEqual(parseAppliedMigrationIds(toml), [
+    "2026-12-01-alpha",
+    "2026-12-10-beta",
+    "2026-12-15-gamma",
+  ]);
+  assert.deepEqual(parseAppliedMigrationIds(""), []);
+});
+
+test("buildCascadeClearance and CLI --check-migration classify ALREADY_ABSORBED, PENDING, and NO_LEDGER in JSON & Markdown", () => {
+  const parsedArgs = parseCliArgs(["--upstream", "unbound-ui/unbound-ui", "--check-migration", "2026-12-15-gamma"]);
+  assert.equal(parsedArgs.checkMigration, "2026-12-15-gamma");
+
+  const repos = filterActiveRepos([
+    {
+      full_name: "unbound-ui/unbound-ui",
+      default_branch: "main",
+      files: {},
+    },
+    {
+      full_name: "DuntingProject/dunting",
+      default_branch: "main",
+      files: {
+        ".gitmodules": '[submodule "deps/unbound-ui"]\n  url = https://github.com/unbound-ui/unbound-ui.git\n',
+        ".pengj-templates/migrations.toml":
+          '[[upstream]]\nrepo = "unbound-ui/unbound-ui"\napplied_ids = ["2026-12-15-gamma"]\n',
+      },
+    },
+    {
+      full_name: "ChahuProject/chahu-render-debugger",
+      default_branch: "dev",
+      files: {
+        ".gitmodules": '[submodule "deps/unbound-ui"]\n  url = https://github.com/unbound-ui/unbound-ui.git\n',
+        ".pengj-templates/migrations.toml":
+          '[[upstream]]\nrepo = "unbound-ui/unbound-ui"\napplied_ids = ["2026-12-01-old"]\n',
+      },
+    },
+    {
+      full_name: "unbound-ui/no-ledger-app",
+      default_branch: "main",
+      files: {
+        "Cargo.toml": 'unbound-ui = { git = "https://github.com/unbound-ui/unbound-ui", rev = "abc" }',
+      },
+    },
+  ]);
+
+  const res = buildCascadeClearance(repos, {
+    upstreams: ["unbound-ui/unbound-ui"],
+    checkMigration: "2026-12-15-gamma",
+  });
+  assert.equal(res.check_migration, "2026-12-15-gamma");
+
+  const byRepo = new Map(res.clearance_table.map((r) => [r.repo, r]));
+  assert.equal(byRepo.get("unbound-ui/unbound-ui").status, "UPSTREAM");
+  assert.equal(byRepo.get("unbound-ui/unbound-ui").migration_status, "UPSTREAM");
+
+  assert.equal(byRepo.get("DuntingProject/dunting").status, "ALREADY_ABSORBED");
+  assert.equal(byRepo.get("DuntingProject/dunting").migration_status, "ALREADY_ABSORBED");
+
+  assert.equal(byRepo.get("ChahuProject/chahu-render-debugger").status, "PENDING");
+  assert.equal(byRepo.get("ChahuProject/chahu-render-debugger").migration_status, "PENDING");
+
+  assert.equal(byRepo.get("unbound-ui/no-ledger-app").status, "PENDING");
+  assert.equal(byRepo.get("unbound-ui/no-ledger-app").migration_status, "NO_LEDGER");
+
+  const md = formatClearanceMarkdown(res);
+  assert.ok(md.includes("- Migration check: `2026-12-15-gamma`"));
+  assert.ok(md.includes("| Migration | Status |"));
+  assert.ok(md.includes("| ALREADY_ABSORBED | ALREADY_ABSORBED |"));
+  assert.ok(md.includes("| NO_LEDGER | PENDING |"));
 });
