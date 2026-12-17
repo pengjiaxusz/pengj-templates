@@ -121,6 +121,7 @@ fn resolve(
 
 struct AuditArgs {
     files: Vec<String>,
+    staged: bool,
     mode: Option<String>,
     max_ratio: Option<f64>,
     max_ident_ratio: Option<f64>,
@@ -131,6 +132,7 @@ struct AuditArgs {
 fn parse_audit_args(args: &[String]) -> Result<AuditArgs, String> {
     let mut parsed = AuditArgs {
         files: Vec::new(),
+        staged: false,
         mode: None,
         max_ratio: None,
         max_ident_ratio: None,
@@ -150,6 +152,8 @@ fn parse_audit_args(args: &[String]) -> Result<AuditArgs, String> {
             })?);
         } else if arg == "--json" {
             parsed.json = true;
+        } else if arg == "--staged" {
+            parsed.staged = true;
         } else if arg == "--list" {
             parsed.list = true;
         } else if arg.starts_with("--") {
@@ -179,8 +183,15 @@ fn options_for(
 }
 
 fn audit_command(args: &[String]) -> Result<u8, String> {
-    let parsed = parse_audit_args(args)?;
-    let whole_repo = parsed.files.is_empty();
+    let mut parsed = parse_audit_args(args)?;
+    if parsed.staged {
+        let staged_files = git::staged_rust_files()?;
+        parsed.files.extend(staged_files);
+        if parsed.files.is_empty() {
+            return Ok(0);
+        }
+    }
+    let whole_repo = !parsed.staged && parsed.files.is_empty();
     let settings = resolve(
         parsed.mode.as_deref(),
         parsed.max_ratio,
@@ -655,5 +666,14 @@ mod tests {
         let ran_fmt = maybe_run_pre_commit_fmt(&cfg, &files, false)
             .expect("disabled fmt should return cleanly");
         assert!(!ran_fmt);
+    }
+
+    #[test]
+    fn parse_audit_args_supports_staged_flag() {
+        let parsed = parse_audit_args(&["--staged".to_string(), "--json".to_string()])
+            .expect("parse --staged");
+        assert!(parsed.staged);
+        assert!(parsed.json);
+        assert!(parsed.files.is_empty());
     }
 }

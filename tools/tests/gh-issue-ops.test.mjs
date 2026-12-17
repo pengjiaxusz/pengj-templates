@@ -17,6 +17,7 @@ import {
   resolveLabelsFlag,
   resolveTicketLabels,
   extractClosingIssueNumbersFromPr,
+  formatUnknownCommandError,
   matchBranchesForIssueNumbers,
   validateCommandFlags,
   validateIssueRecord,
@@ -979,4 +980,65 @@ test("cleanup-merged-branches validates allowed flags and rejects unknown flags"
       }),
     /Unknown flag.*--dryrun.*--dry-run/
   );
+});
+
+// ---------------------------------------------------------------------------
+// Retro Q Item 3: --repo/global flags anywhere & unknown subcommand typo hints
+// ---------------------------------------------------------------------------
+
+test("parseArgs accepts --repo and global flags before or after the subcommand", () => {
+  const before = parseArgs([
+    "node",
+    "gh-issue-ops.mjs",
+    "--repo",
+    "pengjiaxusz/pengj-templates",
+    "--dry-run",
+    "cleanup-merged-branches",
+    "--pr",
+    "396",
+  ]);
+  assert.equal(before.cmd, "cleanup-merged-branches");
+  assert.equal(before.flags.repo, "pengjiaxusz/pengj-templates");
+  assert.equal(before.flags["dry-run"], true);
+  assert.equal(before.flags.pr, "396");
+
+  const after = parseArgs([
+    "node",
+    "gh-issue-ops.mjs",
+    "next-adr",
+    "--json",
+    "--repo=pengjiaxusz/pengj-templates",
+  ]);
+  assert.equal(after.cmd, "next-adr");
+  assert.equal(after.flags.json, true);
+  assert.equal(after.flags.repo, "pengjiaxusz/pengj-templates");
+
+  const jsonBefore = parseArgs([
+    "node",
+    "gh-issue-ops.mjs",
+    "--json",
+    "next-adr",
+    "--dir",
+    "docs/adr",
+  ]);
+  assert.equal(jsonBefore.cmd, "next-adr");
+  assert.equal(jsonBefore.flags.json, true);
+  assert.equal(jsonBefore.flags.dir, "docs/adr");
+});
+
+test("formatUnknownCommandError and CLI emit exact correction hints for common subcommand typos", () => {
+  assert.match(formatUnknownCommandError("add-sub-issue"), /did you mean "link-sub-issue"/);
+  assert.match(formatUnknownCommandError("add-blocker"), /did you mean "link-blocked-by"/);
+  assert.match(formatUnknownCommandError("remove-sub-issue"), /did you mean "unlink-sub-issue"/);
+  assert.match(formatUnknownCommandError("remove-blocker"), /did you mean "unlink-blocked-by"/);
+  assert.match(formatUnknownCommandError("create"), /did you mean "create-issue"/);
+  assert.match(formatUnknownCommandError("link-sub-isue"), /did you mean "link-sub-issue"/);
+
+  const res = spawnSync(
+    process.execPath,
+    [TEMPLATE_SCRIPT, "--repo", "pengjiaxusz/pengj-templates", "add-sub-issue", "--parent", "1", "--child", "2"],
+    { encoding: "utf8" }
+  );
+  assert.notEqual(res.status, 0);
+  assert.match(res.stderr, /Unknown command: "add-sub-issue" \(did you mean "link-sub-issue"\?\)/);
 });
