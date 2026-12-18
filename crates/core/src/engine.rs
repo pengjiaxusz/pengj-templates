@@ -605,8 +605,7 @@ fn parse_skill_description(text: &str) -> String {
 fn dummy_skill_ctx() -> RenderContext {
     let mut options = BTreeMap::new();
     for (k, v) in [
-        ("skill_lang", serde_json::json!("zh")),
-        ("commit_zh", serde_json::json!(true)),
+        ("repo_lang", serde_json::json!("zh")),
         ("commit_and_push", serde_json::json!(false)),
         ("chinese_programming", serde_json::json!(false)),
         ("edition", serde_json::json!("2024")),
@@ -656,18 +655,10 @@ impl Templates {
         };
         // 技能过滤：未选中的技能整目录跳过（选项缺失时包含全部）
         let skills = selected_skills(options);
-        // 两条语言轴：文档文案取 skill_lang（缺失按 zh），提交校验取 commit_zh
-        let doc_lang = options
-            .get("skill_lang")
-            .and_then(|v| v.as_str())
-            .unwrap_or("zh")
-            .to_string();
-        let commit_lang = if options.get("commit_zh").and_then(|v| v.as_bool()) == Some(false) {
-            "en"
-        } else {
-            "zh"
-        }
-        .to_string();
+        // 统一仓库主语言轴（repo_lang，兼容旧 skill_lang / commit_zh 推导）
+        let repo_lang = crate::manifest::resolve_repo_lang(options).to_string();
+        let doc_lang = repo_lang.clone();
+        let commit_lang = repo_lang;
         for layer_id in ordered {
             let base = self.root.join(layer_id);
             if !base.is_dir() {
@@ -743,7 +734,7 @@ fn render_file_map(fm: &FileMap, ctx: &RenderContext) -> Result<BTreeMap<PathBuf
         // 累加文件（.gitignore/.gitattributes）走单一托管块：块内按层拼接，
         // 每层贡献前带 "# --- <层> 层 ---" 注释，避免多 START 块叠加
         let mut inner = String::new();
-        let is_en = ctx.options.get("skill_lang").and_then(|v| v.as_str()) == Some("en");
+        let is_en = crate::manifest::resolve_repo_lang(&ctx.options) == "en";
         for (layer_id, bytes) in parts {
             let rendered = String::from_utf8_lossy(&render_bytes(bytes, ctx)?).into_owned();
             let body = crate::block::extract_managed_block(&rendered)
@@ -1093,6 +1084,7 @@ pub fn generate(
     }
 
     let mut options = options;
+    crate::manifest::normalize_language_options(&mut options);
     if ordered.iter().any(|l| l == "agent") {
         let all_skills: Vec<String> = templates
             .list_skills()?
@@ -5492,7 +5484,7 @@ description = \"x\"
             "chinese_programming=false 应渲染成 english，实际:\n{zh_config}"
         );
         assert!(
-            zh_config.contains("commit.subject_lang = \"zh\""),
+            zh_config.contains("repo_lang = \"zh\""),
             "commit_zh=true 应渲染成 zh，实际:\n{zh_config}"
         );
         assert!(zh_config.contains("commit.types = ["));
@@ -5514,7 +5506,7 @@ description = \"x\"
             "chinese_programming=true 应渲染成 chinese，实际:\n{en_config}"
         );
         assert!(
-            en_config.contains("commit.subject_lang = \"en\""),
+            en_config.contains("repo_lang = \"en\""),
             "commit_zh=false 应渲染成 en，实际:\n{en_config}"
         );
         assert!(
@@ -6990,12 +6982,11 @@ body
 
         let templates = Templates::new(&tpl);
         let layers = vec!["demo".to_string()];
-        // (项目名, skill_lang, commit_zh, 文档轴期望, 提交轴期望)
-        for (proj, lang, commit_zh, js, txt, msg) in [
+        // (项目名, repo_lang, 文档轴期望, 提交轴期望)
+        for (proj, lang, js, txt, msg) in [
             (
                 "proj_zh",
                 "zh",
-                true,
                 "// 中文版本\n",
                 "中文纯文本\n",
                 "// 中文提交校验\n",
@@ -7003,24 +6994,13 @@ body
             (
                 "proj_en",
                 "en",
-                false,
                 "// english version\n",
                 "english plain text\n",
                 "// english commit check\n",
             ),
-            // 混合：中文文档 + 英文提交，两条语言轴互不影响
-            (
-                "proj_mixed",
-                "zh",
-                false,
-                "// 中文版本\n",
-                "中文纯文本\n",
-                "// english commit check\n",
-            ),
         ] {
             let mut options = BTreeMap::new();
-            options.insert("skill_lang".to_string(), serde_json::json!(lang));
-            options.insert("commit_zh".to_string(), serde_json::json!(commit_zh));
+            options.insert("repo_lang".to_string(), serde_json::json!(lang));
             generate(&templates, proj, &layers, options, &tmp).unwrap();
 
             let dir = tmp.join(proj);

@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Deepening
 
 How to deepen a cluster of shallow modules safely, given its dependencies. Assumes the vocabulary in [SKILL.md](SKILL.md): **module**, **interface**, **seam**, **adapter**.

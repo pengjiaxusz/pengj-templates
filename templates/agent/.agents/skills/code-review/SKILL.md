@@ -1,14 +1,14 @@
 ---
 name: code-review
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow this repo's documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to "review since X".
 {%- else %}
   沿双轴评审自某个固定基准点（commit、分支、tag 或 merge-base）以来的改动：规范轴（是否符合仓库文档化的编码规范）与需求轴（是否匹配源 issue/spec 的要求）。通过并行 sub-agent 分别执行两项评审并列汇报。当用户要求评审分支、PR、未提交/进行中改动或“评审自 X 以来的变更”时使用。
 {%- endif %}
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 Two-axis review of the diff between `HEAD` and a fixed point the user supplies:
 
 - **Standards**: does the code conform to this repo's documented coding standards?

@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Good and Bad Tests
 
 ## Good Tests

@@ -1,7 +1,7 @@
 ---
 name: mcp-bootstrap
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Project-local MCP bootstrap: install server binaries, verify them with a real stdio handshake, and keep every client config derived from one .mcp.json. Node built-ins plus uv/git only — no external CLI required.
   Triggers: mcp, mcp doctor, mcp install, mcp bootstrap, mcp check, mcp sync, install mcp, verify mcp, mcp not working, renderdoc-mcp unavailable.
 {%- else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # MCP bootstrap — install & verify inside the project
 
 MCP servers are usually configured per client, and many clients only read a global config. This skill keeps the project able to install and verify its own MCP dependencies, without depending on any external tool or repository.
@@ -102,7 +102,7 @@ MCP 服务器通常按客户端分别配置，而不少客户端只读全局配�
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 ## Project-specific notes (preserved across template updates)
 
 - **MCP servers enabled here**: list the `command` names and what they are for.

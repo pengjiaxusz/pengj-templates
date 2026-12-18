@@ -1,7 +1,7 @@
 ---
 name: verify-routing
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Verification routing across local machines, low-memory No-Build virtual environments, high-performance remote PC Dagu runners (default when configured: Windows + WSL2 Linux, skipping slow cloud CI), public GitHub Actions CI, private same-org ci-worker forks, and lightweight ad-hoc / prototype runs. Enforces strict No-Build guardrails (RAM <= 4 GiB or avail < 3 GiB: forbid local cargo check/clippy/test).
   Triggers: verify, check, test, ci, ci-worker, adhoc, prototype, low memory, no-build, sandbox, remote ci, dagu, pc1, github actions.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Verify Routing — Environment Tiers, Dagu-First & Cloud CI Fallback
 
 Route build and test verification by **execution environment resources**, **available high-performance Dagu runner**, and **repository visibility**, preventing OOM/disk exhaustion in lightweight sandboxes while keeping iteration fast and reproducible.

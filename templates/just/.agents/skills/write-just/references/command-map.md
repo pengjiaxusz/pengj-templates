@@ -1,14 +1,14 @@
 ---
 name: write-just-reference
 description: >-
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
   Detailed command-to-recipe mapping for justfile authoring: heavy command wrappers, Windows/Unix attribute pairs, variadic argument forwarding, and the legitimate no-bque downgrade. Loaded on demand from the write-just skill.
 {% else %}
   justfile 编写的详细命令到配方映射：重型命令包装、Windows/Unix 属性成对、变参转发，以及无 bque 时的合法降级。由 write-just 技能按需加载。
 {% endif %}
 ---
 
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
 # just Recipe Command Map
 
 ## 1. Native command → wrapped recipe

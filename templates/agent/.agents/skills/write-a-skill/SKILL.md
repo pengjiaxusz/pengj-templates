@@ -1,7 +1,7 @@
 ---
 name: write-a-skill
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Create new Agent skills with correct structure, progressive disclosure, and bundled resources. Use when the user wants to create, write, or build a new skill.
   Triggers: write-a-skill, new skill, create skill, skill template.
 {% else %}
@@ -9,7 +9,7 @@ description: >-
   Triggers: write-a-skill, 编写技能, 创建技能, new skill, skill template.
 {% endif %}
 ---
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Write a Skill
 
 Create a new Agent skill that follows the repository's skill conventions (auto-discovery, bilingual, managed block + project-specific area).
@@ -140,7 +140,7 @@ After drafting, verify:
 
 ## Bilingual & Framework Requirements (this repo)
 
-- All agent-layer content (this `SKILL.md` + `AGENTS.md`) must be bilingual via `{% raw %}{% if options["skill_lang"] == "en" %}{% endraw %}` ... `{% raw %}{% else %}{% endraw %}` ... `{% raw %}{% endif %}{% endraw %}` branches (zh is default); frontmatter `description` must also branch.
+- All agent-layer content (this `SKILL.md` + `AGENTS.md`) must be bilingual via `{% raw %}{% if options["repo_lang"] == "en" %}{% endraw %}` ... `{% raw %}{% else %}{% endraw %}` ... `{% raw %}{% endif %}{% endraw %}` branches (zh is default); frontmatter `description` must also branch.
 - **Only documentation is bilingual — code is not.** Scripts under `.agents/skills/*/scripts/` are always English: identifiers, structured field names (`type` / `source` / `entry` …), comments, and log output. They are shared infrastructure executed by agents, CI and other tools, so Chinese identifiers break encoding, diffing and shell/tooling hand-off. Translate the intent into `SKILL.md` instead of localizing the script.
 - Four independent language axes: `chinese_programming` (identifiers in the *target project's* code), `skill_lang` (documentation language), `commit_zh` (commit message language), and skill scripts (always English, no option).
 - Copy the structure of the `commit` skill for new skills; when adding a language, extend the `skill_lang` validation in CLI / core.
@@ -278,7 +278,7 @@ description: 能力的简要描述。当 [具体触发条件] 时使用。
 
 ## 双语与框架要求（本仓库）
 
-- agent 层全部内容（本 `SKILL.md` 与 `AGENTS.md`）必须中英双语，通过 `{% raw %}{% if options["skill_lang"] == "en" %}{% endraw %}` … `{% raw %}{% else %}{% endraw %}` … `{% raw %}{% endif %}{% endraw %}` 分支实现（zh 为默认）；frontmatter 的 `description` 也要双语分支（供 UI 勾选列表展示）。
+- agent 层全部内容（本 `SKILL.md` 与 `AGENTS.md`）必须中英双语，通过 `{% raw %}{% if options["repo_lang"] == "en" %}{% endraw %}` … `{% raw %}{% else %}{% endraw %}` … `{% raw %}{% endif %}{% endraw %}` 分支实现（zh 为默认）；frontmatter 的 `description` 也要双语分支（供 UI 勾选列表展示）。
 - **只有文档双语，代码不双语**：`.agents/skills/*/scripts/` 下的脚本一律英文——标识符、结构化字段名（`type` / `source` / `entry` 等）、注释、日志输出都用英文。脚本是被 agent、CI 与其他工具执行的共享基础设施，中文标识符会在编码、diff、shell 传参与工具链交接上出问题；中文含义写进 `SKILL.md`，不要本地化脚本。
 - 四条语言轴互相独立：`chinese_programming`（**目标项目**代码里的标识符）、`skill_lang`（文档语言）、`commit_zh`（提交信息语言）、技能脚本语言（恒为英文、无选项）。
 - 新增技能照抄 `commit` 技能的双语模板结构；新增语言时同步扩展 `skill_lang` 校验（CLI / core）。

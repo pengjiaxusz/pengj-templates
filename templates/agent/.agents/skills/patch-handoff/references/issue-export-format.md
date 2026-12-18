@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Export Format & Front Matter Contract
 
 Pull writes this layout; push accepts the same per-issue files. One format, both directions.

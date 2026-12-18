@@ -1,7 +1,7 @@
 ---
 name: teach
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Teach the user a new skill or concept, within this workspace.
 {%- else %}
   在当前工作区内向用户教授一项新技能或新概念。
@@ -10,7 +10,7 @@ disable-model-invocation: true
 argument-hint: "What would you like to learn about?"
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 The user has asked you to teach them something. This is a stateful request - they intend to learn the topic over multiple sessions.
 
 ## Teaching Workspace

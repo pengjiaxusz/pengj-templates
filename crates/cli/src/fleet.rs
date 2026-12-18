@@ -256,11 +256,7 @@ pub fn cmd_fleet(args: &FleetArgs) -> Result<()> {
 
         let outdated = is_version_outdated(&manifest.version, current_ver);
         let has_agent_layer = manifest.layers.iter().any(|l| l == "agent");
-        let skill_lang = manifest
-            .options
-            .get("skill_lang")
-            .and_then(|v| v.as_str())
-            .map(ToString::to_string);
+        let skill_lang = Some(manifest.repo_lang().to_string());
         let skills_count = manifest
             .options
             .get("skills")

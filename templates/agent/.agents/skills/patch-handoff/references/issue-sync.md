@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Issue Tooling — Clone the Backlog Out, Push a Bundle Back
 
 The two PowerShell scripts bundled with this skill move issues between GitHub and a portable Markdown

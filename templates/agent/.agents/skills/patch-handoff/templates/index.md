@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}{% raw %}# {{REPO}} · Issue Export
+{% if options["repo_lang"] == "en" %}{% raw %}# {{REPO}} · Issue Export
 
 - Scope: {{COUNT}} issues ({{RANGE}})
 - Generated: {{GENERATED_AT}}

@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Label Vocabulary
 
 Workflow readiness (`Backlog` / `Todo` / `In progress` / `In review`) and rejection/duplicate states (`Done` / `Not planned` / `Duplicate`) are tracked via **GitHub native Issue Status** and close reasons—do **not** use `ready-for-agent` or `wontfix` labels.

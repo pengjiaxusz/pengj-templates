@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Non-Interactive Git Specification & Silent Execution
 
 > **Core Invariant**: Under an automated AI Agent environment, Git MUST NEVER pop up external editors (nano, vim, notepad) or block on interactive keyboard input. All Git operations must run silently, non-interactively, and deterministically.

@@ -1,7 +1,7 @@
 ---
 name: ask-matt
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Ask which skill or flow fits your situation. A router over the skills in this repo.
 {%- else %}
   询问当前场景适合使用哪个技能或工作流。本仓库技能体系的路由指南。
@@ -9,7 +9,7 @@ description: >-
 disable-model-invocation: true
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Ask Matt
 
 You don't remember every skill, so ask.

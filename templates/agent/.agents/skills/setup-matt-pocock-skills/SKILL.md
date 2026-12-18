@@ -1,7 +1,7 @@
 ---
 name: setup-matt-pocock-skills
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Configure this repo for the engineering skills: set up its issue tracker, triage label vocabulary, and domain doc layout. Run once before first use of the other engineering skills.
 {%- else %}
   为当前仓库配置工程类技能所需的环境：设置 issue tracker、分诊标签词汇表以及领域文档布局。在首次使用其他工程类技能前运行一次。
@@ -9,7 +9,7 @@ description: >-
 disable-model-invocation: true
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Setup Matt Pocock's Skills
 
 Scaffold the per-repo configuration that the engineering skills assume:

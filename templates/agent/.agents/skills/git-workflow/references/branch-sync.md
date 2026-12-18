@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Branch Sync & Linear Merging Specification
 
 Fast worktree-aware linear branch synchronization with safety backup pointers, chronological ordering, and Tree-Diff Guard.

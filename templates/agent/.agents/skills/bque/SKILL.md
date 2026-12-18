@@ -1,7 +1,7 @@
 ---
 name: bque
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Cross-platform (Windows & Linux/WSL2) build queue with 100-unit budget scheduling, automatic low-CPU yielding, mutual-exclusion scopes, stall/duration watchdogs (exit 124), CPU throttling, clean-room benchmark protection, and Windows 4KB pipe hygiene. Use when running builds, cargo, cmake, ninja, pnpm build, tests, benchmarks, profiling, or when encountering CPU contention, hanging commands, or build lock collisions.
   Triggers: bque, build-queue, queue, build queue, run build, cargo build, pnpm build, cmake build, ninja, ninja -C, cmake, ctest, cargo nextest, cargo clippy, bench, benchmark, profiling, queue-status, queue-clean, compile freeze, cpu throttle, pipeline deadlock, stall-timeout, yielding, budget.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # bque — Cross-Platform Budget Scheduler, Activity Watchdog & Benchmark Protector
 
 A daemonless build queue and resource governor for Windows and Linux/WSL2. Instead of a blind single-slot lock, `bque` coordinates tasks through a **100-unit shared Budget**, automatically lends capacity (**Yielding**) when a running task stays at low CPU, protects shared build directories with optional **Scope** locks, catches hung tasks with opt-in **Watchdogs**, and freezes background builds for 0% CPU interference during benchmarks.
@@ -214,7 +214,7 @@ bque resume
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 <!-- The following is the project-specific area: template updates only replace the managed block above; this area is owned by the project and fully preserved. -->
 ## Project-Specific Queue Policies & Custom Configuration
 

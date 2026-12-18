@@ -1,7 +1,7 @@
 ---
 name: to-tickets
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edges, published to the configured tracker with verified sub-issue links, ticket:<type> labels, and Todo status.
 {%- else %}
   将计划、spec 或当前对话拆分为一组带阻塞边声明的曳光弹工单，并发布到已配置的 tracker（带强校验的原生父子/阻塞链接、ticket:<type> 标签与 Todo 状态）。
@@ -9,7 +9,7 @@ description: >-
 disable-model-invocation: true
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # To Tickets
 
 Break a plan, spec, or conversation into a set of **tickets**: tracer-bullet vertical slices, each declaring the tickets that **block** it.

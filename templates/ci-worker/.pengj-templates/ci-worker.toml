@@ -1,5 +1,5 @@
 # PENGJ_TEMPLATE_START
-{%- if options["skill_lang"] | default("zh") == "en" %}
+{%- if options["repo_lang"] | default("zh") == "en" %}
 # .pengj-templates/ci-worker.toml — declarative CI & Release Worker Manifest for private repositories
 #
 # [template-managed block] `update` replaces only what sits between START and END;
@@ -223,7 +223,7 @@ submodules = "none"
 enabled = true
 rustfmt = true
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Define at least one [[job]] entry below for your private repository:{% else %}在下方至少声明一个 [[job]] 作业条目：{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Define at least one [[job]] entry below for your private repository:{% else %}在下方至少声明一个 [[job]] 作业条目：{% endif %}
 [[job]]
 id = "linux-check"
 runs_on = "ubuntu-24.04"

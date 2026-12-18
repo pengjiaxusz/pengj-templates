@@ -1,7 +1,7 @@
 ---
 name: implement
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Implement a piece of work based on a spec or set of tickets.
 {%- else %}
   依据 spec 或一组工单实现具体开发工作。
@@ -9,7 +9,7 @@ description: >-
 disable-model-invocation: true
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 Implement the work described by the user in the spec or tickets.
 
 If the user passes a ticket reference, fetch it from the issue tracker and state its title before starting. If the reference is ambiguous, ask.

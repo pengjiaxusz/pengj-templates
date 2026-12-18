@@ -17,6 +17,7 @@
 //! gate at the same time. There is no separate `gate` binary to keep in sync.
 
 pub mod adr;
+pub mod ci_lang;
 pub mod cli;
 pub mod commit;
 pub mod config;

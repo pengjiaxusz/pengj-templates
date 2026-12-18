@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Decision & Evidence Protocol (Autopilot Reference)
 
 ## 1. Evidence-First Mandate (No Research, No Opinion)

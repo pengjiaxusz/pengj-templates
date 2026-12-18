@@ -1039,13 +1039,7 @@ fn resolve_lang(project_dir: &Path, override_lang: Option<Lang>) -> Lang {
     }
     ProjectManifest::load(project_dir)
         .ok()
-        .and_then(|m| {
-            m.options
-                .get("skill_lang")
-                .and_then(|v| v.as_str())
-                .map(String::from)
-        })
-        .and_then(|s| Lang::parse(&s))
+        .map(|m| Lang::from_repo_lang(Some(m.repo_lang())))
         .unwrap_or(Lang::Zh)
 }
 

@@ -1,7 +1,7 @@
 ---
 name: implement-spec
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Implement the result of /to-spec and /to-tickets in code with strict native Issue Status transitions (Todo -> In progress -> In review).
 {%- else %}
   将 /to-spec 与 /to-tickets 的产出完整实现为代码，并严格同步原生 Issue Status（Todo → In progress → In review）。
@@ -9,7 +9,7 @@ description: >-
 disable-model-invocation: true
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 You have been provided a spec. This spec should have tickets associated with it, describing how to implement the spec.
 
 The issue tracker should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.

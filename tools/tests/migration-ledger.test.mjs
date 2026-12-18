@@ -75,7 +75,7 @@ function runGit(args, cwd) {
 
 function renderSkillLang(template, lang) {
   return template.replace(
-    /\{%-?\s*if options\["skill_lang"\] == "en"\s*-?%\}([\s\S]*?)\{%-?\s*else\s*-?%\}([\s\S]*?)\{%-?\s*endif\s*-?%\}/g,
+    /\{%-?\s*if options\["repo_lang"\] == "en"\s*-?%\}([\s\S]*?)\{%-?\s*else\s*-?%\}([\s\S]*?)\{%-?\s*endif\s*-?%\}/g,
     (_, enBlock, zhBlock) => (lang === "en" ? enBlock : zhBlock)
   );
 }

@@ -1,7 +1,7 @@
 ---
 name: worktree
 description: >-
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
   Parallel development with git worktrees sharing the main worktree's `target/`. Covers creating a worktree in one command (branch + sibling directory + submodules), how the shared directory is derived and injected as `CARGO_TARGET_DIR`, how to verify it actually took effect, the artifact-overwrite red line, and the `cargo clean` blast radius. Use when running parallel worktrees, when builds feel slower than expected in a worktree, when disk usage explodes with duplicate target directories, or when a shared target directory silently degraded into an independent one.
   Triggers: worktree, git worktree, parallel development, shared target, CARGO_TARGET_DIR, shared build directory, duplicate target, disk usage, wt-create, wt-check, wt-target.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
 # worktree — parallel worktrees sharing one build directory
 
 This project uses git worktrees for parallel development, and every worktree builds into **the main worktree's `target/`**. Dependencies compile once instead of once per worktree, and artifacts stay inside the project's own directory tree — nothing piles up in a system-wide shared folder.
@@ -134,7 +134,7 @@ just wt-fix       # 缺失时创建（只补缺、不覆盖）
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
 <!-- Project-specific notes go below (outside the block; preserved on update). -->
 ## Project-specific worktree notes
 

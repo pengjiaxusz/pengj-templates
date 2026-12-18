@@ -54,6 +54,13 @@ impl SubjectLang {
             _ => None,
         }
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SubjectLang::Zh => "zh",
+            SubjectLang::En => "en",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -151,6 +158,23 @@ impl Config {
             Some(Value::List(items)) => Some(items),
             _ => None,
         }
+    }
+
+    /// 仓库主语言：优先读顶层 `repo_lang`，缺省回退读旧 `commit.subject_lang`，均缺省默认 `zh`。
+    pub fn repo_lang(&self) -> Result<SubjectLang, String> {
+        if let Some(raw) = self.string("repo_lang") {
+            return SubjectLang::parse(raw).ok_or_else(|| {
+                format!("invalid repo_lang value `{raw}` in {CONFIG_FILE}: expected `zh` or `en`")
+            });
+        }
+        if let Some(raw) = self.string("commit.subject_lang") {
+            return SubjectLang::parse(raw).ok_or_else(|| {
+                format!(
+                    "invalid commit.subject_lang value `{raw}` in {CONFIG_FILE}: expected `zh` or `en`"
+                )
+            });
+        }
+        Ok(SubjectLang::Zh)
     }
 
     pub fn fmt_scope(&self) -> Result<FmtScope, String> {
@@ -312,7 +336,9 @@ pub fn parse(text: &str) -> Result<Config, String> {
 /// which quietly loosened the language guard instead of failing loudly.
 fn expected_kind(key: &str) -> Option<ValueKind> {
     match key {
-        "mode" | "commit.subject_lang" | "fmt.scope" | "migration.doc_dir" => Some(ValueKind::Str),
+        "mode" | "repo_lang" | "commit.subject_lang" | "fmt.scope" | "migration.doc_dir" => {
+            Some(ValueKind::Str)
+        }
         "lang.max_ratio"
         | "lang.max_ident_ratio"
         | "max_ratio"
@@ -456,5 +482,30 @@ doc_dir = "docs/migrations"
 
         assert!(parse("[migration]\nwatch_paths = \"crates/core/src/**\"\n").is_err());
         assert!(parse("[migration]\ndoc_dir = [\"docs/migrations\"]\n").is_err());
+    }
+
+    #[test]
+    fn repo_lang_prefers_top_level_and_falls_back_to_commit_subject_lang() {
+        assert_eq!(parse("").unwrap().repo_lang().unwrap(), SubjectLang::Zh);
+        assert_eq!(
+            parse("commit.subject_lang = \"en\"\n")
+                .unwrap()
+                .repo_lang()
+                .unwrap(),
+            SubjectLang::En
+        );
+        assert_eq!(
+            parse("repo_lang = \"en\"\ncommit.subject_lang = \"zh\"\n")
+                .unwrap()
+                .repo_lang()
+                .unwrap(),
+            SubjectLang::En
+        );
+        assert_eq!(
+            parse("repo_lang = \"zh\"\n").unwrap().repo_lang().unwrap(),
+            SubjectLang::Zh
+        );
+        assert!(parse("repo_lang = \"jp\"\n").unwrap().repo_lang().is_err());
+        assert!(parse("repo_lang = [\"zh\"]\n").is_err());
     }
 }

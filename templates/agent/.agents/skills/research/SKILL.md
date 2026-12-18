@@ -1,14 +1,14 @@
 ---
 name: research
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Investigate a question against high-trust primary sources and capture the findings as a Markdown file in the repo. Use when the user wants a topic researched, docs or API facts gathered, or reading legwork delegated to a background agent.
 {%- else %}
   对照高可信度的一手来源调研问题，并将结论沉淀为仓库中的 Markdown 文件。当用户要求调研某个主题、收集文档或 API 事实，或将阅读跑腿活委托给后台 Agent 时使用。
 {%- endif %}
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 Spin up a **background agent** to do the research, so you keep working while it reads. Start it with a fresh context window.
 
 Its job:

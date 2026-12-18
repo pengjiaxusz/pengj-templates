@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # GitHub Issues API Notes
 
 Everything here was verified against `gh` 2.94.0. Do not replace it with folklore.

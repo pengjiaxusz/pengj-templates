@@ -1,7 +1,7 @@
 ---
 name: dagu
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Remote high-performance PC Dagu v2.27+ runner protocol: REST API /api/v1 dispatch, battle-tested PowerShell step templates (shell: pwsh, script, UTF-8 header, working_dir, 0s false-green sentinel), shared CARGO_TARGET_DIR + sccache + bque run --, in-place worktree reuse, fixed DAG lifecycle, and Windows + WSL2 Linux dual-environment verification.
   Triggers: dagu, pc1, remote runner, tailscale funnel, api/v1, wsl2, pwsh, cargo_target_dir, sccache, bque.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Dagu — High-Performance Remote PC Runner Protocol
 
 Use this skill whenever a high-performance PC Dagu node (e.g., PC1 over Tailscale Funnel) is configured in the session or environment (`~/.config/dagu_url` + `~/.config/dagu_token`). Dagu directly replaces slow cloud CI for both development verification and final acceptance across **Windows + same-machine WSL2 Linux**.

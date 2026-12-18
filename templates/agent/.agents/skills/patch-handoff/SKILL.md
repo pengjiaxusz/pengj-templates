@@ -1,7 +1,7 @@
 ---
 name: patch-handoff
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Verify and land an offline patch handoff package (`HANDOFF.md` + `patches/NNNN-*.patch`): push the issues the package carries up to GitHub first, replay the series with `git am`, repair the build and tests, fold each repair back into the commit that introduced the defect, normalize authorship to the repository owner's identity (auto-resolved, never hand-filled), force-push with lease, sync the worktree, close each mapped issue out after landing, and delete the unpacked temp content. Every acceptance claim in the handoff document is an unverified hypothesis until you reproduce it yourself. The bundled `issue-pull.ps1` / `issue-push.ps1` also move issues between GitHub and a portable Markdown bundle, so the same tooling exports a backlog or creates issues with native sub-issue and `blocked_by` wiring. Use when receiving a patch series or handoff zip from another agent, when a delivered series does not compile as claimed, or when exporting GitHub issues to Markdown / bulk-creating issues. Triggers: patch-handoff, handoff package, handoff zip, patch series, git am, apply patches, verify handoff, fold fixes, offline handoff, upload handoff issues, close handoff issues, issue export, pull issues, export backlog, push issue files, sub-issue.
 {% else %}
   验收并合入离线补丁交接包（`HANDOFF.md` + `patches/NNNN-*.patch`）：先把包里带的 issue 条目上传成真实 GitHub issue 并拿回编号，再按序 `git am` 落提交、修编译与测试、把修复折回引入缺陷的提交、作者自动归一为仓库拥有者身份（禁止手填）、强推、同步工作树；落地后按映射逐条收口 issue 状态，并删掉解包出来的临时内容。交接文档里的每一条验收声明，在你亲手复现之前都是未验证假设。自带的 `issue-pull.ps1` / `issue-push.ps1` 同时负责在 GitHub 与可搬运的 Markdown 包之间搬运 issue——导出积压清单，或批量建单并挂原生 sub-issue 与 `blocked_by`。当收到别的 agent 产出的补丁集/交接 zip、交付的补丁集并不像文档说的那样能编译，或需要导出 issue / 批量建单时使用。 Triggers: patch-handoff, 交接包, handoff 包, handoff.zip, 补丁集, patches, git am, 打补丁验收, patch series, 补丁包验收, 校验交接文档, 交接 issue 上传, issue 收口, issue 导出, 拉取 issue, 推送 issue, 依赖拓扑, sub-issue, blocked_by.
@@ -9,7 +9,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Patch Handoff — Verify & Land an Offline Patch Series
 
 Turn another agent's offline handoff package into commits that actually live in the repo, and prove it with the project's real gates instead of the document's claims.
@@ -278,7 +278,7 @@ pwsh .agents/skills/patch-handoff/scripts/issue-push.ps1 -Repo <owner/name> \
 {%- endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 <!-- Project-specific area left empty by default (fill in the gate chain, issue repo and repository conventions here; author identity is auto-resolved, do not hand-fill it) -->
 {% else %}
 <!-- 项目专属区域默认留空（在此填写本项目的门禁链、issue 仓库与仓库约定；作者身份自动解析，不要手填） -->

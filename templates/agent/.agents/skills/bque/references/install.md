@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # bque Installation & Environment Setup Guide
 
 ## One-Click Fast Install & Update (Recommended)

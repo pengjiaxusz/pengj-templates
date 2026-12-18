@@ -7,8 +7,8 @@
 
 use crate::config::Mode;
 use crate::{
-    adr, commit, config, fmt, git, hooks, lang_guard, migration, prepush, release_workflow,
-    test_layout,
+    adr, ci_lang, commit, config, fmt, git, hooks, lang_guard, migration, prepush,
+    release_workflow, test_layout,
 };
 
 /// The help text, shown by `pengj-templates-cli gate --help`.
@@ -25,6 +25,7 @@ USAGE
   pengj-templates-cli gate hooks install                point core.hooksPath at .githooks
   pengj-templates-cli gate check-commits [--base REF]   validate the commit messages in a range
   pengj-templates-cli gate check-adr                    verify docs/adr/ 4-digit prefix uniqueness
+  pengj-templates-cli gate check-ci-lang                verify .github/workflows/ language matches repo_lang
   pengj-templates-cli gate check-test-layout            verify configured crate tests/ have no scattered top-level files
   pengj-templates-cli gate check-migration [FLAGS]      verify upstream migration docs and downstream watermarks
   pengj-templates-cli gate selftest                     run the built-in rule self-test
@@ -214,6 +215,12 @@ fn audit_command(args: &[String]) -> Result<u8, String> {
                 return Ok(release_wf_code);
             }
         }
+        if !config.is_disabled("ci-lang") {
+            let ci_lang_code = ci_lang::check(&cwd, &config)?;
+            if ci_lang_code != 0 {
+                return Ok(ci_lang_code);
+            }
+        }
         let layout_code = test_layout::check(&cwd, &config)?;
         if layout_code != 0 {
             return Ok(layout_code);
@@ -262,6 +269,12 @@ fn hook_pre_commit() -> Result<u8, String> {
             return Ok(release_wf_code);
         }
     }
+    if !config.is_disabled("ci-lang") {
+        let ci_lang_code = ci_lang::check(&cwd, &config)?;
+        if ci_lang_code != 0 {
+            return Ok(ci_lang_code);
+        }
+    }
     let layout_code = test_layout::check(&cwd, &config)?;
     if layout_code != 0 {
         return Ok(layout_code);
@@ -305,6 +318,12 @@ fn hook_pre_push() -> Result<u8, String> {
         let release_wf_code = release_workflow::check(&cwd)?;
         if release_wf_code != 0 {
             return Ok(release_wf_code);
+        }
+    }
+    if !config.is_disabled("ci-lang") {
+        let ci_lang_code = ci_lang::check(&cwd, &config)?;
+        if ci_lang_code != 0 {
+            return Ok(ci_lang_code);
         }
     }
     let layout_code = test_layout::check(&cwd, &config)?;
@@ -507,6 +526,25 @@ fn check_test_layout_command(rest: &[String]) -> Result<u8, String> {
     Ok(code)
 }
 
+fn check_ci_lang_command(rest: &[String]) -> Result<u8, String> {
+    if let Some(extra) = rest.first() {
+        return Err(format!("unknown argument for check-ci-lang: {extra}"));
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, _) = config::load(&cwd)?;
+    if config.is_disabled("ci-lang") {
+        println!(
+            "[gate] ci-lang check is disabled in .pengj-templates/gate.toml; nothing to check"
+        );
+        return Ok(0);
+    }
+    let code = ci_lang::check(&cwd, &config)?;
+    if code == 0 {
+        println!("[gate] CI workflow language check passed");
+    }
+    Ok(code)
+}
+
 fn check_adr_command(rest: &[String]) -> Result<u8, String> {
     if let Some(extra) = rest.first() {
         return Err(format!("unknown argument for check-adr: {extra}"));
@@ -598,6 +636,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         "selftest" | "--self-test" => Ok(self_test()),
         "check-commits" => check_commits(rest),
         "check-adr" => check_adr_command(rest),
+        "check-ci-lang" => check_ci_lang_command(rest),
         "check-test-layout" => check_test_layout_command(rest),
         "check-migration" => check_migration_command(rest),
         "fmt" => {

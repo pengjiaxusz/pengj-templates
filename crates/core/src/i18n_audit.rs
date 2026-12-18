@@ -34,12 +34,17 @@ impl Lang {
         }
     }
 
-    /// 从 `skill_lang` 读；缺省按中文（模板的既有默认）。
-    pub fn from_skill_lang(value: Option<&str>) -> Self {
+    /// 从 `repo_lang` 读；缺省按中文（模板的既有默认）。
+    pub fn from_repo_lang(value: Option<&str>) -> Self {
         match value {
             Some("en") => Lang::En,
             _ => Lang::Zh,
         }
+    }
+
+    /// 兼容旧名 `from_skill_lang`，语义等价于 [`Lang::from_repo_lang`]。
+    pub fn from_skill_lang(value: Option<&str>) -> Self {
+        Self::from_repo_lang(value)
     }
 
     pub fn as_str(self) -> &'static str {
@@ -204,8 +209,7 @@ pub fn audit_generated(dir: &Path, lang: Lang) -> LangAudit {
 /// 的 Windows 反斜杠会先归一化，保证同一份项目在 Windows / Unix 上判定一致。
 pub fn audit_project_lang(dir: &Path, override_lang: Option<Lang>) -> Result<LangAudit, CoreError> {
     let manifest = ProjectManifest::load(dir)?;
-    let skill_lang = manifest.options.get("skill_lang").and_then(|v| v.as_str());
-    let lang = override_lang.unwrap_or_else(|| Lang::from_skill_lang(skill_lang));
+    let lang = override_lang.unwrap_or_else(|| Lang::from_repo_lang(Some(manifest.repo_lang())));
 
     let mut report = LangAudit {
         lang,

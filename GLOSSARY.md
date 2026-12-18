@@ -32,6 +32,14 @@ _避免使用_：升级公告、破坏性变更日志
 层已启用、但与之配套的技能或入口没有一起装上的状态。审计会给出非阻断提示。
 _避免使用_：部分启用、配置漂移
 
+**仓库主语言（`repo_lang`）**：
+统一控制项目面向人的模板文案、约定式提交主题语言与 GitHub Actions 工作流语言的单一配置轴（`zh` | `en`，默认 `zh`，见 [ADR 0015](./docs/adr/0015-repo-lang-and-ci-language-gate.md)）；取代原先分裂的 `skill_lang` 与 `commit_zh`，与代码语言轴 `chinese_programming` 正交。
+_避免使用_：`skill_lang`、`commit_zh`
+
+**CI 语言门禁（`check-ci-lang`）**：
+内置于 `crates/gate` 的工作流元信息语言守卫（`pengj-templates-cli gate check-ci-lang`），确保 `.github/workflows/` 的用户可见名称与描述严格对齐 `gate.toml` 的 `repo_lang`。
+_避免使用_：workflow 拼写检查
+
 ## 子仓库（Subrepo）
 
 **子仓库**：

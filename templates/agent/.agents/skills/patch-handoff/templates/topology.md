@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}{% raw %}## Dependency Topology
+{% if options["repo_lang"] == "en" %}{% raw %}## Dependency Topology
 
 Tree follows parent-child nesting only; cross-branch `blocked_by` edges are listed on each issue.
 

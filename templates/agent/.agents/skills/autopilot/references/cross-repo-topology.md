@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Federated Cross-Repo Topology & Cascading Merge (Autopilot Reference)
 
 Treat all accessible repositories across the user's personal account and organizations as **one unified engineering ecosystem**.

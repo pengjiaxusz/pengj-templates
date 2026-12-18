@@ -26,8 +26,9 @@ impl RenderContext {
     pub fn new(
         project_name: &str,
         layers: Vec<String>,
-        options: BTreeMap<String, serde_json::Value>,
+        mut options: BTreeMap<String, serde_json::Value>,
     ) -> Self {
+        crate::manifest::normalize_language_options(&mut options);
         let has_submodules = layers.iter().any(|l| l == "subrepo");
         Self {
             project_name: project_name.to_string(),
@@ -44,9 +45,10 @@ impl RenderContext {
     pub fn with_project_dir(
         project_name: &str,
         layers: Vec<String>,
-        options: BTreeMap<String, serde_json::Value>,
+        mut options: BTreeMap<String, serde_json::Value>,
         project_dir: &Path,
     ) -> Self {
+        crate::manifest::normalize_language_options(&mut options);
         let has_submodules = detect_has_submodules(project_dir, &layers);
         let repo_url = detect_repo_url(project_dir);
         Self {

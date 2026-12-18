@@ -1,5 +1,5 @@
 # PENGJ_TEMPLATE_START
-{%- if options["skill_lang"] | default("zh") == "en" %}
+{%- if options["repo_lang"] | default("zh") == "en" %}
 # .pengj-templates/delta-release.toml — incremental release configuration skeleton
 #
 # [template-managed block] `update` replaces only what sits between START and END;
@@ -61,7 +61,7 @@
 {%- endif %}
 # PENGJ_TEMPLATE_END
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Project-owned delta release defaults (example paths use a generic `myapp` layout):{% else %}项目专属增量发布默认配置（示例路径使用通用 `myapp` 布局）：{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Project-owned delta release defaults (example paths use a generic `myapp` layout):{% else %}项目专属增量发布默认配置（示例路径使用通用 `myapp` 布局）：{% endif %}
 channel = "stable"
 window = 3
 patch_threshold = 0.70

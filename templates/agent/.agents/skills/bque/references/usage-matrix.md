@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # bque Command Decision Matrix & Safety Guide
 
 ## 1. Command Mapping Matrix

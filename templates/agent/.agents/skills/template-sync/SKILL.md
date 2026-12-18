@@ -1,7 +1,7 @@
 ---
 name: template-sync
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Template synchronization, adoption, and audit workflow for pengj-templates. Automatically diagnoses tech stack, paradigms, and commit habits to recommend tailored profiles when adopting projects (adopt); audits template drifts, script tampering, and managed block violations (audit); updates managed projects from upstream templates (update); resolves review notices (needs_review / conflicted / transition zones).
   Triggers: template-sync, sync-template, update-template, apply-template, adopt-project, template-audit, template-diff.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Template Sync (Update, Adopt & Audit)
 
 Workflow for auditing downstream project alignment, updating downstream projects from upstream `pengj-templates`, or adopting templates into existing repositories.
@@ -338,7 +338,7 @@ cargo run -p pengj-templates-cli -- audit --dir <目标项目目录> --diff
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 <!-- The following is the project-specific area: template updates only replace the managed block above; this area is owned by the project and fully preserved. -->
 ## Project-Specific Sync Configuration & Shortcuts
 

@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Tier Workflows & Visual Delivery Details (Autopilot Reference)
 
 ## 1. Tier C: Wayfinder Non-Stop Relay Protocol

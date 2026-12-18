@@ -1,5 +1,5 @@
-# {% if options["skill_lang"] | default("zh") == "en" %}[SCHEDULED FULL SWEEP] Runs every 30 minutes on the default branch. A 5-second watermark check compares HEAD against CI_FULL_GREEN_SHA; when unchanged it exits immediately with zero compute cost. When new commits exist, all partitions and shards run in parallel (including slow/GUI/E2E tests).{% else %}【定时全量巡检】每 30 分钟巡检默认分支：先用 5 秒轻量哨兵比对 HEAD 与绿灯水位线 CI_FULL_GREEN_SHA，无新提交立即零开销退出；有新提交时并行跑完全部分区、分片与重型/GUI/E2E 测试，失败自动维护 ci:main-red 回归追踪 Issue。{% endif %}
-name: {% if options["skill_lang"] | default("zh") == "en" %}Scheduled Full Sweep{% else %}定时全量巡检{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}[SCHEDULED FULL SWEEP] Runs every 30 minutes on the default branch. A 5-second watermark check compares HEAD against CI_FULL_GREEN_SHA; when unchanged it exits immediately with zero compute cost. When new commits exist, all partitions and shards run in parallel (including slow/GUI/E2E tests).{% else %}【定时全量巡检】每 30 分钟巡检默认分支：先用 5 秒轻量哨兵比对 HEAD 与绿灯水位线 CI_FULL_GREEN_SHA，无新提交立即零开销退出；有新提交时并行跑完全部分区、分片与重型/GUI/E2E 测试，失败自动维护 ci:main-red 回归追踪 Issue。{% endif %}
+name: {% if options["repo_lang"] | default("zh") == "en" %}Scheduled Full Sweep{% else %}定时全量巡检{% endif %}
 
 on:
   schedule:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Force full sweep even if HEAD matches CI_FULL_GREEN_SHA{% else %}忽略绿灯水位线强制执行全量巡检{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Force full sweep even if HEAD matches CI_FULL_GREEN_SHA{% else %}忽略绿灯水位线强制执行全量巡检{% endif %}"
         required: false
         type: boolean
         default: false

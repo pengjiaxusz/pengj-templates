@@ -11,6 +11,7 @@
 # belongs to the `skill_lang=zh` axis, not to English-programming code), so
 # the code-language guard stays off here.
 mode = "chinese"
+repo_lang = "zh"
 
 [lang]
 # Per-file tolerance for string violations and identifier violations.

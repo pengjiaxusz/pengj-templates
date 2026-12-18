@@ -1,5 +1,5 @@
 # PENGJ_TEMPLATE_START
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
 # .github/visual-manifest.toml — Declarative Visual Delivery & Acceptance Contract
 #
 # This file is the single source of truth for:
@@ -62,7 +62,7 @@
 
 schema_version = 1
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Paths that trigger the server-side PR visual evidence gate (POSIX globs; `**` matches nested directories).{% else %}触发服务端 PR 视觉证据门禁的路径模式（POSIX glob，支持 `**` 跨目录匹配）。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Paths that trigger the server-side PR visual evidence gate (POSIX globs; `**` matches nested directories).{% else %}触发服务端 PR 视觉证据门禁的路径模式（POSIX glob，支持 `**` 跨目录匹配）。{% endif %}
 ui_paths = [
   "src/ui/**",
   "crates/*-ui/**",
@@ -70,43 +70,43 @@ ui_paths = [
 ]
 
 [defaults]
-# {% if options["skill_lang"] | default("zh") == "en" %}Default Cloud Desktop Live DevBox OS: "windows" (Windows 2025 + VDD 1080p) or "linux" (Ubuntu 24.04 Xvfb :99).{% else %}默认云端桌面热机系统："windows"（Windows 2025 + VDD 1080p 副屏）或 "linux"（Ubuntu 24.04 Xvfb :99）。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Default Cloud Desktop Live DevBox OS: "windows" (Windows 2025 + VDD 1080p) or "linux" (Ubuntu 24.04 Xvfb :99).{% else %}默认云端桌面热机系统："windows"（Windows 2025 + VDD 1080p 副屏）或 "linux"（Ubuntu 24.04 Xvfb :99）。{% endif %}
 os = "windows"
 viewport = "1920x1080"
 launch_cmd = "cargo run --bin {{ project_slug }}"
-# {% if options["skill_lang"] | default("zh") == "en" %}Settle wait timeout (ms) for Lavapipe software rasterization convergence before capture.{% else %}Lavapipe 软光栅首帧/重绘收敛等待上限（毫秒）。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Settle wait timeout (ms) for Lavapipe software rasterization convergence before capture.{% else %}Lavapipe 软光栅首帧/重绘收敛等待上限（毫秒）。{% endif %}
 settle_timeout_ms = 8000
 
 [overlay]
-# {% if options["skill_lang"] | default("zh") == "en" %}Host-side Pillow overlay draws mouse clicks, drag vectors, and viewport rulers automatically (zero app intrusion).{% else %}热机侧 Pillow 通用叠加：自动绘制鼠标点击点、拖拽轨迹与视口标尺（零应用侵入）。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Host-side Pillow overlay draws mouse clicks, drag vectors, and viewport rulers automatically (zero app intrusion).{% else %}热机侧 Pillow 通用叠加：自动绘制鼠标点击点、拖拽轨迹与视口标尺（零应用侵入）。{% endif %}
 bridge_input_trace = true
-# {% if options["skill_lang"] | default("zh") == "en" %}Optional app-side env var to render internal control hitboxes/safe areas for dual-frame (clean + diagnostic) capture.{% else %}可选应用侧调试环境变量：开启后渲染控件内部几何热区/安全区框，配合热机侧输出“干净成品图 + 调试诊断图”双帧对照。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional app-side env var to render internal control hitboxes/safe areas for dual-frame (clean + diagnostic) capture.{% else %}可选应用侧调试环境变量：开启后渲染控件内部几何热区/安全区框，配合热机侧输出“干净成品图 + 调试诊断图”双帧对照。{% endif %}
 app_debug_env = ""
 
 [visual_status]
-# {% if options["skill_lang"] | default("zh") == "en" %}Pinned visual gallery overview issue title prefix.{% else %}仓库置顶视觉总览 Issue 标题前缀。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Pinned visual gallery overview issue title prefix.{% else %}仓库置顶视觉总览 Issue 标题前缀。{% endif %}
 issue_title = "[Visual Status]"
-# {% if options["skill_lang"] | default("zh") == "en" %}Optional issue number for single-board mode (or the hub directory issue in hub-and-boards mode).{% else %}可选 Issue 编号：单板模式下为画廊 Issue 编号，多板模式下为极简目录 Issue 编号。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional issue number for single-board mode (or the hub directory issue in hub-and-boards mode).{% else %}可选 Issue 编号：单板模式下为画廊 Issue 编号，多板模式下为极简目录 Issue 编号。{% endif %}
 # issue_number = 0
-# {% if options["skill_lang"] | default("zh") == "en" %}Gallery mode: "single-board" or "hub-and-boards" (defaults to "hub-and-boards" when [[visual_boards]] is declared).{% else %}画廊模式："single-board"（单板）或 "hub-and-boards"（目录+多画廊；缺省按是否配置 [[visual_boards]] 自动推断）。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Gallery mode: "single-board" or "hub-and-boards" (defaults to "hub-and-boards" when [[visual_boards]] is declared).{% else %}画廊模式："single-board"（单板）或 "hub-and-boards"（目录+多画廊；缺省按是否配置 [[visual_boards]] 自动推断）。{% endif %}
 mode = "single-board"
-# {% if options["skill_lang"] | default("zh") == "en" %}Label applied to persistent gallery issues.{% else %}常驻视觉画廊 Issue 使用的标签名。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Label applied to persistent gallery issues.{% else %}常驻视觉画廊 Issue 使用的标签名。{% endif %}
 label = "visual-board"
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Optional multi-board declarations for "hub-and-boards" mode (uncomment and set issue_number per module board).{% else %}可选多板声明（启用 "hub-and-boards" 模式时取消注释并按模块填写 issue_number）。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional multi-board declarations for "hub-and-boards" mode (uncomment and set issue_number per module board).{% else %}可选多板声明（启用 "hub-and-boards" 模式时取消注释并按模块填写 issue_number）。{% endif %}
 # [[visual_boards]]
 # id = "core-workspace"
-# name = "{% if options["skill_lang"] | default("zh") == "en" %}Core Workspace{% else %}核心工作区{% endif %}"
+# name = "{% if options["repo_lang"] | default("zh") == "en" %}Core Workspace{% else %}核心工作区{% endif %}"
 # issue_number = 0
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Declarative visual scenes consumed by `qa-accept` and `visual-boards`.{% else %}供 `qa-accept` 采集与 `visual-boards` 更新消费的声明式视觉场景矩阵。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Declarative visual scenes consumed by `qa-accept` and `visual-boards`.{% else %}供 `qa-accept` 采集与 `visual-boards` 更新消费的声明式视觉场景矩阵。{% endif %}
 [[scenes]]
 id = "main-overview"
 module = "Core Workspace"
-# {% if options["skill_lang"] | default("zh") == "en" %}Optional board ID mapping for "hub-and-boards" mode.{% else %}可选画廊映射 ID（"hub-and-boards" 模式下对应 [[visual_boards]].id）。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional board ID mapping for "hub-and-boards" mode.{% else %}可选画廊映射 ID（"hub-and-boards" 模式下对应 [[visual_boards]].id）。{% endif %}
 # board = "core-workspace"
-description = "{% if options["skill_lang"] | default("zh") == "en" %}Default startup layout at 1080p{% else %}1080p 默认启动主界面终态{% endif %}"
-# {% if options["skill_lang"] | default("zh") == "en" %}Recommended values: "webp" or "mp4" (legacy "png" remains accepted for backward compatibility).{% else %}推荐取值："webp" 或 "mp4"（旧值 "png" 仍兼容解析但已不推荐）。{% endif %}
+description = "{% if options["repo_lang"] | default("zh") == "en" %}Default startup layout at 1080p{% else %}1080p 默认启动主界面终态{% endif %}"
+# {% if options["repo_lang"] | default("zh") == "en" %}Recommended values: "webp" or "mp4" (legacy "png" remains accepted for backward compatibility).{% else %}推荐取值："webp" 或 "mp4"（旧值 "png" 仍兼容解析但已不推荐）。{% endif %}
 media = "webp"
 viewport = "1920x1080"
 overlay = false

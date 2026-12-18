@@ -30,14 +30,14 @@
   - 子仓库（`subrepo`）与工作树（`worktree`）规范见 `docs/adr/0002-subrepo-and-worktree-as-separate-layers.md`、`docs/adr/0003-machine-readable-subrepo-registry.md`、`docs/adr/0004-shared-target-is-main-worktree-target.md` 及 `crates/core/src/subrepo.rs`、`worktree.rs`。
 - **技能与多语言（`templates/agent/`、`crates/core/src/i18n_audit.rs`）**：
   - 技能放 `templates/agent/.agents/skills/<name>/SKILL.md`（自动发现；本仓 `.agents/skills/` 为生效渲染版），采用托管块 + 块外项目区结构。
-  - 面向人的模板文案全部中英双语（`skill_lang` 分支，`en` 零汉字、`zh` 必含汉字，由 `i18n_audit.rs` 与 `pengj-templates-cli check-lang` 双向守卫）；`.agents/skills/*/scripts/` 技能脚本恒为英文；代码类按语言拆变体文件（见 `docs/architecture/语言变体文件.md`），仅 `.githooks/*` 例外用行内分支。
+  - 面向人的模板文案、提交主题与 CI 工作流统一由仓库主语言 `repo_lang`（`zh` | `en`，见 `docs/adr/0015-repo-lang-and-ci-language-gate.md`）驱动：`en` 零汉字、`zh` 必含汉字，由 `i18n_audit.rs`（`check-lang`）与 `crates/gate/src/ci_lang.rs`（`gate check-ci-lang`）守卫；`.agents/skills/*/scripts/` 技能脚本恒为英文；代码类按语言拆变体文件（见 `docs/architecture/语言变体文件.md`），仅 `.githooks/*` 例外用行内分支。
   - 代码语言守卫规则与 `lang-ok:` / `lang-allow:` 认证见 `crates/gate/src/lang_guard.rs`（本仓在 `.pengj-templates/gate.toml` 中关闭 `lang-guard`）。
 
 ## 验证与文档
 
 - 常规验证：按 `.agents/skills/git-workflow` 与 `.agents/skills/verify-routing` 执行（高配本机跑 `just ci` / `cargo nextest run`；免编译环境一律走公开仓 GitHub Actions CI）。
 - 根 `README.md`（英文）与 `README.zh-CN.md`（中文）保持 1:1 同步；`docs/architecture/**` 与 `templates/README.md` 保持中文；纯文档改动跳过 CI，`templates/**` 改动必触发构建；下游纳管仓库统一通过受管 `.pengj-templates/just/release.just`（`just release` / `just release-draft` / `just release-dry`）按所选模板层自动路由至代理仓 `release-run.yml` 或本仓 `release.yml`。
-- 公开仓手动发版走 `.github/workflows/release.yml`（委托 `.github/workflows/release-manual-reusable.yml` 手动指定 tag 发版），支持可选 `draft`、`dry_run`、`delta_enabled`（`K=3` 滑动窗口，配套 `tools/release_delta.py`）与自定义打包/资产收集钩子。
+- 公开仓手动发版走 `.github/workflows/release.yml`（委托 `.github/workflows/release-manual-reusable.yml` 手动指定 tag 发版），采用 **Draft → Preview → Latest** 三阶段生命周期（先 `--draft` 建壳、单平台上传完 primary+delta 后幂等切换 `--draft=false --prerelease` 供 Preview 更新、全平台与 `SHA256SUMS.txt` 就绪后再转正 `--prerelease=false --latest`），支持可选 `draft`、`dry_run`、`delta_enabled`（`K=3` 滑动窗口，配套 `tools/release_delta.py`）与自定义打包/资产收集钩子。
 
 <!-- PENGJ_TEMPLATE_START -->
 
@@ -46,6 +46,7 @@
 - **Rust 风格与静态检查**：编写地道 Rust，默认满足 `clippy::all`（`-D warnings` 零告警）并保持 `clippy::pedantic` 意识，遵循官方 Rust API Guidelines、Microsoft Pragmatic Rust Guidelines 与 Google Rust Style Guide（禁用 glob import、库代码避免 `unwrap`/`expect`、优先 `#[expect]` 替代 `#[allow]`）；与项目自身约定（含中文编程及本块外规则）冲突时以项目约定为准。
 - **依赖迁移静默自动升级**：只要仓库存在 `.pengj-templates/migrations.toml` 且任一已登记上游满足 `current_ref != last_migrated_ref`，无需人工提醒或二次请示，静默运行 `dependency-migrate` 消化 `(old_ref, new_ref]` 区间内的全部 `docs/migrations/*.md` 账本条目、完成适配并推进 `.pengj-templates/migrations.toml` 水位线；同时，在普通无关功能或修 bug PR 中**严禁**擅自拉取远端新版本 bump 上游依赖。
 - **回复前提交**：验证通过后只提交自己改的路径，按所在仓库自己的提交流程 commit & push 再回复，不得征询是否提交；工作区还有别人未提交的改动时只提交不推送，也不去修那些文件；跨仓改动（submodule、模板下游）逐仓分别提交，先子仓后父仓指针（约定式提交：`type(scope): 中文摘要`）。
+- **仓库主语言与 CI 语言门禁**：由 `.pengj-templates/manifest.json` 与 `.pengj-templates/gate.toml` 的 `repo_lang`（`zh` | `en`）统一驱动文档文案、提交主题与 GitHub Actions 工作流语言（`pengj-templates-cli gate check-ci-lang`）。
 - **代码注释**：注释强制中文，专有名词保留英文。
 <!-- PENGJ_TEMPLATE_END -->
 

@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Subagent Orchestration & Bounded-Context Relay (Autopilot Reference)
 
 ## 1. Ultra-Thin Orchestrator Discipline

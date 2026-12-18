@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Sub-Repository Architecture & Integration Modes Guide (REFERENCE.md)
 
 This document details common sub-repository integration patterns, the mechanics of the two-tier semantic clustering engine, and safe update, exception handling, and rollback procedures.

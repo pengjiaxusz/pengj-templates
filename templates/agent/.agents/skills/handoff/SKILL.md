@@ -1,7 +1,7 @@
 ---
 name: handoff
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Auto-invocable PR-first session handoff workflow: trigger whenever the user says "handoff", "hand off", "pass to the next agent", or wants another agent to pick up the work. Stops subagents, releases devbox leases, commits/pushes pending changes to a Draft PR, posts a structured handoff comment on the PR or primary Issue, and outputs an ultra-short copy-pasteable baton-pass prompt.
 {%- else %}
   可自动触发的 PR 优先会话交接工作流：每当用户说“交接”、“handoff”、“让下一个 agent 接手”或希望移交当前进度时自动激活。按序停止子代理并归还热机、将未落盘改动提交推送至 Draft PR、把结构化交接文档以评论发布到 PR 或主 Issue，并输出可直接复制的 3–5 行超短接棒提示词。
@@ -9,7 +9,7 @@ description: >-
 argument-hint: "What will the next session focus on?"
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # PR-First Session Handoff
 
 Execute these 4 steps in order whenever handing off an active session so the next agent can resume with zero lost state:

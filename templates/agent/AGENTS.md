@@ -1,5 +1,5 @@
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # {{ project_name }} Coding Standards
 
 {%- if 'bque' in layers or (options["skills"] is defined and 'bque' in options["skills"]) %}
@@ -16,6 +16,7 @@
 {%- if options["commit_and_push"] %}
 - **Commit before reply**: Stage only your own paths and commit & push them before replying, following each repository's own commit workflow; never ask whether to commit. When the worktree still carries someone else's uncommitted edits, commit your part but do not push and do not touch those files. For multi-repo changes (submodules, downstream template syncs) commit every repository separately, children before the parent pointer (conventional commit: `type(scope): subject`).
 {%- endif %}
+- **Repository primary language & CI gate**: Configured via `repo_lang` (`zh` | `en`) in `.pengj-templates/manifest.json` and `.pengj-templates/gate.toml`, unifying documentation, commit subjects, and GitHub Actions workflow language (`pengj-templates-cli gate check-ci-lang`).
 - **Code comments**: Comments must be in English.
 {%- if 'gate' in layers %}
 {%- if not options["chinese_programming"] %}
@@ -53,8 +54,9 @@
 {%- endif %}
 - **依赖迁移静默自动升级**：只要仓库存在 `.pengj-templates/migrations.toml` 且任一已登记上游满足 `current_ref != last_migrated_ref`，无需人工提醒或二次请示，静默运行 `dependency-migrate` 消化 `(old_ref, new_ref]` 区间内的全部 `docs/migrations/*.md` 账本条目、完成适配并推进 `.pengj-templates/migrations.toml` 水位线；同时，在普通无关功能或修 bug PR 中**严禁**擅自拉取远端新版本 bump 上游依赖。
 {%- if options["commit_and_push"] %}
-- **回复前提交**：验证通过后只提交自己改的路径，按所在仓库自己的提交流程 commit & push 再回复，不得征询是否提交；工作区还有别人未提交的改动时只提交不推送，也不去修那些文件；跨仓改动（submodule、模板下游）逐仓分别提交，先子仓后父仓指针（约定式提交：`type(scope): {% if options["commit_zh"] %}中文摘要{% else %}英文摘要{% endif %}`）。
+- **回复前提交**：验证通过后只提交自己改的路径，按所在仓库自己的提交流程 commit & push 再回复，不得征询是否提交；工作区还有别人未提交的改动时只提交不推送，也不去修那些文件；跨仓改动（submodule、模板下游）逐仓分别提交，先子仓后父仓指针（约定式提交：`type(scope): 中文摘要`）。
 {%- endif %}
+- **仓库主语言与 CI 语言门禁**：由 `.pengj-templates/manifest.json` 与 `.pengj-templates/gate.toml` 的 `repo_lang`（`zh` | `en`）统一驱动文档文案、提交主题与 GitHub Actions 工作流语言（`pengj-templates-cli gate check-ci-lang`）。
 - **代码注释**：注释强制中文，专有名词保留英文。
 {%- if 'gate' in layers %}
 {%- if not options["chinese_programming"] %}
@@ -80,7 +82,7 @@
 {%- endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 <!-- Project-specific rules go below (outside the block; preserved on update). -->
 {% else %}
 <!-- 项目专属规范写在下方（块外，模板更新时保留）。 -->
