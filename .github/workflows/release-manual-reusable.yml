@@ -190,6 +190,36 @@ on:
         required: false
         type: boolean
         default: true
+      stamp_cargo_version:
+        description: "构建前是否同步覆写根 Cargo.toml 的版本号（默认 true；若入口二进制通过 RELEASE_VERSION 环境变量注入版本可设为 false 以避免击穿工作区缓存）"
+        required: false
+        type: boolean
+        default: true
+      cache_workspace_crates:
+        description: "是否在 Swatinem/rust-cache 中同时缓存工作区 crate（默认 false；配合 stamp_cargo_version=false 可跨版本复用工作区编译产物）"
+        required: false
+        type: boolean
+        default: false
+      cargo_profile_release_lto:
+        description: "可选，覆盖 CARGO_PROFILE_RELEASE_LTO（如 off；留空保持 Cargo.toml 默认值）"
+        required: false
+        type: string
+        default: ""
+      cargo_profile_release_codegen_units:
+        description: "可选，覆盖 CARGO_PROFILE_RELEASE_CODEGEN_UNITS（如 32；留空保持 Cargo.toml 默认值）"
+        required: false
+        type: string
+        default: ""
+      cargo_profile_release_debug:
+        description: "可选，覆盖 CARGO_PROFILE_RELEASE_DEBUG（如 0；留空保持 Cargo.toml 默认值）"
+        required: false
+        type: string
+        default: ""
+      cargo_profile_release_strip:
+        description: "可选，覆盖 CARGO_PROFILE_RELEASE_STRIP（如 true；留空保持 Cargo.toml 默认值）"
+        required: false
+        type: string
+        default: ""
     secrets:
       RELEASE_ED25519_PRIVATE_KEY_HEX:
         description: "可选：64 位十六进制 Ed25519 发布签名私钥种子（32 字节）；配置后自动推导公钥注入 UNBOUND_RELEASE_ED25519_PUBLIC_KEY_HEX 并为增量清单签发 signature_ed25519_hex"
@@ -383,14 +413,16 @@ jobs:
           sparse-checkout-cone-mode: false
           path: .pengj-release-tools
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - name: 添加目标平台 Rust 工具链
-        shell: bash
-        run: |
-          rustup target add "$RUST_TARGET"
-          if [ "$GUI_TARGET" != "$RUST_TARGET" ]; then
-            rustup target add "$GUI_TARGET"
-          fi
+      - name: 安装 Rust 工具链（项目锁定）
+        if: ${{ hashFiles('rust-toolchain.toml', 'rust-toolchain') != '' }}
+        uses: dtolnay/rust-toolchain@master
+        with:
+          targets: ${{ matrix.rust_target }}${{ matrix.gui_target && matrix.gui_target != matrix.rust_target && format(',{0}', matrix.gui_target) || '' }}
+      - name: 安装 Rust 工具链（默认稳定版）
+        if: ${{ hashFiles('rust-toolchain.toml', 'rust-toolchain') == '' }}
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}${{ matrix.gui_target && matrix.gui_target != matrix.rust_target && format(',{0}', matrix.gui_target) || '' }}
       - name: 安装 Linux 链接与交叉构建依赖
         if: runner.os == 'Linux'
         env:
@@ -405,12 +437,42 @@ jobs:
           fi
           rm -f "$APT_LOG"
           echo "apt 依赖已就绪: $APT_PACKAGES"
+      - name: 注入可选 Release Profile 环境变量
+        id: profile_env
+        shell: bash
+        env:
+          IN_LTO: ${{ inputs.cargo_profile_release_lto }}
+          IN_CGU: ${{ inputs.cargo_profile_release_codegen_units }}
+          IN_DEBUG: ${{ inputs.cargo_profile_release_debug }}
+          IN_STRIP: ${{ inputs.cargo_profile_release_strip }}
+        run: |
+          set -euo pipefail
+          PROFILE_SUFFIX=""
+          if [ -n "$IN_LTO" ]; then
+            echo "CARGO_PROFILE_RELEASE_LTO=$IN_LTO" >> "$GITHUB_ENV"
+            PROFILE_SUFFIX="${PROFILE_SUFFIX}-lto_${IN_LTO}"
+          fi
+          if [ -n "$IN_CGU" ]; then
+            echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$IN_CGU" >> "$GITHUB_ENV"
+            PROFILE_SUFFIX="${PROFILE_SUFFIX}-cgu_${IN_CGU}"
+          fi
+          if [ -n "$IN_DEBUG" ]; then
+            echo "CARGO_PROFILE_RELEASE_DEBUG=$IN_DEBUG" >> "$GITHUB_ENV"
+            PROFILE_SUFFIX="${PROFILE_SUFFIX}-dbg_${IN_DEBUG}"
+          fi
+          if [ -n "$IN_STRIP" ]; then
+            echo "CARGO_PROFILE_RELEASE_STRIP=$IN_STRIP" >> "$GITHUB_ENV"
+            PROFILE_SUFFIX="${PROFILE_SUFFIX}-strip_${IN_STRIP}"
+          fi
+          echo "cache_suffix=$PROFILE_SUFFIX" >> "$GITHUB_OUTPUT"
       - name: 复用 Rust 发版编译缓存
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ${{ needs.prepare-release.outputs.archive_prefix }}-release-${{ matrix.id }}
+          shared-key: ${{ needs.prepare-release.outputs.archive_prefix }}-release-${{ matrix.id }}${{ steps.profile_env.outputs.cache_suffix }}
+          cache-all-crates: ${{ inputs.cache_workspace_crates }}
           cache-on-failure: true
       - name: 注入发版标签版本号至构建工作区 Cargo.toml
+        if: ${{ inputs.stamp_cargo_version }}
         shell: bash
         env:
           TAG: ${{ needs.prepare-release.outputs.tag_name }}
@@ -468,10 +530,16 @@ jobs:
           fi
           "$PY" "$DELTA_SCRIPT" --derive-public-key-env
       - name: 构建主二进制产物
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag_name }}
         run: cargo build --release -p ${{ inputs.package_name }} --target ${{ matrix.rust_target }}
       - name: 执行可选额外构建命令
         if: inputs.extra_build_cmd != ''
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag_name }}
         run: ${{ inputs.extra_build_cmd }}
       - name: 初始化产物输出与暂存目录
         shell: bash
