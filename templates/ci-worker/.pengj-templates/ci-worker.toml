@@ -109,6 +109,17 @@
 #   strip_issue_refs     — boolean stripping internal PR/issue references like `(#1234)` (default: true)
 #   forbidden_patterns   — optional list of custom regex patterns that block public release when matched
 #   fail_on_leak         — boolean blocking public release creation if any sensitive pattern remains (default: true)
+#
+# Optional `[release.auto]` (scheduled auto-release sentinel `scheduled-auto-release.yml`):
+#   enabled          — boolean enabling scheduled auto-release (default: false)
+#   gate             — candidate SHA gate: "head" (default branch HEAD) | "full_sweep" (CI_FULL_GREEN_SHA)
+#   min_commits      — minimum unreleased commits to trigger a release (default: 3, >= 1)
+#   max_wait_minutes — fallback max wait in minutes since first unreleased commit (default: 90, 0 disables)
+#   quiet_minutes    — debounce quiet period in minutes since latest commit (default: 15)
+#   cooldown_minutes — minimum cooldown in minutes between releases (default: 60)
+#   prerelease       — boolean marking auto-releases as GitHub prerelease (default: false)
+#   ignore_paths     — optional path/glob patterns excluded from triggering releases when no other files changed
+#   targets          — optional subset of `release.target` IDs to build (empty = all configured targets)
 {%- else %}
 # .pengj-templates/ci-worker.toml —— 私有仓库公开代理 CI 与云端发版作业清单（Worker Manifest）
 #
@@ -213,6 +224,17 @@
 #   strip_issue_refs     —— 是否剥离内部 PR/Issue 单号如 `(#1234)`（默认 true）
 #   forbidden_patterns   —— 可选，项目自定义禁用正则列表，命中即触发硬门禁阻断公开 Release
 #   fail_on_leak         —— 硬门禁总开关，命中未消除敏感模式时直接中止公开 Release（默认 true）
+#
+# 可选 `[release.auto]`（定时自动发版哨兵 `scheduled-auto-release.yml` 配置）：
+#   enabled          —— 是否启用定时自动发版（默认 false）
+#   gate             —— 候选提交门禁："head"（默认分支 HEAD）| "full_sweep"（跟随 CI_FULL_GREEN_SHA）
+#   min_commits      —— 触发自动发版的最小未发布提交数（默认 3，>= 1）
+#   max_wait_minutes —— 首个未发布提交的最长等待兜底分钟数（默认 90，0 表示禁用）
+#   quiet_minutes    —— 距最新提交的静默防抖分钟数（默认 15）
+#   cooldown_minutes —— 两次发版之间的最小冷却分钟数（默认 60）
+#   prerelease       —— 是否将自动发版标记为 GitHub prerelease（默认 false）
+#   ignore_paths     —— 可选，仅命中这些路径/glob 时跳过发版
+#   targets          —— 可选，仅构建指定的 `release.target` id 列表（留空则全量构建）
 {%- endif %}
 # PENGJ_TEMPLATE_END
 
