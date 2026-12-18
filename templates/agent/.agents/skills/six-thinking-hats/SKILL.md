@@ -1,7 +1,7 @@
 ---
 name: six-thinking-hats
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Multi-perspective advisory board powered by Edward de Bono's true Parallel Thinking (Six Thinking Hats): the main agent acts as Blue Hat Facilitator convening N subagents (default 5) who all wear the SAME hat simultaneously each round, streaming structured minutes to a dedicated GitHub Issue meeting room and closing it with an actionable verdict. Use when tackling ambiguous requirements, complex architectural tradeoffs, UX pain points, workflow optimization, or any decision that benefits from stepping outside a single engineering perspective.
   Triggers: six-thinking-hats, six hats, parallel thinking, advisory board, council, multi-perspective review, de bono, workshop.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Six Thinking Hats Advisory Board (Parallel Thinking Workshop)
 
 Convene a structured multi-perspective advisory board to dissect ambiguous requirements, architectural tradeoffs, UX/product pain points, or workflow bottlenecks and produce high-confidence, actionable conclusions.

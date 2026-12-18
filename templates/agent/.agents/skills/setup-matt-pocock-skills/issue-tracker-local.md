@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Issue tracker: Local Markdown
 
 Issues and specs for this repo live as markdown files in `.scratch/`.

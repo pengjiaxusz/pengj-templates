@@ -1,14 +1,14 @@
 ---
 name: prototype
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Build a throwaway prototype to answer a design question. Use when the user wants to sanity-check whether a state model or logic feels right, or explore what a UI should look like.
 {%- else %}
   构建一次性原型来回答单个设计问题。当用户想要验证某个状态模型或逻辑是否顺手，或探索某个 UI 应该长什么样时使用。
 {%- endif %}
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Prototype
 
 A prototype is **throwaway code that answers a question**. The question decides the shape.

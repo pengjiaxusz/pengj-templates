@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Importing the Package's Issues, Then Closing Them Out
 
 A handoff package carries tickets as often as it carries patches, and a ticket inside a zip is a ticket nobody can open. Two moments: import before you replay, close out after you push.

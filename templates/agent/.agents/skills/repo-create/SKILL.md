@@ -1,7 +1,7 @@
 ---
 name: repo-create
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Guided workflow for creating and bootstrapping a brand-new GitHub repository with pengj-templates. Automatically walks through owner/org, repo name, visibility, tech stack layers (defaulting to Rust nightly + edition 2024 + cargo-nextest), language conventions, full CI, GitHub Issues + auto-delete head branches on merge, Matt Pocock engineering skills setup, and a clean initial entrypoint, then executes the bundled creation script.
   Triggers: repo-create, create repo, new repo, new project, bootstrap repo, init repo, scaffold repo, create github repository.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Repository Creation & Bootstrap Guide (`repo-create`)
 
 Guide the user through creating a clean, CI-ready GitHub repository powered by `pengj-templates`, recommending sensible defaults so the user can accept with minimal friction or override any axis.

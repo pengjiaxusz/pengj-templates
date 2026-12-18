@@ -1,19 +1,19 @@
 [workspace]
 resolver = "3"
 members = [
-    # {% if options["skill_lang"] == "en" %}Add workspace member crates here, e.g. "crates/*" or explicit subdirectories{% else %}在此处添加工作区成员 crate，例如 "crates/*" 或具体子目录{% endif %}
+    # {% if options["repo_lang"] == "en" %}Add workspace member crates here, e.g. "crates/*" or explicit subdirectories{% else %}在此处添加工作区成员 crate，例如 "crates/*" 或具体子目录{% endif %}
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "{{ options["edition"] or "2024" }}"
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Allow Cargo unused_dependencies lint so cargo-hakari workspace-hack crates and member links do not emit false warnings on nightly Cargo.{% else %}放行 Cargo unused_dependencies 检查，避免 cargo-hakari 的 workspace-hack 空壳包与成员依赖在新版 nightly Cargo 下刷出大量误报警。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Allow Cargo unused_dependencies lint so cargo-hakari workspace-hack crates and member links do not emit false warnings on nightly Cargo.{% else %}放行 Cargo unused_dependencies 检查，避免 cargo-hakari 的 workspace-hack 空壳包与成员依赖在新版 nightly Cargo 下刷出大量误报警。{% endif %}
 [workspace.lints.cargo]
 unused_dependencies = "allow"
 
 {% if options["chinese_programming"] %}
-# {% if options["skill_lang"] == "en" %}Chinese programming: allow CJK identifiers and string literals, disable the related naming lints{% else %}中文编程：允许中文标识符与字符串字面量，关闭相关命名 lint{% endif %}
+# {% if options["repo_lang"] == "en" %}Chinese programming: allow CJK identifiers and string literals, disable the related naming lints{% else %}中文编程：允许中文标识符与字符串字面量，关闭相关命名 lint{% endif %}
 [workspace.lints.rust]
 non_ascii_idents = "allow"
 non_snake_case = "allow"
@@ -26,7 +26,7 @@ non_ascii_literal = "allow"
 
 [workspace.dependencies]
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Aligned dev/test profiles: workspace crates stay at opt-level = 0 with line-tables-only for fast incremental builds and full panic stacks; third-party deps use identical opt-level = 2 and debug = 0 across dev & test so Cargo shares one compiled dep graph without double-building or huge PDBs.{% else %}对齐 dev/test 编译档：工作区 crate 保持 opt-level = 0 与行号表（兼顾极速增量编译与完整 panic 堆栈）；第三方依赖在 dev 与 test 下统一采用 opt-level = 2、debug = 0，确保 Cargo 100% 复用同一份已编译依赖且消除巨型 PDB。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Aligned dev/test profiles: workspace crates stay at opt-level = 0 with line-tables-only for fast incremental builds and full panic stacks; third-party deps use identical opt-level = 2 and debug = 0 across dev & test so Cargo shares one compiled dep graph without double-building or huge PDBs.{% else %}对齐 dev/test 编译档：工作区 crate 保持 opt-level = 0 与行号表（兼顾极速增量编译与完整 panic 堆栈）；第三方依赖在 dev 与 test 下统一采用 opt-level = 2、debug = 0，确保 Cargo 100% 复用同一份已编译依赖且消除巨型 PDB。{% endif %}
 [profile.dev]
 debug = "line-tables-only"
 opt-level = 0

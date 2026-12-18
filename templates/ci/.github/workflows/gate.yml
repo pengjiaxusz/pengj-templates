@@ -1,4 +1,4 @@
-name: {% if options["skill_lang"] | default("zh") == "en" %}gate{% else %}提交门禁{% endif %}
+name: {% if options["repo_lang"] | default("zh") == "en" %}gate{% else %}提交门禁{% endif %}
 
 on:
   pull_request:
@@ -8,13 +8,13 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Only the newest run per branch matters: an outdated run reports on a range that no longer exists.{% else %}同一个分支只保留最新一次运行：过期的运行报告的提交范围早已不存在。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Only the newest run per branch matters: an outdated run reports on a range that no longer exists.{% else %}同一个分支只保留最新一次运行：过期的运行报告的提交范围早已不存在。{% endif %}
 concurrency:
   group: {% raw %}${{ github.workflow }}-${{ github.ref }}{% endraw %}
   cancel-in-progress: true
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Public repositories may also call `pengjiaxusz/pengj-templates/.github/workflows/gate-reusable.yml@main` directly.{% else %}公开仓也可直接复用 `pengjiaxusz/pengj-templates/.github/workflows/gate-reusable.yml@main` 极简调用壳。{% endif %}
-# {% if options["skill_lang"] | default("zh") == "en" %}The server-side counterpart of the local commit hooks. It needs nothing from the contributor's machine, so a pull request is checked even when the author never installed the CLI.{% else %}本地提交钩子的服务端对应物。它不需要贡献者机器上的任何配置，所以即使作者从未安装 CLI，PR 一样会被校验。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Public repositories may also call `pengjiaxusz/pengj-templates/.github/workflows/gate-reusable.yml@main` directly.{% else %}公开仓也可直接复用 `pengjiaxusz/pengj-templates/.github/workflows/gate-reusable.yml@main` 极简调用壳。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}The server-side counterpart of the local commit hooks. It needs nothing from the contributor's machine, so a pull request is checked even when the author never installed the CLI.{% else %}本地提交钩子的服务端对应物。它不需要贡献者机器上的任何配置，所以即使作者从未安装 CLI，PR 一样会被校验。{% endif %}
 permissions:
   contents: read
   issues: read
@@ -22,22 +22,22 @@ permissions:
 
 jobs:
   gate:
-    # {% if options["skill_lang"] | default("zh") == "en" %}The name is a stable identifier on purpose: a required status check refers to it, and that reference must not break when the documentation language changes.{% else %}这里的名字是刻意保持稳定的标识：必需状态检查引用的就是它，而这份引用不能因为文档语言切换就失效。{% endif %}
+    # {% if options["repo_lang"] | default("zh") == "en" %}The name is a stable identifier on purpose: a required status check refers to it, and that reference must not break when the documentation language changes.{% else %}这里的名字是刻意保持稳定的标识：必需状态检查引用的就是它，而这份引用不能因为文档语言切换就失效。{% endif %}
     name: gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # {% if options["skill_lang"] | default("zh") == "en" %}Pin latest major Action versions (Node 24 runtime, no Node 20 deprecation warnings); when adding project CI workflows, prefer `actions/checkout@v7`, `actions/cache@v6`, `Swatinem/rust-cache@v2` and `taiki-e/install-action@v2` with `concurrency` enabled.{% else %}使用最新主版本 Action（Node 24 运行时，无 Node 20 弃用警告）；项目扩展自有 CI 工作流时，建议统一采用 `actions/checkout@v7`、`actions/cache@v6`、`Swatinem/rust-cache@v2`、`taiki-e/install-action@v2` 并开启 `concurrency`。{% endif %}
+      # {% if options["repo_lang"] | default("zh") == "en" %}Pin latest major Action versions (Node 24 runtime, no Node 20 deprecation warnings); when adding project CI workflows, prefer `actions/checkout@v7`, `actions/cache@v6`, `Swatinem/rust-cache@v2` and `taiki-e/install-action@v2` with `concurrency` enabled.{% else %}使用最新主版本 Action（Node 24 运行时，无 Node 20 弃用警告）；项目扩展自有 CI 工作流时，建议统一采用 `actions/checkout@v7`、`actions/cache@v6`、`Swatinem/rust-cache@v2`、`taiki-e/install-action@v2` 并开启 `concurrency`。{% endif %}
       - uses: actions/checkout@v7
         with:
-          # {% if options["skill_lang"] | default("zh") == "en" %}The full history is needed to walk the commit range, and the head ref keeps GitHub's auto-generated merge commit out of the range.{% else %}校验提交范围需要完整历史；检出 head ref 可避免把 GitHub 自动生成的合并提交算进来。{% endif %}
+          # {% if options["repo_lang"] | default("zh") == "en" %}The full history is needed to walk the commit range, and the head ref keeps GitHub's auto-generated merge commit out of the range.{% else %}校验提交范围需要完整历史；检出 head ref 可避免把 GitHub 自动生成的合并提交算进来。{% endif %}
           fetch-depth: 0
           ref: {% raw %}${{ github.event.pull_request.head.sha || github.sha }}{% endraw %}
-          # {% if options["skill_lang"] | default("zh") == "en" %}Checkout leaves submodules empty, so a project whose path dependencies live in a submodule cannot even load its workspace — and the failure surfaces as a missing dependency rather than a missing submodule. Harmless for projects without submodules.{% else %}checkout 默认不检出子模块，路径依赖放在子模块里的项目连 workspace 都加载不了，而报错表现为「找不到依赖」而不是缺子模块。没有子模块的项目不受影响。{% endif %}
+          # {% if options["repo_lang"] | default("zh") == "en" %}Checkout leaves submodules empty, so a project whose path dependencies live in a submodule cannot even load its workspace — and the failure surfaces as a missing dependency rather than a missing submodule. Harmless for projects without submodules.{% else %}checkout 默认不检出子模块，路径依赖放在子模块里的项目连 workspace 都加载不了，而报错表现为「找不到依赖」而不是缺子模块。没有子模块的项目不受影响。{% endif %}
           submodules: true
 
-      # {% if options["skill_lang"] | default("zh") == "en" %}Keep `gate` running on every push/PR so the required status check never stalls, but skip Rust/code checks when the diff only touches docs or prototypes.{% else %}保持 `gate` 在每次推送与 PR 上运行以确保必需状态检查永不挂起，但若本次改动仅涉及文档或原型，则跳过 Rust 与代码检查步骤。{% endif %}
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Detect code changes{% else %}探测代码变更{% endif %}
+      # {% if options["repo_lang"] | default("zh") == "en" %}Keep `gate` running on every push/PR so the required status check never stalls, but skip Rust/code checks when the diff only touches docs or prototypes.{% else %}保持 `gate` 在每次推送与 PR 上运行以确保必需状态检查永不挂起，但若本次改动仅涉及文档或原型，则跳过 Rust 与代码检查步骤。{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Detect code changes{% else %}探测代码变更{% endif %}
         id: changes
         env:
           GATE_BASE: {% raw %}${{ github.event.pull_request.base.sha || github.event.before }}{% endraw %}
@@ -87,18 +87,18 @@ jobs:
             echo "hakari_check_needed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Install pengj-templates-cli{% else %}安装 pengj-templates-cli{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Install pengj-templates-cli{% else %}安装 pengj-templates-cli{% endif %}
         run: |
           curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh
           echo "${XDG_DATA_HOME:-$HOME/.local/share}/pengj-templates/bin" >> "$GITHUB_PATH"
 
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check the commit messages{% else %}校验提交标题{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Check the commit messages{% else %}校验提交标题{% endif %}
         env:
-          # {% if options["skill_lang"] | default("zh") == "en" %}The base of the range: the target branch for a pull request, the previous commit for a push.{% else %}范围的基准：PR 用目标分支，推送用上一个提交。{% endif %}
+          # {% if options["repo_lang"] | default("zh") == "en" %}The base of the range: the target branch for a pull request, the previous commit for a push.{% else %}范围的基准：PR 用目标分支，推送用上一个提交。{% endif %}
           GATE_BASE: {% raw %}${{ github.event.pull_request.base.sha || github.event.before }}{% endraw %}
         run: |
           base="${GATE_BASE:-}"
-          # {% if options["skill_lang"] | default("zh") == "en" %}An all-zero base is a branch deletion, and after a force-push the base can point at a commit that no longer exists; both fall back to running without a base, otherwise `git log` errors out and the gate fails for a reason unrelated to the commits.{% else %}全零 base 代表分支删除，而 force-push 之后 base 也可能指向一个已不存在的提交；两种情况都退回不带 base 的检查，否则 git log 会直接报错，门禁因无关原因失败。{% endif %}
+          # {% if options["repo_lang"] | default("zh") == "en" %}An all-zero base is a branch deletion, and after a force-push the base can point at a commit that no longer exists; both fall back to running without a base, otherwise `git log` errors out and the gate fails for a reason unrelated to the commits.{% else %}全零 base 代表分支删除，而 force-push 之后 base 也可能指向一个已不存在的提交；两种情况都退回不带 base 的检查，否则 git log 会直接报错，门禁因无关原因失败。{% endif %}
           if printf '%s' "$base" | grep -qE '^0+$' || { [ -n "$base" ] && ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; }; then
             base=""
           fi
@@ -113,18 +113,18 @@ jobs:
           printf '%s\n' "$output"
           if [ "$status" -ne 0 ]; then
             {
-              echo "## {% if options["skill_lang"] | default("zh") == "en" %}The commit gate rejected this range{% else %}提交门禁拦下了这段提交{% endif %}"
+              echo "## {% if options["repo_lang"] | default("zh") == "en" %}The commit gate rejected this range{% else %}提交门禁拦下了这段提交{% endif %}"
               echo ""
               echo '```'
               printf '%s\n' "$output"
               echo '```'
               echo ""
-              echo '{% if options["skill_lang"] | default("zh") == "en" %}Every commit needs a subject of the form `type(scope): subject`. The rule set lives in `.pengj-templates/gate.toml`.{% else %}范围内每个提交的标题都要写成 `type(scope): 摘要`。规则集在 `.pengj-templates/gate.toml` 里。{% endif %}'
+              echo '{% if options["repo_lang"] | default("zh") == "en" %}Every commit needs a subject of the form `type(scope): subject`. The rule set lives in `.pengj-templates/gate.toml`.{% else %}范围内每个提交的标题都要写成 `type(scope): 摘要`。规则集在 `.pengj-templates/gate.toml` 里。{% endif %}'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"
 
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check ADR number uniqueness{% else %}校验 ADR 编号唯一性{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Check ADR number uniqueness{% else %}校验 ADR 编号唯一性{% endif %}
         run: |
           set +e
           output=$(pengj-templates-cli gate check-adr 2>&1)
@@ -133,7 +133,7 @@ jobs:
           printf '%s\n' "$output"
           if [ "$status" -ne 0 ]; then
             {
-              echo "## {% if options["skill_lang"] | default("zh") == "en" %}Duplicate ADR numbers detected{% else %}检测到重复的 ADR 编号{% endif %}"
+              echo "## {% if options["repo_lang"] | default("zh") == "en" %}Duplicate ADR numbers detected{% else %}检测到重复的 ADR 编号{% endif %}"
               echo ""
               echo '```'
               printf '%s\n' "$output"
@@ -142,7 +142,7 @@ jobs:
           fi
           exit "$status"
 
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check migration docs and watermarks{% else %}校验迁移文档与下游水位线{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Check migration docs and watermarks{% else %}校验迁移文档与下游水位线{% endif %}
         env:
           GATE_BASE: {% raw %}${{ github.event.pull_request.base.sha || github.event.before }}{% endraw %}
           PENGJ_GATE_PR_BODY: {% raw %}${{ github.event.pull_request.body }}{% endraw %}
@@ -162,18 +162,18 @@ jobs:
           printf '%s\n' "$output"
           if [ "$status" -ne 0 ]; then
             {
-              echo "## {% if options["skill_lang"] | default("zh") == "en" %}Migration gate failed{% else %}迁移门禁未通过{% endif %}"
+              echo "## {% if options["repo_lang"] | default("zh") == "en" %}Migration gate failed{% else %}迁移门禁未通过{% endif %}"
               echo ""
               echo '```'
               printf '%s\n' "$output"
               echo '```'
               echo ""
-              echo '{% if options["skill_lang"] | default("zh") == "en" %}Add or update a migration ledger entry under `docs/migrations/`, advance `last_migrated_ref` in `.pengj-templates/migrations.toml`, or declare `[skip-migration: <reason>]` in the PR body or commit message.{% else %}请在 `docs/migrations/` 新增或更新迁移账本条目、同步推进 `.pengj-templates/migrations.toml` 中的 `last_migrated_ref`，或在 PR 正文 / 提交说明中显式声明 `[skip-migration: <具体理由>]`。{% endif %}'
+              echo '{% if options["repo_lang"] | default("zh") == "en" %}Add or update a migration ledger entry under `docs/migrations/`, advance `last_migrated_ref` in `.pengj-templates/migrations.toml`, or declare `[skip-migration: <reason>]` in the PR body or commit message.{% else %}请在 `docs/migrations/` 新增或更新迁移账本条目、同步推进 `.pengj-templates/migrations.toml` 中的 `last_migrated_ref`，或在 PR 正文 / 提交说明中显式声明 `[skip-migration: <具体理由>]`。{% endif %}'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"
 
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Run the code language guard{% else %}运行代码语言守卫{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Run the code language guard{% else %}运行代码语言守卫{% endif %}
         if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
         env:
           GATE_BASE: {% raw %}${{ github.event.pull_request.base.sha || github.event.before }}{% endraw %}
@@ -186,7 +186,7 @@ jobs:
           printf '%s\n' "$output"
           if [ "$status" -ne 0 ]; then
             {
-              echo "## {% if options["skill_lang"] | default("zh") == "en" %}The code language guard reported violations{% else %}代码语言守卫报了违规{% endif %}"
+              echo "## {% if options["repo_lang"] | default("zh") == "en" %}The code language guard reported violations{% else %}代码语言守卫报了违规{% endif %}"
               echo ""
               echo '```'
               printf '%s\n' "$output"
@@ -195,7 +195,25 @@ jobs:
           fi
           exit "$status"
 
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check the documentation language{% else %}校验文案语言{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Check CI workflow language{% else %}校验 CI 工作流语言{% endif %}
+        run: |
+          set +e
+          output=$(pengj-templates-cli gate check-ci-lang 2>&1)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## {% if options["repo_lang"] | default("zh") == "en" %}CI workflow language gate failed{% else %}CI 工作流语言门禁未通过{% endif %}"
+              echo ""
+              echo '```'
+              printf '%s\n' "$output"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Check the documentation language{% else %}校验文案语言{% endif %}
         run: |
           set +e
           output=$(pengj-templates-cli check-lang --dir . 2>&1)
@@ -204,18 +222,18 @@ jobs:
           printf '%s\n' "$output"
           if [ "$status" -ne 0 ]; then
             {
-              echo "## {% if options["skill_lang"] | default("zh") == "en" %}The documentation language gate reported violations{% else %}文案语言门禁报了违规{% endif %}"
+              echo "## {% if options["repo_lang"] | default("zh") == "en" %}The documentation language gate reported violations{% else %}文案语言门禁报了违规{% endif %}"
               echo ""
               echo '```'
               printf '%s\n' "$output"
               echo '```'
               echo ""
-              echo '{% if options["skill_lang"] | default("zh") == "en" %}English projects must have no Han characters; Chinese projects must have Chinese in human-facing copy. Fix the template and run `update`.{% else %}英文项目不得出现汉字，中文项目面向人的文案必须含中文。请到模板源修复后对项目执行 `update`。{% endif %}'
+              echo '{% if options["repo_lang"] | default("zh") == "en" %}English projects must have no Han characters; Chinese projects must have Chinese in human-facing copy. Fix the template and run `update`.{% else %}英文项目不得出现汉字，中文项目面向人的文案必须含中文。请到模板源修复后对项目执行 `update`。{% endif %}'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"
 
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check visual delivery evidence{% else %}校验视觉交付证据{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Check visual delivery evidence{% else %}校验视觉交付证据{% endif %}
         if: {% raw %}github.event_name == 'pull_request' && github.event.pull_request.draft != true{% endraw %}
         env:
           GATE_BASE: {% raw %}${{ github.event.pull_request.base.sha }}{% endraw %}
@@ -223,8 +241,8 @@ jobs:
           PR_BODY: {% raw %}${{ github.event.pull_request.body }}{% endraw %}
           GITHUB_REPO: {% raw %}${{ github.repository }}{% endraw %}
           GH_TOKEN: {% raw %}${{ github.token }}{% endraw %}
-          SUMMARY_TITLE: "{% if options["skill_lang"] | default("zh") == "en" %}Visual delivery gate failed{% else %}视觉交付门禁未通过{% endif %}"
-          SUMMARY_HINT: "{% if options["skill_lang"] | default("zh") == "en" %}Attach data-saving WebP screenshots (target `< 300 KB`, `<= 1 MiB`; PNG only when lossless pixel comparison is explicitly required) or a high-compression H.264 MP4 (`<= 20s, <= 4 MiB`) via `gh >= v2.107.0 --attach`, or declare `[skip-visual: <reason>]` for pure non-visual refactors.{% else %}请使用 `gh >= v2.107.0 --attach` 上传省流量 WebP 截图（目标 `< 300 KB`、硬上限 `<= 1 MiB`；无损像素级诊断比对可特例附 PNG）或高压缩 H.264 MP4 短视频（`<= 20s, <= 4 MiB`）；若为无视觉变化的纯重构，请在 PR 正文或评论中显式声明 `[skip-visual: <理由>]`。{% endif %}"
+          SUMMARY_TITLE: "{% if options["repo_lang"] | default("zh") == "en" %}Visual delivery gate failed{% else %}视觉交付门禁未通过{% endif %}"
+          SUMMARY_HINT: "{% if options["repo_lang"] | default("zh") == "en" %}Attach data-saving WebP screenshots (target `< 300 KB`, `<= 1 MiB`; PNG only when lossless pixel comparison is explicitly required) or a high-compression H.264 MP4 (`<= 20s, <= 4 MiB`) via `gh >= v2.107.0 --attach`, or declare `[skip-visual: <reason>]` for pure non-visual refactors.{% else %}请使用 `gh >= v2.107.0 --attach` 上传省流量 WebP 截图（目标 `< 300 KB`、硬上限 `<= 1 MiB`；无损像素级诊断比对可特例附 PNG）或高压缩 H.264 MP4 短视频（`<= 20s, <= 4 MiB`）；若为无视觉变化的纯重构，请在 PR 正文或评论中显式声明 `[skip-visual: <理由>]`。{% endif %}"
         run: |
           python3 - << 'PY'
           import json, os, re, subprocess, sys, tomllib, urllib.request
@@ -343,12 +361,12 @@ jobs:
           PY
       {%- if "rust" in layers or "rust-workspace" in layers %}
 
-      # {% if options["skill_lang"] | default("zh") == "en" %}The local pre-commit hook formats the staged Rust files; without the CLI that never happens, so the server checks it.{% else %}本地 pre-commit 钩子会格式化暂存的 Rust 文件；没装 CLI 时这一步不会发生，所以由服务端补上。{% endif %}
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check Cargo.lock consistency{% else %}校验 Cargo.lock 一致性{% endif %}
+      # {% if options["repo_lang"] | default("zh") == "en" %}The local pre-commit hook formats the staged Rust files; without the CLI that never happens, so the server checks it.{% else %}本地 pre-commit 钩子会格式化暂存的 Rust 文件；没装 CLI 时这一步不会发生，所以由服务端补上。{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Check Cargo.lock consistency{% else %}校验 Cargo.lock 一致性{% endif %}
         if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
         run: cargo metadata --locked --format-version 1 >/dev/null
 
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check consolidated integration test layout{% else %}校验集成测试合并布局{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Check consolidated integration test layout{% else %}校验集成测试合并布局{% endif %}
         if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
         run: |
           python3 - << 'PY'
@@ -401,13 +419,13 @@ jobs:
           print(f"Generic integration test layout check: OK ({checked} consolidated suite(s) checked).")
           PY
 
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Install cargo-hakari{% else %}安装 cargo-hakari{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Install cargo-hakari{% else %}安装 cargo-hakari{% endif %}
         if: {% raw %}steps.changes.outputs.hakari_check_needed == 'true'{% endraw %}
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-hakari
 
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check cargo-hakari workspace-hack sync{% else %}校验 cargo-hakari 依赖特性同步{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Check cargo-hakari workspace-hack sync{% else %}校验 cargo-hakari 依赖特性同步{% endif %}
         if: {% raw %}steps.changes.outputs.hakari_check_needed == 'true'{% endraw %}
         run: |
           set +e
@@ -417,14 +435,14 @@ jobs:
           printf '%s\n' "$output"
           if [ "$status" -ne 0 ]; then
             {
-              echo "## {% if options["skill_lang"] | default("zh") == "en" %}cargo-hakari workspace-hack is out of sync{% else %}cargo-hakari workspace-hack 未同步{% endif %}"
+              echo "## {% if options["repo_lang"] | default("zh") == "en" %}cargo-hakari workspace-hack is out of sync{% else %}cargo-hakari workspace-hack 未同步{% endif %}"
               echo ""
-              echo '{% if options["skill_lang"] | default("zh") == "en" %}Run `just hakari` (or `cargo hakari generate && cargo hakari manage-deps -y`) and commit the updated files.{% else %}请运行 `just hakari`（或 `cargo hakari generate && cargo hakari manage-deps -y`）并提交更新后的文件。{% endif %}'
+              echo '{% if options["repo_lang"] | default("zh") == "en" %}Run `just hakari` (or `cargo hakari generate && cargo hakari manage-deps -y`) and commit the updated files.{% else %}请运行 `just hakari`（或 `cargo hakari generate && cargo hakari manage-deps -y`）并提交更新后的文件。{% endif %}'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"
 
-      - name: {% if options["skill_lang"] | default("zh") == "en" %}Check the formatting{% else %}检查代码格式{% endif %}
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Check the formatting{% else %}检查代码格式{% endif %}
         if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
         env:
           GATE_BASE: {% raw %}${{ github.event.pull_request.base.sha || github.event.before }}{% endraw %}
@@ -437,12 +455,12 @@ jobs:
           if [ "$fmt_scope" = "diff" ]; then
             base="${GATE_BASE:-}"
             if printf '%s' "$base" | grep -qE '^0+$' || [ -z "$base" ] || ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; then
-              echo "{% if options["skill_lang"] | default("zh") == "en" %}[gate] fmt.scope=diff: no valid diff base commit, skipping whole-tree fmt check.{% else %}[gate] fmt.scope=diff：无有效基准提交，跳过全仓格式校验。{% endif %}"
+              echo "{% if options["repo_lang"] | default("zh") == "en" %}[gate] fmt.scope=diff: no valid diff base commit, skipping whole-tree fmt check.{% else %}[gate] fmt.scope=diff：无有效基准提交，跳过全仓格式校验。{% endif %}"
               exit 0
             fi
             changed_rs=$(git -c core.quotepath=false diff --name-only --diff-filter=ACMR "$base"..HEAD -- '*.rs' | grep -v '^submodules/' || true)
             if [ -z "$changed_rs" ]; then
-              echo "{% if options["skill_lang"] | default("zh") == "en" %}[gate] fmt.scope=diff: no changed .rs files, skipping fmt check.{% else %}[gate] fmt.scope=diff：本次变更未涉及 .rs 文件，跳过格式校验。{% endif %}"
+              echo "{% if options["repo_lang"] | default("zh") == "en" %}[gate] fmt.scope=diff: no changed .rs files, skipping fmt check.{% else %}[gate] fmt.scope=diff：本次变更未涉及 .rs 文件，跳过格式校验。{% endif %}"
               exit 0
             fi
             if [ -f rustfmt.toml ]; then

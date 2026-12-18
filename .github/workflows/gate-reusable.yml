@@ -22,6 +22,11 @@ on:
         required: false
         type: boolean
         default: true
+      check_ci_lang:
+        description: "是否校验 .github/workflows/ 语言对齐 repo_lang（pengj-templates-cli gate check-ci-lang）"
+        required: false
+        type: boolean
+        default: true
       check_migration:
         description: "是否校验上游迁移文档与下游水位线同步推进（pengj-templates-cli gate check-migration）"
         required: false
@@ -165,6 +170,25 @@ jobs:
               echo '```'
               echo ""
               echo '范围内每个提交的标题都要写成 `type(scope): 摘要`。规则集在 `.pengj-templates/gate.toml` 里。'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      - name: 校验 CI 工作流语言（gate check-ci-lang）
+        if: inputs.check_ci_lang
+        run: |
+          set +e
+          output=$(pengj-templates-cli gate check-ci-lang 2>&1)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## CI 工作流语言门禁未通过"
+              echo ""
+              echo '```'
+              printf '%s\n' "$output"
+              echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"
@@ -454,8 +478,7 @@ jobs:
           output=$( (cargo hakari generate --diff && cargo hakari manage-deps --dry-run) 2>&1 )
           status=$?
           set -e
-          printf '%s
-' "$output"
+          printf '%s\n' "$output"
           if [ "$status" -ne 0 ]; then
             {
               echo "## cargo-hakari workspace-hack 未同步"

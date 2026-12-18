@@ -1,14 +1,14 @@
 ---
 name: diagnosing-bugs
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Diagnosis loop for hard bugs and performance regressions. Use when the user says "diagnose"/"debug this", or reports something broken/throwing/failing/slow.
 {%- else %}
   针对疑难 bug 与性能回归的诊断闭环流程。当用户说“诊断/调试这个”，或报告某处损坏、抛错、失败或变慢时使用。
 {%- endif %}
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Diagnosing Bugs
 
 A discipline for hard bugs. Skip phases only when explicitly justified.

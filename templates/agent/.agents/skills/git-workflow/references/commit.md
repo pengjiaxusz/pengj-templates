@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Commit & Push Workflow
 
 Conventional commit workflow with pre-response commit gates, semantic splitting, and immediate push protection.
@@ -69,7 +69,7 @@ Separate unrelated areas into distinct commits (e.g., do not mix documentation u
 
 Format: `type(scope): subject`
 
-{% if options["commit_zh"] %}
+{% if options["repo_lang"] | default("zh") != "en" %}
 - **Subject in Chinese**, short, no trailing punctuation (mandatory: at least 2 Chinese characters; strictly forbidden to write pure English subjects).
   - ❌ Forbidden: `feat(cli): add new flags`
   - ✅ Correct: `feat(cli): 新增参数支持`
@@ -183,7 +183,7 @@ doctor 会检查工具链并在不安装任何东西的前提下激活钩子；�
 
 格式：`type(scope): 标题`
 
-{% if options["commit_zh"] %}
+{% if options["repo_lang"] | default("zh") != "en" %}
 - **标题用中文短句**、不加句号（硬性要求：必须包含至少 2 个汉字，严禁写纯英文）。
   - ❌ 严禁：`feat(cli): add new flags`
   - ✅ 必须：`feat(cli): 新增参数支持`

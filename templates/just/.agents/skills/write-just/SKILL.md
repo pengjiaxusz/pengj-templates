@@ -1,7 +1,7 @@
 ---
 name: write-just
 description: >-
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
   Writes and audits the root justfile and `.pengj-templates/just/*.just` layer modules so heavy commands stay under the bque queue: correct file locations, Windows/Unix paired recipes, and mandatory wrappers for cargo run/build/clippy/test/bench. Use when adding or editing a just recipe, wiring a new layer's just module, or seeing a raw `cargo run` / `cargo build` in a justfile.
   Triggers: justfile, just recipe, .just, bque, bque run, cargo run, PENGJ_TEMPLATE_START, [windows], [unix], import.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
 # write-just — justfile & layer recipe authoring
 
 A project's command surface lives in two places only: the single root `justfile` and the managed modules under `.pengj-templates/just/`. Every heavy command goes through the bque queue on Windows. This skill keeps new recipes inside those boundaries — the usual failure is a hand-written `cargo run` that quietly bypasses the queue.
@@ -54,7 +54,7 @@ run *ARGS:
 
 ## 4. Editing a template `.just` file
 
-Human-facing comments must carry both language branches (`{% raw %}{% if options["skill_lang"] | default("zh") == "en" %}{% endraw %} … `{% raw %}{% else %}{% endraw %} … `{% raw %}{% endif %}{% endraw %}`), and the rendered zh output must stay byte-identical to the previous version. Literal just variables such as `{% raw %}{{ARGS}}{% endraw %}` must be wrapped in a minijinja raw block — copy the exact form from the examples above or any existing `.just` template. Gate imports on `layers`; keep the module header naming the owning layer.
+Human-facing comments must carry both language branches (`{% raw %}{% if options["repo_lang"] | default("zh") == "en" %}{% endraw %} … `{% raw %}{% else %}{% endraw %} … `{% raw %}{% endif %}{% endraw %}`), and the rendered zh output must stay byte-identical to the previous version. Literal just variables such as `{% raw %}{{ARGS}}{% endraw %}` must be wrapped in a minijinja raw block — copy the exact form from the examples above or any existing `.just` template. Gate imports on `layers`; keep the module header naming the owning layer.
 
 Full command mapping, more pitfalls, and the no-bque fallback: [references/command-map.md](references/command-map.md).
 
@@ -110,7 +110,7 @@ run *ARGS:
 
 ## 4. 改模板里的 `.just` 文件
 
-面向人的注释必须同时写中英两支（`{% raw %}{% if options["skill_lang"] | default("zh") == "en" %}{% endraw %} … `{% raw %}{% else %}{% endraw %} … `{% raw %}{% endif %}{% endraw %}`），且渲染出的中文结果要与改前逐字节一致。配方里的字面变量（如 `{% raw %}{{ARGS}}{% endraw %}`）必须用 minijinja raw 块包住——照抄上面示例或任一现有 `.just` 模板的写法。`import` 按 `layers` 条件开关；模块头部注明归属层。
+面向人的注释必须同时写中英两支（`{% raw %}{% if options["repo_lang"] | default("zh") == "en" %}{% endraw %} … `{% raw %}{% else %}{% endraw %} … `{% raw %}{% endif %}{% endraw %}`），且渲染出的中文结果要与改前逐字节一致。配方里的字面变量（如 `{% raw %}{{ARGS}}{% endraw %}`）必须用 minijinja raw 块包住——照抄上面示例或任一现有 `.just` 模板的写法。`import` 按 `layers` 条件开关；模块头部注明归属层。
 
 完整命令映射、更多坑与无 bque 时的降级写法：[references/command-map.md](references/command-map.md)。
 
@@ -126,7 +126,7 @@ sh .agents/skills/write-just/scripts/check-just.sh --dir .  # 显式指定项目
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
 <!-- Project-specific area: template updates only replace the managed block above; this area is owned by the project. -->
 ## Project-Specific Recipe Conventions
 

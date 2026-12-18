@@ -360,9 +360,7 @@ fn custom_script_glob() -> &'static str {
 // ---------------------------------------------------------------------------
 
 pub(crate) fn resolve_lang(manifest: &ProjectManifest, override_lang: Option<Lang>) -> Lang {
-    override_lang.unwrap_or_else(|| {
-        Lang::from_skill_lang(manifest.options.get("skill_lang").and_then(|v| v.as_str()))
-    })
+    override_lang.unwrap_or_else(|| Lang::from_repo_lang(Some(manifest.repo_lang())))
 }
 
 pub(crate) fn has_layer(manifest: &ProjectManifest, name: &str) -> bool {
@@ -2035,11 +2033,13 @@ fn check_ci_workflows(root: &Path, lang: Lang) -> Option<DoctorItem> {
             let (msg, remedy) = match lang {
                 Lang::Zh => (
                     "缺少路径过滤，纯文档改动也会触发全量构建测试".to_string(),
-                    "在 on.push / on.pull_request 添加 paths-ignore（*.md、docs/**、.agents/**），或调用 pengjiaxusz/pengj-templates/.github/workflows/detect-changes.yml@main".to_string(),
+                    "在 on.push / on.pull_request 添加 paths-ignore（*.md、docs/**、.agents/**）"
+                        .to_string(),
                 ),
                 Lang::En => (
                     "missing path filter; docs-only changes trigger full build and test jobs".to_string(),
-                    "add paths-ignore (*.md, docs/**, .agents/**) under on.push/on.pull_request, or call pengjiaxusz/pengj-templates/.github/workflows/detect-changes.yml@main".to_string(),
+                    "add paths-ignore (*.md, docs/**, .agents/**) under on.push/on.pull_request"
+                        .to_string(),
                 ),
             };
             details.push(DoctorDetail {

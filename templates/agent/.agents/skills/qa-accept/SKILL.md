@@ -1,7 +1,7 @@
 ---
 name: qa-accept
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Generic Agent QA acceptance and self-healing workflow across L1/L2 unit tests, L3 headless/GPU rendering, and L3.5 Cloud Desktop Live DevBox (Windows 2025 VDD 1080p / Ubuntu Xvfb :99 with Mesa Lavapipe, live-desktop /screenshot, /uia, /burst-shot, ffmpeg high-compression H.264 MP4 recording, Pillow debug overlays, and hot incremental rebuild). Supports standalone manual mode (sharded sweep → single draft spec → to-tickets, stop for review) and /autopilot /qa-accept (or /qa-accept --auto) Tier-Q full autonomous loop, with zero-damage hardware guardrails, pre-capture sanitization, 6-point Capture-as-QA visual veto gates with auto defect triage, bandwidth-friendly WebP/MP4 gh >= v2.107.0 --attach delivery, and visual-boards gallery delegation.
   Triggers: /qa-accept, qa-accept, qa, visual acceptance, desktop qa, live-desktop qa, self-heal.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # QA Accept — Universal 4-Tier Acceptance, Visual Delivery & Safety Redlines
 
 Verify GUI, windowing, installer, and interactive desktop changes end-to-end across **Cloud Desktop Live DevBox (software-rasterized real OS desktop)** and **Physical GPU Machines (L4 hardware machines)** without false greens, secret leaks, or workspace damage.

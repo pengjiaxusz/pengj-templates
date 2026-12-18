@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Rebase & Conflict Resolution Guide
 
 Deterministic, non-interactive rebase operations, autonomous in-code conflict resolution, and safe rollback patterns.

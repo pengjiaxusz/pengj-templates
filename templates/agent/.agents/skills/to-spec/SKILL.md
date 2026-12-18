@@ -1,7 +1,7 @@
 ---
 name: to-spec
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Turn the current conversation into a spec and publish it to the project issue tracker: no interview, just synthesis of what you've already discussed.
 {%- else %}
   将当前对话整理成一份 spec 并发布到项目 issue tracker：不再追问，直接综合已讨论的内容。
@@ -9,7 +9,7 @@ description: >-
 disable-model-invocation: true
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 This skill takes the current conversation context and codebase understanding and produces a spec. Do NOT interview the user; just synthesize what you already know.
 
 The issue tracker and label vocabulary should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.

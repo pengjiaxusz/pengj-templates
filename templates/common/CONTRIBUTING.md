@@ -1,6 +1,6 @@
 <!-- PENGJ_TEMPLATE_START -->
 {%- set clone_url = repo_url if repo_url else "<repo-url>" -%}
-{%- if options["skill_lang"] | default("zh") == "en" %}
+{%- if options["repo_lang"] | default("zh") == "en" %}
 # Contributing to {{ project_name }}
 
 ## 1. Clone
@@ -61,7 +61,7 @@ git clone {{ clone_url }}
 {% endif -%}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
 <!-- Project-specific contribution notes go below (outside the block; 100% preserved on template updates). -->
 {% else -%}
 <!-- 项目专属贡献说明写在下方（块外，模板更新时 100% 保留）。 -->

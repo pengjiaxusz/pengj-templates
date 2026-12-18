@@ -1,4 +1,4 @@
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
 # Custom environment checks
 
 `pengj-templates-cli doctor` (also invoked via `just doctor`) first checks the

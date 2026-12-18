@@ -71,11 +71,14 @@ enum Command {
         /// 中文编程（仅 rust 层生效）：允许中文标识符/字面量，关闭相关命名 lint
         #[arg(long)]
         chinese: bool,
-        /// 项目文案语言：zh 中文 / en 英文（技能文档及各层注释、报错、日志）
-        #[arg(long, default_value = "zh")]
-        skill_lang: String,
-        /// 提交信息是否用中文（决定门禁的提交主题语言规则与提交规范文档；默认开，传 --no-commit-zh 关闭）
-        #[arg(long = "no-commit-zh", action = clap::ArgAction::SetFalse, default_value_t = true)]
+        /// 仓库主语言：zh 中文 / en 英文（统一驱动模板文案、提交主题语言与 CI 工作流语言门禁）
+        #[arg(long = "repo-lang")]
+        repo_lang: Option<String>,
+        /// [兼容旧参数] 等价于 --repo-lang
+        #[arg(long = "skill-lang", hide = true)]
+        skill_lang: Option<String>,
+        /// [兼容旧参数] 若未显式传 --repo-lang / --skill-lang，则将仓库主语言设为 en
+        #[arg(long = "no-commit-zh", action = clap::ArgAction::SetFalse, default_value_t = true, hide = true)]
         commit_zh: bool,
         /// 阶段性完工与收尾时是否要求自动提交并推送（仅 agent 层生效；默认关，传 --commit-and-push 开启）
         #[arg(long = "commit-and-push", default_value_t = false)]
@@ -169,11 +172,14 @@ enum Command {
         /// 中文编程：允许中文标识符/字面量，关闭相关命名 lint
         #[arg(long)]
         chinese: bool,
-        /// 项目文案语言：zh 中文 / en 英文（技能文档及各层注释、报错、日志）
-        #[arg(long, default_value = "zh")]
-        skill_lang: String,
-        /// 提交信息是否用中文（决定门禁的提交主题语言规则与提交规范文档；默认开，传 --no-commit-zh 关闭）
-        #[arg(long = "no-commit-zh", action = clap::ArgAction::SetFalse, default_value_t = true)]
+        /// 仓库主语言：zh 中文 / en 英文（统一驱动模板文案、提交主题语言与 CI 工作流语言门禁）
+        #[arg(long = "repo-lang")]
+        repo_lang: Option<String>,
+        /// [兼容旧参数] 等价于 --repo-lang
+        #[arg(long = "skill-lang", hide = true)]
+        skill_lang: Option<String>,
+        /// [兼容旧参数] 若未显式传 --repo-lang / --skill-lang，则将仓库主语言设为 en
+        #[arg(long = "no-commit-zh", action = clap::ArgAction::SetFalse, default_value_t = true, hide = true)]
         commit_zh: bool,
         /// 阶段性完工与收尾时是否要求自动提交并推送（默认关，传 --commit-and-push 开启）
         #[arg(long = "commit-and-push", default_value_t = false)]
@@ -250,7 +256,7 @@ enum Command {
         /// 本地修复模式：激活提交钩子、补齐工作区链接与共享编译目录（永不联网）
         #[arg(long)]
         fix: bool,
-        /// 覆盖输出语言：zh / en（默认取 manifest.options.skill_lang，缺省 zh）
+        /// 覆盖输出语言：zh / en（默认取 manifest.options.repo_lang，缺省 zh）
         #[arg(long)]
         lang: Option<String>,
         /// 以 JSON 格式输出结构化报告（键名恒为英文）
@@ -274,7 +280,7 @@ enum Command {
         /// 禁止临时受限环境优化（覆盖 CI 与磁盘空间自动探测）
         #[arg(long = "no-ephemeral", conflicts_with = "ephemeral")]
         no_ephemeral: bool,
-        /// 覆盖输出语言：zh / en（默认取 manifest.options.skill_lang，缺省 zh）
+        /// 覆盖输出语言：zh / en（默认取 manifest.options.repo_lang，缺省 zh）
         #[arg(long)]
         lang: Option<String>,
         /// 以 JSON 格式输出结构化报告（键名恒为英文）
@@ -596,7 +602,7 @@ enum TargetCommand {
         /// 额外纳入按龄/LRU 回收的 target/ 相对子目录（如 debug/test-data，可重复，亦可由 PENGJ_TARGET_EXTRA_DIRS 指定）
         #[arg(long = "extra-dir", value_name = "RELPATH")]
         extra_dirs: Vec<String>,
-        /// 覆盖输出语言：zh / en（默认取 manifest.options.skill_lang，缺省 zh）
+        /// 覆盖输出语言：zh / en（默认取 manifest.options.repo_lang，缺省 zh）
         #[arg(long)]
         lang: Option<String>,
         /// 以 JSON 格式输出结构化报告（键名恒为英文）
@@ -873,26 +879,29 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             sccache,
             lld,
             chinese,
+            repo_lang,
             skill_lang,
             commit_zh,
             commit_and_push,
             skills,
             output,
-        } => cmd_create(
-            &templates,
-            &name,
-            &layers,
-            &edition,
-            &channel,
-            sccache,
-            lld,
-            chinese,
-            &skill_lang,
-            commit_zh,
-            commit_and_push,
-            skills.as_deref(),
-            &output,
-        ),
+        } => {
+            let effective_repo_lang = resolve_cli_repo_lang(repo_lang, skill_lang, commit_zh)?;
+            cmd_create(
+                &templates,
+                &name,
+                &layers,
+                &edition,
+                &channel,
+                sccache,
+                lld,
+                chinese,
+                &effective_repo_lang,
+                commit_and_push,
+                skills.as_deref(),
+                &output,
+            )
+        }
         Command::Update {
             dir,
             dirs,
@@ -968,25 +977,28 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             sccache,
             lld,
             chinese,
+            repo_lang,
             skill_lang,
             commit_zh,
             commit_and_push,
             skills,
-        } => cmd_adopt(
-            &templates,
-            &dir,
-            &layers,
-            force,
-            &edition,
-            &channel,
-            sccache,
-            lld,
-            chinese,
-            &skill_lang,
-            commit_zh,
-            commit_and_push,
-            skills.as_deref(),
-        ),
+        } => {
+            let effective_repo_lang = resolve_cli_repo_lang(repo_lang, skill_lang, commit_zh)?;
+            cmd_adopt(
+                &templates,
+                &dir,
+                &layers,
+                force,
+                &edition,
+                &channel,
+                sccache,
+                lld,
+                chinese,
+                &effective_repo_lang,
+                commit_and_push,
+                skills.as_deref(),
+            )
+        }
         Command::Repo { .. } => unreachable!("repo 子命令已在加载模板前分发"),
         Command::Fleet(_) => unreachable!("fleet 子命令已在加载模板前分发"),
         Command::Mcp { .. } => unreachable!("mcp 子命令已在加载模板前分发"),
@@ -1042,6 +1054,30 @@ fn cmd_list_layers(templates: &pengj_core::Templates, json: bool) -> anyhow::Res
     Ok(())
 }
 
+/// 解析 CLI 仓库主语言：优先 `--repo-lang`，兼容旧 `--skill-lang` 与 `--no-commit-zh`，默认 `zh`。
+fn resolve_cli_repo_lang(
+    repo_lang: Option<String>,
+    skill_lang: Option<String>,
+    commit_zh: bool,
+) -> anyhow::Result<String> {
+    let raw = match (repo_lang, skill_lang) {
+        (Some(v), _) => v,
+        (None, Some(v)) => v,
+        (None, None) => {
+            if !commit_zh {
+                "en".to_string()
+            } else {
+                "zh".to_string()
+            }
+        }
+    };
+    let normalized = raw.trim().to_ascii_lowercase();
+    if !matches!(normalized.as_str(), "zh" | "en") {
+        anyhow::bail!("无效 repo-lang：{raw}（可选 zh/en）");
+    }
+    Ok(normalized)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn cmd_create(
     templates: &pengj_core::Templates,
@@ -1052,8 +1088,7 @@ fn cmd_create(
     sccache: bool,
     lld: bool,
     chinese: bool,
-    skill_lang: &str,
-    commit_zh: bool,
+    repo_lang: &str,
     commit_and_push: bool,
     skills: Option<&[String]>,
     output: &Path,
@@ -1067,8 +1102,8 @@ fn cmd_create(
     if channel.is_empty() {
         anyhow::bail!("channel 不能为空（如 stable/nightly/1.82.0）");
     }
-    if !["zh", "en"].contains(&skill_lang) {
-        anyhow::bail!("无效 skill-lang：{skill_lang}（可选 zh/en）");
+    if !["zh", "en"].contains(&repo_lang) {
+        anyhow::bail!("无效 repo-lang：{repo_lang}（可选 zh/en）");
     }
     let selected_skills: Vec<String> = skills
         .map(|s| s.iter().filter(|x| !x.is_empty()).cloned().collect())
@@ -1108,10 +1143,9 @@ fn cmd_create(
         ("use_lld", serde_json::Value::Bool(lld)),
         ("chinese_programming", serde_json::Value::Bool(chinese)),
         (
-            "skill_lang",
-            serde_json::Value::String(skill_lang.to_string()),
+            "repo_lang",
+            serde_json::Value::String(repo_lang.to_string()),
         ),
-        ("commit_zh", serde_json::Value::Bool(commit_zh)),
         ("commit_and_push", serde_json::Value::Bool(commit_and_push)),
     ]
     .into_iter()
@@ -1402,8 +1436,7 @@ fn cmd_adopt(
     sccache: bool,
     lld: bool,
     chinese: bool,
-    skill_lang: &str,
-    commit_zh: bool,
+    repo_lang: &str,
     commit_and_push: bool,
     skills: Option<&[String]>,
 ) -> anyhow::Result<()> {
@@ -1439,10 +1472,9 @@ fn cmd_adopt(
         ("use_lld", serde_json::Value::Bool(lld)),
         ("chinese_programming", serde_json::Value::Bool(chinese)),
         (
-            "skill_lang",
-            serde_json::Value::String(skill_lang.to_string()),
+            "repo_lang",
+            serde_json::Value::String(repo_lang.to_string()),
         ),
-        ("commit_zh", serde_json::Value::Bool(commit_zh)),
         ("commit_and_push", serde_json::Value::Bool(commit_and_push)),
     ]
     .into_iter()
@@ -2375,7 +2407,7 @@ fn cmd_doctor(dir: &Path, fix: bool, lang: Option<&str>, json: bool) -> anyhow::
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
-        let effective_lang = pengj_core::Lang::from_skill_lang(Some(report.lang.as_str()));
+        let effective_lang = pengj_core::Lang::from_repo_lang(Some(report.lang.as_str()));
         print!(
             "{}",
             pengj_core::format_doctor_report(&report, effective_lang)
@@ -2438,7 +2470,7 @@ fn cmd_setup(
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
-        let effective_lang = pengj_core::Lang::from_skill_lang(Some(report.lang.as_str()));
+        let effective_lang = pengj_core::Lang::from_repo_lang(Some(report.lang.as_str()));
         print!(
             "{}",
             pengj_core::format_setup_report(&report, effective_lang)

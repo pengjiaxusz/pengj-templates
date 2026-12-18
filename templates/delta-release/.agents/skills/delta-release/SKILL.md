@@ -1,7 +1,7 @@
 ---
 name: delta-release
 description: >-
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
   Incremental update packaging and delivery using `unbound-updater` and static `update-manifest.json` (Schema v1). Covers configuring `.pengj-templates/delta-release.toml` and `[release.delta]` in `.pengj-templates/ci-worker.toml`, immutable component URL reuse, sliding-window pure-Rust bsdiff patches, local `just delta-pack` / `just delta-verify` workflows, client integration, and the flat app-root directory layout contract for custom packagers. Use when enabling incremental updates, configuring delta releases, reducing release download bandwidth, or integrating custom installers with `unbound-updater`.
   Triggers: delta-release, delta update, incremental update, update-manifest, unbound-updater, bsdiff, immutable components, sliding window, delta-pack, delta-verify, delta_root.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
 # delta-release — incremental update packaging & delivery
 
 This project uses the `delta-release` layer together with `unbound-updater` to deliver incremental updates over pure static hosting (GitHub Releases, static CDNs, or object storage mirrors) with zero dynamic update server.
@@ -166,7 +166,7 @@ just delta-verify target/delta-out/update-manifest.json --app-dir dist/myapp-lin
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
 <!-- Project-specific notes go below (outside the block; preserved on update). -->
 ## Project-specific delta release notes
 

@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Sub-Repository Upgrade & Host Code Adaptation Examples (EXAMPLES.md)
 
 This document presents practical real-world scenarios for sub-repository upgrades, illustrating the full workflow from commit diff extraction and semantic impact clustering to host code adaptation and refactoring.
@@ -121,7 +121,7 @@ After adaptation passes local verification gates, create a conventional commit:
 
 ```bash
 git add submodules/shared-ui src/components/TimeDurationEditor.tsx
-{%- if options["commit_zh"] %}
+{%- if options["repo_lang"] | default("zh") != "en" %}
 git commit -m "chore(deps): 更新 shared-ui 至 7e8f9a0 并接入规范 DurationInput 组件"
 {%- else %}
 git commit -m "chore(deps): update shared-ui to 7e8f9a0 and adopt standard DurationInput widget"

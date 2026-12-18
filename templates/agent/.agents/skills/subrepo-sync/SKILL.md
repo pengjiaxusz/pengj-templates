@@ -1,7 +1,7 @@
 ---
 name: subrepo-sync
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Universal sub-repository / submodule synchronization, deterministic migration-ledger consumption, commit impact analysis, and adaptation workflow. After upgrading pointers, invokes dependency-migrate to consume upstream docs/migrations/*.md ledgers and advance .pengj-templates/migrations.toml watermarks, falling back to semantic Conventional Commits clustering when no ledger exists. Use when updating Git submodules, CMake FetchContent dependencies, embedded sub-repos, or syncing downstream repos with subrepo changes. Triggers: subrepo-sync, submodule-sync, subrepo, submodule, update-subrepo, upgrade-subrepo, sync-submodule.
 {% else %}
   通用的子仓库与子模块依赖同步、确定性迁移账本消费、变动语义聚类分析与宿主适配技能。升级指针后优先联动 dependency-migrate 消费上游 docs/migrations/*.md 分片迁移账本并推进 .pengj-templates/migrations.toml 水位线，无账本时回落按约定式提交与领域子系统聚类分析影响面、指导宿主代码重构与门禁核验。当需要升级 Git Submodule、CMake FetchContent 或独立子仓库依赖、同步子模块最新提交、排查子仓库变动影响面或适配新特性时使用。 Triggers: subrepo-sync, submodule-sync, subrepo, submodule, update-subrepo, upgrade-subrepo, sync-submodule.
@@ -9,7 +9,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Sub-Repository Sync & Adaptation (Subrepo Sync)
 
 Safely upgrade sub-repositories (Git submodules, CMake FetchContent targets, vendored repos), consume upstream structured migration ledgers (`docs/migrations/*.md`) via `dependency-migrate`, advance `.pengj-templates/migrations.toml` watermarks, refactor host code, and enforce project gates.
@@ -285,7 +285,7 @@ node .agents/skills/dependency-migrate/scripts/migration-ledger.mjs mark-applied
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 <!-- The following is the project-specific area: template updates only replace the managed block above; this area is owned by the project and fully preserved. -->
 ## Project-Specific Subrepo Configuration & Gate Contracts
 

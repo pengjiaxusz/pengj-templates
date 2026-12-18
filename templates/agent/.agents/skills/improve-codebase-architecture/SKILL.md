@@ -1,7 +1,7 @@
 ---
 name: improve-codebase-architecture
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill through whichever one you pick.
 {%- else %}
   扫描代码库寻找模块深化机会，生成可视化 HTML 报告，并针对你选中的候选方案进行深度追问。
@@ -9,7 +9,7 @@ description: >-
 disable-model-invocation: true
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Improve Codebase Architecture
 
 Surface architectural friction and propose **deepening opportunities**: refactors that turn shallow modules into deep ones. The aim is testability and AI-navigability.

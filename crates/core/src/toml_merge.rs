@@ -92,9 +92,9 @@ pub(crate) fn is_toml_managed(rel: &std::path::Path) -> bool {
     MERGE_TOML_MANAGED_FILES.contains(&rel_str.as_str())
 }
 
-/// 从项目选项里取面向人文案的语言轴（跟随 `skill_lang`，缺省按中文处理）
+/// 从项目选项里取面向人文案的语言轴（跟随 `repo_lang`，兼容旧 `skill_lang` / `commit_zh`，缺省按中文处理）
 pub(crate) fn doc_lang(options: &std::collections::BTreeMap<String, serde_json::Value>) -> DocLang {
-    DocLang::from_option(options.get("skill_lang").and_then(|v| v.as_str()))
+    DocLang::from_option(Some(crate::manifest::resolve_repo_lang(options)))
 }
 
 /// TOML 受管合并结果

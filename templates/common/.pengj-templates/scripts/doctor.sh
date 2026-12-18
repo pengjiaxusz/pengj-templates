@@ -1,5 +1,5 @@
 #!/bin/sh
-{%- if options["skill_lang"] | default("zh") == "en" %}
+{%- if options["repo_lang"] | default("zh") == "en" %}
 # Managed by pengj-templates (common layer).
 # Non-interactive bootstrap wrapper for repository environment checks.
 # Never downloads/installs tools automatically and never prompts for y/n input.

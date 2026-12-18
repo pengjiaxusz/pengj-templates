@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Issue tracker: GitHub
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI and the deterministic helper script `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs` for all structured operations.

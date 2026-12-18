@@ -1,14 +1,14 @@
 ---
 name: dependency-migrate
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Domain-agnostic cross-repository dependency migration engine. Automatically consumes sharded upstream migration ledgers (docs/migrations/*.md) across submodule, cargo-git, and release-pin dependencies, executes breaking/new-system/deprecation adaptations, advances .pengj-templates/migrations.toml watermarks, and enforces upstream migration entry authoring standards.
 {%- else %}
   领域无关的跨仓依赖迁移引擎。面向 submodule、cargo-git 与 release-pin 三类上游依赖，确定性消费上游分片迁移账本（docs/migrations/*.md），按 breaking / new-system / deprecation 分类执行代码适配与新系统接入、推进 .pengj-templates/migrations.toml 水位线，并规范上游迁移条目的编写与校验。
 {%- endif %}
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Dependency Migration Engine (`dependency-migrate`)
 
 Consume structured upstream migration ledgers deterministically whenever a dependency pointer moves, and author compliant migration entries in upstream repositories so downstream consumers never have to reverse-engineer git history or compiler errors.

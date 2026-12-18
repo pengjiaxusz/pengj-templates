@@ -1,5 +1,5 @@
 #!/bin/sh
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
 # Managed by pengj-templates (common layer).
 # Zero-prerequisite bootstrap wrapper for project setup: installs or upgrades pengj-templates-cli if missing/outdated, then delegates to `pengj-templates-cli setup --dir .`.
 {% else -%}
@@ -36,7 +36,7 @@ if [ "$NEED_INSTALL" -ne 0 ]; then
   done
 
   if [ "$DRY_RUN" -eq 1 ]; then
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
     if [ "$NEED_INSTALL" -eq 2 ]; then
       echo "[setup] [dry-run] Existing pengj-templates-cli does not support the setup subcommand."
       echo "[setup] [dry-run] Would upgrade pengj-templates-cli (target: $PENGJ_BIN) and run: pengj-templates-cli setup --dir ."
@@ -56,7 +56,7 @@ if [ "$NEED_INSTALL" -ne 0 ]; then
     exit 0
   fi
 
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
   if [ "$NEED_INSTALL" -eq 2 ]; then
     echo "[setup] Upgrading pengj-templates-cli in $PENGJ_BIN..." >&2
   else
@@ -74,7 +74,7 @@ if [ "$NEED_INSTALL" -ne 0 ]; then
   elif command -v wget >/dev/null 2>&1; then
     wget -qO- https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh
   else
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
     echo "[setup] Error: neither curl nor wget is available to download pengj-templates-cli." >&2
 {% else -%}
     echo "[setup] 错误：未找到 curl 或 wget，无法自动下载安装 pengj-templates-cli。" >&2
@@ -83,7 +83,7 @@ if [ "$NEED_INSTALL" -ne 0 ]; then
   fi
 
   if ! pengj-templates-cli setup --help >/dev/null 2>&1; then
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
     echo "[setup] Error: pengj-templates-cli (with setup support) still unavailable in PATH after install (expected: $PENGJ_BIN)." >&2
 {% else -%}
     echo "[setup] 错误：安装完成后仍未在 PATH 中找到支持 setup 的 pengj-templates-cli（预期目录：$PENGJ_BIN）。" >&2

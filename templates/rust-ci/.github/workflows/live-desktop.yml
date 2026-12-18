@@ -1,11 +1,11 @@
-name: {% if options["skill_lang"] | default("zh") == "en" %}Live DevBox Pool & Desktop{% else %}云端热机池与交互桌面{% endif %}
+name: {% if options["repo_lang"] | default("zh") == "en" %}Live DevBox Pool & Desktop{% else %}云端热机池与交互桌面{% endif %}
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Thin caller for cross-platform Warm DevBox Pool sessions (Linux headless/Xvfb desktop & Windows build/dual-monitor desktop) with CARGO_INCREMENTAL=1 and exit Cargo.lock dependency cache writeback.{% else %}薄调用壳：按需启动跨平台云端热机池会话（Linux 无头快编 / Xvfb 交互桌面、Windows 纯编译 / 双屏交互桌面），默认开启 CARGO_INCREMENTAL=1 并在退出阶段按 Cargo.lock 回写第三方依赖缓存。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Thin caller for cross-platform Warm DevBox Pool sessions (Linux headless/Xvfb desktop & Windows build/dual-monitor desktop) with CARGO_INCREMENTAL=1 and exit Cargo.lock dependency cache writeback.{% else %}薄调用壳：按需启动跨平台云端热机池会话（Linux 无头快编 / Xvfb 交互桌面、Windows 纯编译 / 双屏交互桌面），默认开启 CARGO_INCREMENTAL=1 并在退出阶段按 Cargo.lock 回写第三方依赖缓存。{% endif %}
 on:
   workflow_dispatch:
     inputs:
       os_mode:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Target OS mode: linux (fast headless default) or windows (interactive desktop){% else %}目标系统模式：linux（默认无头快编）或 windows（默认交互桌面）{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Target OS mode: linux (fast headless default) or windows (interactive desktop){% else %}目标系统模式：linux（默认无头快编）或 windows（默认交互桌面）{% endif %}"
         required: false
         type: choice
         default: "linux"
@@ -13,22 +13,22 @@ on:
           - linux
           - windows
       enable_desktop:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Enable interactive desktop (empty = auto: false on linux, true on windows; or true/false){% else %}是否启用交互桌面（留空自动：linux=false，windows=true；可填 true/false）{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Enable interactive desktop (empty = auto: false on linux, true on windows; or true/false){% else %}是否启用交互桌面（留空自动：linux=false，windows=true；可填 true/false）{% endif %}"
         required: false
         type: string
         default: ""
       runner:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Optional runner label override (empty = ubuntu-24.04 for linux, windows-2025 for windows){% else %}可选 Runner 标签覆盖（留空自动：linux=ubuntu-24.04，windows=windows-2025）{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Optional runner label override (empty = ubuntu-24.04 for linux, windows-2025 for windows){% else %}可选 Runner 标签覆盖（留空自动：linux=ubuntu-24.04，windows=windows-2025）{% endif %}"
         required: false
         type: string
         default: ""
       rust_toolchain:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Rust toolchain override (empty = auto){% else %}Rust 工具链覆盖（留空自动解析）{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Rust toolchain override (empty = auto){% else %}Rust 工具链覆盖（留空自动解析）{% endif %}"
         required: false
         type: string
         default: ""
       setup_rust:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Install Rust toolchain and dependency cache{% else %}是否准备 Rust 工具链与依赖缓存{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Install Rust toolchain and dependency cache{% else %}是否准备 Rust 工具链与依赖缓存{% endif %}"
         required: false
         type: choice
         default: "auto"
@@ -37,22 +37,22 @@ on:
           - "true"
           - "false"
       cargo_incremental:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Enforce CARGO_INCREMENTAL=1 and disable sccache during builds{% else %}强制开启 CARGO_INCREMENTAL=1 并在构建期停用 sccache{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Enforce CARGO_INCREMENTAL=1 and disable sccache during builds{% else %}强制开启 CARGO_INCREMENTAL=1 并在构建期停用 sccache{% endif %}"
         required: false
         type: boolean
         default: true
       enable_lavapipe:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Enable Mesa Lavapipe software Vulkan 1.3 ICD when desktop is enabled{% else %}桌面开启时启用 Mesa Lavapipe 软件 Vulkan 1.3 驱动{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Enable Mesa Lavapipe software Vulkan 1.3 ICD when desktop is enabled{% else %}桌面开启时启用 Mesa Lavapipe 软件 Vulkan 1.3 驱动{% endif %}"
         required: false
         type: boolean
         default: true
       enable_vdd:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Windows desktop only: install Virtual Display Driver (1920x1080@60Hz secondary monitor){% else %}仅 Windows 桌面生效：安装虚拟显示器驱动（扩展 1920x1080@60Hz 副屏）{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Windows desktop only: install Virtual Display Driver (1920x1080@60Hz secondary monitor){% else %}仅 Windows 桌面生效：安装虚拟显示器驱动（扩展 1920x1080@60Hz 副屏）{% endif %}"
         required: false
         type: boolean
         default: true
       transport:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Control transport: auto (default, cloudflared with ETag github-relay fallback), cloudflared, or github-relay{% else %}控制通道：auto（默认，优先 cloudflared 零 API 消耗，失败回退带 ETag 的 github-relay）、cloudflared 或 github-relay{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Control transport: auto (default, cloudflared with ETag github-relay fallback), cloudflared, or github-relay{% else %}控制通道：auto（默认，优先 cloudflared 零 API 消耗，失败回退带 ETag 的 github-relay）、cloudflared 或 github-relay{% endif %}"
         required: false
         type: choice
         default: "auto"
@@ -61,12 +61,12 @@ on:
           - cloudflared
           - github-relay
       idle_timeout_minutes:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Smart idle auto-shutdown minutes (15..180, default 45){% else %}智能空闲自动关机时间（15..180 分钟，默认 45）{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Smart idle auto-shutdown minutes (15..180, default 45){% else %}智能空闲自动关机时间（15..180 分钟，默认 45）{% endif %}"
         required: false
         type: string
         default: "45"
       max_duration_minutes:
-        description: "{% if options["skill_lang"] | default("zh") == "en" %}Soft session limit before draining in minutes (5..345, default 330){% else %}单次会话软上限时间（5..345 分钟，默认 330，到点优雅退场）{% endif %}"
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Soft session limit before draining in minutes (5..345, default 330){% else %}单次会话软上限时间（5..345 分钟，默认 330，到点优雅退场）{% endif %}"
         required: false
         type: string
         default: "330"

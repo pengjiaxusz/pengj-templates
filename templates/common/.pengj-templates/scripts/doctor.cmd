@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-{%- if options["skill_lang"] | default("zh") == "en" %}
+{%- if options["repo_lang"] | default("zh") == "en" %}
 rem Managed by pengj-templates (common layer).
 rem Non-interactive bootstrap wrapper for repository environment checks.
 rem Never downloads/installs tools automatically and never prompts for y/n input.

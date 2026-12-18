@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Field Notes — One Series, Landed
 
 The concrete details below come from a single landed handoff in a Rust workspace: 12 patches, 12 tickets. The code names are project-specific; the **patterns** repeat in almost every package of this kind.

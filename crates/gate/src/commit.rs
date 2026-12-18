@@ -141,7 +141,8 @@ impl Rules {
             });
         let scopes = ScopePolicy::from_config(config);
         let subject_lang = config
-            .string("commit.subject_lang")
+            .string("repo_lang")
+            .or_else(|| config.string("commit.subject_lang"))
             .and_then(SubjectLang::parse)
             .unwrap_or(SubjectLang::Zh);
         let min_han = config

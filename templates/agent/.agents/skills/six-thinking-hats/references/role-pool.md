@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Optional Multi-Dimensional Role Reference Pool
 
 This catalog is an **optional menu for inspiration—never a mandatory checklist**. Pick, remix, narrow, or invent panelists that best expose blind spots for the exact topic at hand.

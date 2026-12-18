@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Git Mechanics for Landing a Patch Series
 
 ## 1. Hook trigger matrix

@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
 rem Managed by pengj-templates (common layer).
 rem Zero-prerequisite bootstrap wrapper for project setup: installs or upgrades pengj-templates-cli if missing/outdated, then delegates to `pengj-templates-cli setup --dir .`.
 {% else -%}
@@ -34,7 +34,7 @@ if "%DRY_RUN%"=="1" goto :dry_run
 
 set "DISPLAY_BIN=%%LOCALAPPDATA%%\pengj-templates\bin"
 if defined PENGJ_BIN set "DISPLAY_BIN=%PENGJ_BIN%"
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
 if "%NEED_INSTALL%"=="2" (
   >&2 echo [setup] Existing pengj-templates-cli is outdated; upgrading in %DISPLAY_BIN%...
 ) else (
@@ -52,7 +52,7 @@ if errorlevel 1 exit /b %ERRORLEVEL%
 
 pengj-templates-cli setup --help >nul 2>&1
 if errorlevel 1 (
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
   >&2 echo [setup] Error: pengj-templates-cli (with setup support) still unavailable in PATH after install (expected: %DISPLAY_BIN%).
 {% else -%}
   >&2 echo [setup] 错误：安装完成后仍未在 PATH 中找到支持 setup 的 pengj-templates-cli（预期目录：%DISPLAY_BIN%）。
@@ -64,7 +64,7 @@ goto :ensure_github_path
 :dry_run
 set "DISPLAY_BIN=%%LOCALAPPDATA%%\pengj-templates\bin"
 if defined PENGJ_BIN set "DISPLAY_BIN=%PENGJ_BIN%"
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
 if "%NEED_INSTALL%"=="2" (
   echo [setup] [dry-run] Existing pengj-templates-cli does not support the setup subcommand.
   echo [setup] [dry-run] Would upgrade pengj-templates-cli (target: %DISPLAY_BIN%) and run: pengj-templates-cli setup --dir .

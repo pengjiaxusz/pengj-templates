@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" %}{% raw %}{{FRONT_MATTER}}
+{% if options["repo_lang"] == "en" %}{% raw %}{{FRONT_MATTER}}
 # {{TITLE}}
 
 {{META_TABLE}}

@@ -47,10 +47,10 @@
 
 ## 语言轴 / Language axes
 
-- `skill_lang`（`zh` / `en`）决定**所有层**面向人的文案：注释、报错提示、脚本日志、`.gitignore` 拼接段标题以及 agent 层文档。模板统一用 `{% if options["skill_lang"] == "en" %}…{% else %}…{% endif %}` **行内分支**（不引入额外空行），中文分支渲染结果必须与改动前逐字节一致，避免存量中文项目漂移。`pengj-templates-cli doctor` 同样按 `manifest.options.skill_lang`（可由 `--lang zh|en` 覆盖）全链路双语输出；注意 `tools/install.*` 一键安装脚本随 Release 独立分发、不经模板渲染，其语言走**系统语言**（`zh-*` 显示中文，其余英文），与 `skill_lang` 无关。
+- `repo_lang`（`zh` / `en`）决定**所有层**面向人的文案：注释、报错提示、脚本日志、`.gitignore` 拼接段标题以及 agent 层文档。模板统一用 `{% if options["repo_lang"] == "en" %}…{% else %}…{% endif %}` **行内分支**（不引入额外空行），中文分支渲染结果必须与改动前逐字节一致，避免存量中文项目漂移。`pengj-templates-cli doctor` 同样按 `manifest.options.repo_lang`（可由 `--lang zh|en` 覆盖）全链路双语输出；注意 `tools/install.*` 一键安装脚本随 Release 独立分发、不经模板渲染，其语言走**系统语言**（`zh-*` 显示中文，其余英文），与 `repo_lang` 无关。
 - `commit_zh` 独立控制门禁的提交主题语言规则（`zh` / `en`）与提交规范技能文档。
 - **代码类产物按语言拆文件，而不是在脚本里写双语分支**：同一份逻辑各写一版完整文件，
-  命名 `<stem>.<lang>.<ext>`（跟随 `skill_lang`）或 `<stem>.commit.<lang>.<ext>`（跟随 `commit_zh`，
+  命名 `<stem>.<lang>.<ext>`（跟随 `repo_lang`）或 `<stem>.commit.<lang>.<ext>`（跟随 `commit_zh`，
   用于提交校验类产物）。生成时只写命中那份，产物路径去掉语言标记，另一版不会落到项目里，
   因此英文项目的脚本里不会残留中文校验逻辑，反之亦然。
 - 全英文项目用 `--skill-lang en --no-commit-zh`；生成后所有文本文件零汉字（`crates/core` 有端到端单测保障）。`.agents/skills/*/scripts/` 恒为英文，不受语言轴影响。
@@ -68,7 +68,7 @@
 
 安装好 CLI 后，运行 `just doctor --fix`（或 `pengj-templates-cli doctor --fix` / `pengj-templates-cli gate hooks install`）即可在进程内把 `core.hooksPath` 指向 `.githooks` 并补上索引可执行位。
 
-`ci` 层的 workflow 里 job 名固定为 `gate`：必需状态检查引用的就是这个名字，不能因为 `skill_lang` 切换而失效。
+`ci` 层的 workflow 里 job 名固定为 `gate`：必需状态检查引用的就是这个名字，不能因为 `repo_lang` 切换而失效。
 
 ## `.githooks/` 的语言写法
 

@@ -1,7 +1,7 @@
 ---
 name: triage
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   Move issues and external PRs through a state machine of triage roles, categorise, verify, grill if needed, and write agent-ready briefs.
 {%- else %}
   推动 issue 与外部 PR 流经分诊状态机：分类、验证、必要时追问，并写出可供 Agent 直接施工的简报。
@@ -9,7 +9,7 @@ description: >-
 disable-model-invocation: true
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Triage
 
 Move issues on the project issue tracker through a small state machine of triage roles.

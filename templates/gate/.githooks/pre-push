@@ -1,7 +1,7 @@
 #!/bin/sh
-# gate hook: {% if options["skill_lang"] | default("zh") == "en" %}the pre-push stage.{% else %}推送前的 pre-push 阶段。{% endif %}
+# gate hook: {% if options["repo_lang"] | default("zh") == "en" %}the pre-push stage.{% else %}推送前的 pre-push 阶段。{% endif %}
 #
-# {% if options["skill_lang"] | default("zh") == "en" %}Why this stage exists at all: `git am`, `git cherry-pick` and `git rebase` never run `pre-commit` — only `git commit` does. A patch series therefore lands with no formatting or language check, and the problem surfaces in CI instead. `pre-push` is the one hook every history-building command has to pass through.
+# {% if options["repo_lang"] | default("zh") == "en" %}Why this stage exists at all: `git am`, `git cherry-pick` and `git rebase` never run `pre-commit` — only `git commit` does. A patch series therefore lands with no formatting or language check, and the problem surfaces in CI instead. `pre-push` is the one hook every history-building command has to pass through.
 #
 # By default `pre-push` stays second-level fast (heavy workspace checks such as clippy or full test suites belong in CI):
 #   1. `cargo fmt --check`, the same command CI runs;
@@ -13,9 +13,9 @@
 #   2. 增量代码语言守卫（仅扫描本次推送变更的 Rust 文件，并与 `cargo fmt --check` 解耦）；
 #   3. `.pengj-templates/gate.toml` 里 `prepush.commands` 声明的可选命令，默认留空；受限环境可设 `PENGJ_GATE_SKIP_PREPUSH_COMMANDS=1` 仅跳过自定义命令而保留内置秒级门禁。{% endif %}
 #
-# {% if options["skill_lang"] | default("zh") == "en" %}git passes the refs being pushed on stdin and this hook must forward them untouched, which is why the CLI is `exec`ed rather than captured.{% else %}git 把待推的引用写在 stdin 上，本钩子必须原样转交，所以用 `exec` 而不是把输出捕获下来。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}git passes the refs being pushed on stdin and this hook must forward them untouched, which is why the CLI is `exec`ed rather than captured.{% else %}git 把待推的引用写在 stdin 上，本钩子必须原样转交，所以用 `exec` 而不是把输出捕获下来。{% endif %}
 #
-# {% if options["skill_lang"] | default("zh") == "en" %}The gate lives in `pengj-templates-cli` and nowhere else: this hook only finds the binary and hands the work to `pengj-templates-cli gate hook pre-push`. No CLI means no rule set, so the push is blocked with install instructions instead of being let through by a check that cannot run.{% else %}门禁只存在于 `pengj-templates-cli` 里：本钩子只负责找到二进制，把活儿交给 `pengj-templates-cli gate hook pre-push`。没有 CLI 就没有规则集，所以直接拦下推送并给出安装命令，而不是让一个跑不起来的检查放行。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}The gate lives in `pengj-templates-cli` and nowhere else: this hook only finds the binary and hands the work to `pengj-templates-cli gate hook pre-push`. No CLI means no rule set, so the push is blocked with install instructions instead of being let through by a check that cannot run.{% else %}门禁只存在于 `pengj-templates-cli` 里：本钩子只负责找到二进制，把活儿交给 `pengj-templates-cli gate hook pre-push`。没有 CLI 就没有规则集，所以直接拦下推送并给出安装命令，而不是让一个跑不起来的检查放行。{% endif %}
 
 set -e
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
@@ -23,7 +23,7 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Locate the CLI: PATH first, then the installation directory. The second step matters for terminals opened before the installer refreshed PATH — without it a working install would look like a missing one.{% else %}定位 CLI：先找 PATH，再回落到安装目录。回落这一步是为了应付「装好 CLI 之前就打开的终端」——PATH 没刷新时不该被当成没装。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Locate the CLI: PATH first, then the installation directory. The second step matters for terminals opened before the installer refreshed PATH — without it a working install would look like a missing one.{% else %}定位 CLI：先找 PATH，再回落到安装目录。回落这一步是为了应付「装好 CLI 之前就打开的终端」——PATH 没刷新时不该被当成没装。{% endif %}
 cli=""
 if command -v pengj-templates-cli >/dev/null 2>&1; then
     cli="pengj-templates-cli"
@@ -44,14 +44,14 @@ fi
 
 if [ -n "$cli" ]; then
     if [ "${PENGJ_CLOUD_SANDBOX:-0}" = "1" ]; then
-        echo "[gate] {% if options["skill_lang"] | default("zh") == "en" %}PENGJ_CLOUD_SANDBOX=1: local rustfmt is deferred to devbox fmt-diff; running pengj-templates-cli gate check.{% else %}PENGJ_CLOUD_SANDBOX=1：本地 rustfmt 已延后至 devbox fmt-diff，改跑 pengj-templates-cli gate check。{% endif %}" >&2
+        echo "[gate] {% if options["repo_lang"] | default("zh") == "en" %}PENGJ_CLOUD_SANDBOX=1: local rustfmt is deferred to devbox fmt-diff; running pengj-templates-cli gate check.{% else %}PENGJ_CLOUD_SANDBOX=1：本地 rustfmt 已延后至 devbox fmt-diff，改跑 pengj-templates-cli gate check。{% endif %}" >&2
         exec "$cli" gate check
     fi
     exec "$cli" gate hook pre-push
 fi
 
-echo "[gate] {% if options["skill_lang"] | default("zh") == "en" %}push blocked: pengj-templates-cli was not found on PATH or in the installation directory.{% else %}推送被拦下：PATH 与安装目录里都找不到 pengj-templates-cli。{% endif %}" >&2
-echo "[gate] {% if options["skill_lang"] | default("zh") == "en" %}rustfmt and the code language guard live inside the CLI, so there is no local check to fall back to. Install it once and the gate comes with it:{% else %}rustfmt 与代码语言守卫都在 CLI 里，本地没有另一套检查可回落。安装一次即可带上：{% endif %}" >&2
+echo "[gate] {% if options["repo_lang"] | default("zh") == "en" %}push blocked: pengj-templates-cli was not found on PATH or in the installation directory.{% else %}推送被拦下：PATH 与安装目录里都找不到 pengj-templates-cli。{% endif %}" >&2
+echo "[gate] {% if options["repo_lang"] | default("zh") == "en" %}rustfmt and the code language guard live inside the CLI, so there is no local check to fall back to. Install it once and the gate comes with it:{% else %}rustfmt 与代码语言守卫都在 CLI 里，本地没有另一套检查可回落。安装一次即可带上：{% endif %}" >&2
 echo "[gate]   irm https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.ps1 | iex" >&2
 echo "[gate]   curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh" >&2
 exit 1

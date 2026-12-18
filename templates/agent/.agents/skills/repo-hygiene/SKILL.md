@@ -1,14 +1,14 @@
 ---
 name: repo-hygiene
 description: >-
-{%- if options["skill_lang"] == "en" %}
+{%- if options["repo_lang"] == "en" %}
   One-shot repository hygiene patrol for ci:main-red failures and stale (>12h) branches, PRs, and issues. Use automatically whenever the user asks to tidy up or inspect branches/PRs/issues, check for forgotten or half-finished work, or investigate scheduled full-sweep red alerts; also callable by autopilot to gather structured hygiene context and resolve stalled items end-to-end.
 {%- else %}
   一次性巡检仓库 `ci:main-red` 红灯单以及超过 12 小时无动静的分支、PR 与 Issue。当用户顺口提到整理分支/PR/Issue、检查有没有忘关或做了一半的遗留项、或处理定时全量巡检红灯时自动触发；也支持被 `autopilot` 调用以快速获取全仓状态并端到端自愈。
 {%- endif %}
 ---
 
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Repo Hygiene Patrol
 
 Keep repositories free of forgotten branches, stalled PRs, unclosed engineering issues, and unaddressed `ci:main-red` sweep alerts using a single-shot batch scanner—never inspect items one by one manually.

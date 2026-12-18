@@ -1,7 +1,7 @@
 ---
 name: git-workflow
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Universal Git workflow automation: conventional commits, fast worktree-aware linear branch sync, and non-interactive rebase & conflict resolution. Enforces strict zero-user-editing guardrails (GIT_EDITOR=true, --no-edit, no editor popups). Progressive disclosure routes into commit, sync, and rebase sub-workflows.
   Triggers: git, git-workflow, commit, branch-sync, rebase, cherry-pick, merge, push, pull, worktree sync, sync branch, align branch, milestone commit, auto commit.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Git Workflow — Universal Git Operations & Progressive Automation
 
 Universal Git workflow governing conventional commits, linear branch synchronization, and non-interactive rebase & conflict resolution.
@@ -59,7 +59,7 @@ If this change touches module boundaries, public APIs, data flow, lifecycle, or 
 ### 1.3 Commit Format & Immediate Push
 `git commit -m "<type>(<scope>): <subject>"` followed immediately by `git push`.
 Re-check `git status` right before pushing: if it still lists changes outside your task, commit and stop there — do not push and do not touch those files (see the Dirty Worktree rule in 1.1).
-{% if options["commit_zh"] %}
+{% if options["repo_lang"] | default("zh") != "en" %}
 - Subject in Chinese (at least 2 Chinese characters; strictly forbidden to write pure English subjects).
 - Type/scope in English (`feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`).
 - Applies to EVERY commit entry point, including host-provided `/commit` commands and hand-written `git commit`: rewrite any auto-generated English subject before committing.
@@ -172,7 +172,7 @@ Detailed rebase and conflict resolution steps: [references/rebase-conflict.md](r
 ### 1.3 提交格式与立即推送
 执行 `git commit -m "<type>(<scope>): <标题>"` 后立即 `git push`。
 推送前复查 `git status`：若仍有本次任务之外的改动，提交后就此停手——不推送，也不去碰那些文件（见 1.1 的脏工作区规则）。
-{% if options["commit_zh"] %}
+{% if options["repo_lang"] | default("zh") != "en" %}
 - 标题用中文短句（至少包含 2 个汉字，严禁写纯英文标题）；
 - type/scope 用英文（`feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci` `chore` `revert`）；
 - 适用于所有提交入口（含宿主提供的 `/commit` 命令与手写 `git commit`）：此类命令生成的英文标题必须先改写为中文再提交。
@@ -240,7 +240,7 @@ pwsh .agents/skills/git-workflow/scripts/continue-sync.ps1 -Abort
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 <!-- Project-specific area left empty by default (add your pre-commit checks and repository guardrails here) -->
 {% else %}
 <!-- 项目专属区域默认留空（在此添加项目自定义的提交前检查与专属门禁） -->

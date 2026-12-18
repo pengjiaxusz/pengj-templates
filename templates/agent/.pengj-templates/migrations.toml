@@ -1,5 +1,5 @@
 # PENGJ_TEMPLATE_START
-{%- if options["skill_lang"] | default("zh") == "en" %}
+{%- if options["repo_lang"] | default("zh") == "en" %}
 # .pengj-templates/migrations.toml — downstream dependency migration watermark
 #
 # [template-managed block] `update` replaces only what sits between START and END;
@@ -58,7 +58,7 @@
 {%- endif %}
 # PENGJ_TEMPLATE_END
 
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
 # Register upstream dependencies below by uncommenting and adapting an example:
 #
 # [[upstream]]

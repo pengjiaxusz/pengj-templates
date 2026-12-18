@@ -1,5 +1,5 @@
 # PENGJ_TEMPLATE_START
-{%- if options["skill_lang"] | default("zh") == "en" %}
+{%- if options["repo_lang"] | default("zh") == "en" %}
 # .pengj-templates/test-partitions.toml — declarative test partitions (single source of truth for local & CI)
 #
 # [template-managed block] `update` replaces only what sits between START and END;
@@ -51,10 +51,10 @@
 {%- endif %}
 # PENGJ_TEMPLATE_END
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Packages excluded from nextest (e.g. 0-test demo binaries or prebuilt cdylibs){% else %}从 nextest 中排除的包（例如零测试示例二进制或仅需预构建的 cdylib）{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Packages excluded from nextest (e.g. 0-test demo binaries or prebuilt cdylibs){% else %}从 nextest 中排除的包（例如零测试示例二进制或仅需预构建的 cdylib）{% endif %}
 exclude_from_tests = []
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Paths whose modification forces a full run across all partitions{% else %}改动命中以下路径时强制全量跑完所有分区{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Paths whose modification forces a full run across all partitions{% else %}改动命中以下路径时强制全量跑完所有分区{% endif %}
 full_run_paths = [
     "Cargo.toml",
     "Cargo.lock",
@@ -64,7 +64,7 @@ full_run_paths = [
     ".github/workflows/ci.yml",
 ]
 
-# {% if options["skill_lang"] | default("zh") == "en" %}Uncomment and customize [[partition]] entries once the workspace grows:{% else %}工作区扩大后，按需取消注释并拆分为多个 [[partition]]：{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Uncomment and customize [[partition]] entries once the workspace grows:{% else %}工作区扩大后，按需取消注释并拆分为多个 [[partition]]：{% endif %}
 # fallback_partition = "core"
 #
 # [[partition]]

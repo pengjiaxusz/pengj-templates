@@ -1,4 +1,4 @@
-{% if options["skill_lang"] == "en" -%}
+{% if options["repo_lang"] == "en" -%}
 # Auditing a Handoff Document
 
 A handoff package ships claims, not facts. This file is how to sort them and what your report must contain.

@@ -1,7 +1,7 @@
 ---
 name: write-docs
 description: >-
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
   Write or update any project documentation: first find the rules the project already has, otherwise follow how existing docs are actually written, and only write freely when there is nothing to learn from. Use when creating or revising architecture docs, design notes, READMEs, guides, specs, ADRs, or any prose document, or when a change has left docs out of date.
   Triggers: write-docs, write docs, update docs, documentation, docs, doc, README, architecture doc, design doc, spec, ADR, guide, doc drift, stale docs.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 # Write Docs
 
 How a document should be written is decided by the project, not by this skill. This skill's job: find the rules the project already has and follow them; when no rule exists, follow how existing docs are actually written; only when there is no doc to learn from do you write freely.
@@ -108,7 +108,7 @@ How a document should be written is decided by the project, not by this skill. T
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] == "en" %}
+{% if options["repo_lang"] == "en" %}
 <!-- The following is the project-specific area: template updates only replace the managed block above; this area is owned by the project and fully preserved. -->
 ## Project-Specific Doc Rules
 

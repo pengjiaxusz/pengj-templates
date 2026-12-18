@@ -1,7 +1,7 @@
 ---
 name: visual-boards
 description: >-
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
   Generic pure-display visual gallery skill (single-board or hub-and-boards, single-platform or dual-platform side-by-side) backed by `.github/visual-manifest.toml`. Defines media selection (WebP / high-compression H.264 MP4), layout standards, state coverage, 6-point Capture-as-QA visual gates with automatic defect triage, 5 pure-display rules, and deterministic in-place sync via `scripts/sync-visual-board.mjs`.
   Triggers: /visual-boards, visual-boards, visual gallery, refresh visual boards, update visual baseline.
 {% else %}
@@ -11,7 +11,7 @@ description: >-
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
-{% if options["skill_lang"] | default("zh") == "en" %}
+{% if options["repo_lang"] | default("zh") == "en" %}
 # visual-boards — Pure-Display Visual Gallery & Capture-as-QA Standard
 
 This skill is the single source of truth for maintaining persistent GitHub Issue visual galleries backed by `.github/visual-manifest.toml`. Its goal is to let reviewers on mobile or web browsers clearly inspect every UI state across target platforms without wading through engineering noise or catching obvious capture/rendering defects by hand.
@@ -316,7 +316,7 @@ node .agents/skills/visual-boards/scripts/sync-visual-board.mjs \
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->
 
-{% if options["skill_lang"] | default("zh") == "en" -%}
+{% if options["repo_lang"] | default("zh") == "en" -%}
 <!-- Project-specific gallery ID quick reference or overrides below (preserved across template updates; source of truth remains .github/visual-manifest.toml). -->
 {% else -%}
 <!-- 以下为项目专属区域（模板更新时完整保留；画廊映射真源仍为 .github/visual-manifest.toml）。 -->
