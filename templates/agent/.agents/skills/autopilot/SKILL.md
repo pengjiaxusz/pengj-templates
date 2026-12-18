@@ -2,9 +2,9 @@
 name: autopilot
 description: >-
 {%- if options["repo_lang"] == "en" %}
-  Fully autonomous end-to-end engineering orchestrator: give it a pain point, goal, or /qa-accept command and it handles evidence gathering, sharded QA sweeps (Tier Q), adversarial dual-agent Grill (Griller ↔ Commander), non-stop Wayfinder relay (Tier C), prototyping/benchmarking, architectural decisions, Planner-delegated to-spec/to-tickets with single-batch Reverse Check-in, parallel bounded-context subagent implementation with self-read skills, step-budget compression, and bi-state checkpoint-resume sentinels, direct fixing of discovered pre-existing & non-target issues, review, CI verification, mandatory auto-merge to default branch, cascading updates across all accessible related repositories, and a wait-what style executive summary.
+  Fully autonomous end-to-end engineering orchestrator: give it a pain point, goal, or /qa-accept command and it handles evidence gathering, sharded QA sweeps (Tier Q), adversarial dual-agent Grill (Griller ↔ Commander), non-stop Wayfinder relay (Tier C), prototyping/benchmarking, architectural decisions, Planner-delegated to-spec/to-tickets with single-batch Reverse Check-in, parallel bounded-context subagent implementation with self-read skills, step-budget compression, and bi-state checkpoint-resume sentinels, direct fixing of discovered pre-existing & non-target issues, review, CI verification, mandatory auto-merge to default branch, cascading updates across all accessible related repositories, and a plain-language, human-readable delivery summary.
 {%- else %}
-  全自动端到端工程托管编排器：只需抛出痛点、目标或 `/qa-accept` 指令，自动完成实证调研、串行分片 QA 巡检（Q 档）、对抗式双代理 Grill（Griller ↔ Commander）、不停步 Wayfinder 寻路接力（C 档）、原型/基准验证、长期最优架构拍板、由 Planner 子代理自读技能并发起单次合批反向请示的 `to-spec`/`to-tickets` 规划、带步数压缩与二态检查点续跑协议的有界上下文子 Agent 并发实现、既有与非目标问题直接根治、独立审查、远程 CI 验收、强制直合默认分支、全账号关联仓库级联同步适配，以及 `wait-what` 风格极简交付总结。
+  全自动端到端工程托管编排器：只需抛出痛点、目标或 `/qa-accept` 指令，自动完成实证调研、串行分片 QA 巡检（Q 档）、对抗式双代理 Grill（Griller ↔ Commander）、不停步 Wayfinder 寻路接力（C 档）、原型/基准验证、长期最优架构拍板、由 Planner 子代理自读技能并发起单次合批反向请示的 `to-spec`/`to-tickets` 规划、带步数压缩与二态检查点续跑协议的有界上下文子 Agent 并发实现、既有与非目标问题直接根治、独立审查、远程 CI 验收、强制直合默认分支、全账号关联仓库级联同步适配，以及面向人、说人话的交付总结。
 {%- endif %}
 disable-model-invocation: true
 ---
@@ -88,16 +88,22 @@ All atomic skills remain intact for manual invocation. When `autopilot` orchestr
 - **Tier Q Finalization**: Run post-merge final QA verification and advance the QA watermark only on 100% green (`references/tier-workflows.md` §2).
 - **Federated Downstream Cascade**: When changes affect `pengj-templates` or any upstream library/subrepo, run `node .agents/skills/autopilot/scripts/discover-dependents.mjs --upstream <owner/repo> --markdown`, dispatch 1 fresh subagent per impacted downstream repo in topological order (`references/cross-repo-topology.md`), and verify every downstream PR is `MERGED`.
 
-### Phase 4: Final Delivery Summary (`wait-what` Style) & Sentinel Closure
-Write a concise `wait-what`-style executive summary using repo `GLOSSARY.md` terms:
-1. **Goal Up Front**: 1–2 plain sentences stating what this run set out to achieve.
-2. **Key Outcomes & Self-Evaluation Audit Trail**: Summarize high-level results (including QA sweep / downstream cascade) and, whenever `Evaluator` reviewed follow-up suggestions or ADRs, list **(a) what was evaluated, (b) verdict (adopted / rejected / escalated), and (c) what changed & merged**. Omit diffs and step-by-step logs; list only truly massive / core-positioning-changing items as human-facing suggestions.
-3. **Primary PR & Primary Issue Only**: State the merged primary PR and closed primary Issue (with links/numbers); omit child issues/PRs.
-4. **Bi-State Sentinel Closure**: Verify all completion criteria and end with the single bare sentinel line (`AUTOPILOT_DONE` or `AUTOPILOT_CONTINUE:<step_fingerprint>`) per the Bi-State Checkpoint-Resume Protocol above.
+### Phase 4: Plain-Language Delivery Summary & Sentinel Closure
+Write for a human teammate checking back in—not an engineering audit log. The reader must understand **what user-facing feature was built or what real problem was fixed** within 10 seconds without scrolling back to their original prompt or opening GitHub:
+1. **Lead with Plain-Language Outcome (1–2 sentences)**: State directly in everyday language what real problem was solved or what feature now works—**never** open with only issue/PR numbers or abstract wrap-up phrasing like *"Completed final closure of #123"*.
+2. **Human-Readable Highlights (3–5 short bullets)**: Describe what visibly changed, what now works better, or what bug stopped happening from the user/product perspective; avoid heavy internal jargon and explain any unavoidable concept in plain words.
+   - Whenever `Evaluator` reviewed follow-up suggestions or ADRs, summarize in 1–2 plain lines: **what was evaluated -> adopted or dropped -> what changed**.
+   - If downstream repos were updated, state which ones and why in 1 plain line; if anything genuinely needs human attention or a core-positioning decision, call it out clearly (omit if none).
+3. **Strict Anti-Noise Blacklist (DO NOT include in the final reply)**:
+   - **No** source/test file paths, symbol/function/struct/enum/flag names, or low-level OS/internal API names.
+   - **No** raw CLI commands, test pass counts/timings, 40-char commit SHAs, or media encoding specs (resolution, KiB, fps, codecs, faststart).
+   - **No** routine pipeline housekeeping (*"independent reviewer VERDICT: APPROVE"*, *"Squash merged"*, *"verify-spec ok: true"*, *"topology scan"*, *"warm machine released / worktree cleaned / process stopped"*). All-green checks, merges, and cleanups are the baseline—mention passing verification in at most one brief clause, and only elaborate when something **failed, degraded, or needs human action**.
+4. **Primary PR & Primary Issue Only**: List the merged primary PR and closed primary Issue (include a `text` code block with plain URLs so clients do not rewrite links; omit child tickets and intermediate branches).
+5. **Bi-State Sentinel Closure**: Verify all completion criteria and end with the single bare sentinel line (`AUTOPILOT_DONE` or `AUTOPILOT_CONTINUE:<step_fingerprint>`) per the Bi-State Checkpoint-Resume Protocol above.
 {%- else -%}
 # Autopilot（全自动端到端工程托管编排器）
 
-一次主动调用，只需抛出痛点、目标或 `/qa-accept` 巡检指令，即可全自动走完「实证调研 / 分档规划与对抗式 Grill → 并发实现与远程验收 → 强制直合默认分支 → 合后终验与全账号关联仓库级联同步适配 → `wait-what` 风格极简交付总结」完整闭环，无需人工中途操心。
+一次主动调用，只需抛出痛点、目标或 `/qa-accept` 巡检指令，即可全自动走完「实证调研 / 分档规划与对抗式 Grill → 并发实现与远程验收 → 强制直合默认分支 → 合后终验与全账号关联仓库级联同步适配 → 面向人、说人话的交付总结」完整闭环，无需人工中途操心。
 
 ## 核心原则
 
@@ -173,10 +179,16 @@ Write a concise `wait-what`-style executive summary using repo `GLOSSARY.md` ter
 - **Q 档合后终验**：全部修复 PR 合并后执行合后终验，100% 绿灯后再推进 QA 水位线（`references/tier-workflows.md` 第 2 节）。
 - **联邦下游级联**：涉及 `pengj-templates` 或任意上游库/子仓时，先运行 `node .agents/skills/autopilot/scripts/discover-dependents.mjs --upstream <owner/repo> --markdown`，按拓扑序逐仓拉起 1 个全新子代理完成适配、验收与合并（`references/cross-repo-topology.md`），确认全部受影响活跃仓均已 `MERGED`。
 
-### 阶段 4：最终交付总结（`wait-what` 风格）与哨兵收口
-按 `wait-what` 风格结合仓库 `GLOSSARY.md` 术语输出极简交付总结：
-1. **开头直明目标**：1–2 句说明本次任务目标。
-2. **只说重点与自评闭环**：交代核心结果（含 QA 巡检/下游级联）；凡经 `Evaluator` 评估过后续建议或 ADR，简明列出 **① 评估项、② 裁决（采纳/驳回/留给人）、③ 实际改动与合入 PR**；不写 diff 与排错过程，面向人类仅保留真正大规模/颠覆核心定位的重大建议。
-3. **必填主 PR 与主 Issue**：明确列出合并的主 PR 与关闭的主 Issue（附编号/链接），不列子项。
-4. **二态哨兵收口**：核对全部完工条件，按上方《二态检查点自动续跑协议》在最后一行独占输出唯一裸哨兵（`AUTOPILOT_DONE` 或 `AUTOPILOT_CONTINUE:<step_fingerprint>`）。
+### 阶段 4：面向人的交付总结（说人话，禁工程流水账）与哨兵收口
+写给稍后回看会话的真人看，而不是写工程审计日志。读者不用翻回最初的提示词、不用点开 GitHub，10 秒内就必须一眼看懂**到底做好了什么功能、修好了什么实际问题**：
+1. **第一句直接用大白话说清干了啥**：1–2 句直述本次解决了什么实际问题、交付了什么功能或体验变化——**严禁**一上来只报 `#123` 编号或“已完成最终收口与直合”这类抽象套话。
+2. **3–5 条人话重点（按效果和变化讲，不按代码结构讲）**：从用户/产品视角简述具体改好了哪些表现、补了哪些能力、顺手修了什么问题；尽量不用生僻技术黑话，确需提及某个概念时顺口用大白话带明白。
+   - 若触发过 `Evaluator` 自评或 ADR 复审，用 1–2 句人话交代：**评估了什么 → 采纳/舍弃结论 → 实际改了啥**；
+   - 若同步了下游仓库，用 1 句话交代同步了哪些仓、为什么；若有真正需要人工关注或颠覆核心定位的建议单独点出（没有就不写）。
+3. **严禁塞进最终回复的工程噪音（硬禁写清单）**：
+   - **禁写**源码/测试文件路径、函数名、结构体/枚举/标志位名、底层系统或内部 API 名；
+   - **禁写**具体 CLI 命令、测试通过条数与耗时（如 `15/15 passed, 7.2s`）、40 位 Commit SHA、录屏/图片编码参数（如 `KiB / fps / faststart`）；
+   - **禁写**内部流水线例行动作（如“独立只读审查员 VERDICT: APPROVE”“Squash 合并”“verify-spec 返回 ok: true”“拓扑扫描多少条依赖边”“已释放热机、清理 worktree 并停止进程”）。这些全绿、合并与清理都属于默认前提，全部正常时最多一句“测试与视觉验收均已通过”带过；仅在**失败、降级或需人工介入**时才展开说明。
+4. **主 PR 与主 Issue 链接**：末尾简洁列出已合并的主 PR 与已关闭的主 Issue（附 ` ```text ` 纯文本 URL 代码块防链接改写；不列子工单与中间分支）。
+5. **二态哨兵收口**：核对全部完工条件，按上方《二态检查点自动续跑协议》在最后一行独占输出唯一裸哨兵（`AUTOPILOT_DONE` 或 `AUTOPILOT_CONTINUE:<step_fingerprint>`）。
 {%- endif %}

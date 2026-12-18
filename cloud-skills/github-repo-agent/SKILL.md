@@ -48,10 +48,11 @@ description: 在可联网的云端沙箱环境中接入并操作 GitHub 仓库�
 - **静态优先获取 GitHub 作者信息**：优先读取私有中枢 `config/repos.yaml` 中的 `git_author` 配置写入本地 `git config`（0 API 消耗），仅在缺失时再通过 GitHub API 动态查询。
 - **GitHub API 限流与配额纪律**：同一账号所有 PAT 共享 5,000 次/小时 REST 主配额；能用 `git` 协议（`ls-remote`/`fetch`/`log`）或公开重定向完成的操作严禁调用 REST API；轮询必须走带 `If-None-Match`（ETag 304 零消耗）的 `ci-ctl.py` / `live_desktop_client.py`，热机默认优先 `cloudflared`（`auto`），批量只读查询优先 GraphQL（独立 5,000 点/小时桶），严禁手写无 ETag 的高频 `while` 轮询循环。 热机改码坚持**本地批量编辑 + 单次复合 `devbox sync-exec`**，严禁用 `devbox exec` 传 `python3 -c`/`sed` 在热机原地改业务源码（防转义重跑与双份漂移，在 `github-relay` 降级通道下直接压缩 REST API 往返次数）。
 - **链接输出防改写**：向用户交付 PR/Issue/Actions/Settings 等需要直接打开或复制的 URL 时，统一附带 ` ```text ` 代码块输出完整纯文本 URL（避免行内反引号被自动补成 `[url](url)`，也避免可点击外链被客户端套上跳转前缀）。
+- **结案汇报说人话（禁工程流水账）**：每次任务结束向用户汇报时，必须像同事口头同步一样先用 1–2 句大白话说清**到底做好了什么功能或修好了什么实际问题**（不翻原提示词也能立刻看懂），再用 3–5 条面向用户/产品效果的简短要点交代关键变化，最后附已合并的主 PR 与已关闭的主 Issue 链接。严禁在最终回复中堆砌源码/测试文件路径、函数/符号/API 名、具体 CLI 命令、测试通过数与耗时、Commit SHA、媒体编码参数，以及“已通过审查/已释放热机/已清理 worktree”等默认例行流水账（仅在失败、降级或需人工关注时说明）。
 
 ## 标准执行流程
 
 1. **初始化**：落盘 GitHub（与可选 Dagu）凭证、查询 GitHub 作者信息、按路由表定位或克隆仓库，并执行资源探针（优先 `pengj-templates-cli doctor` / `setup --dry-run`，回退 `free -m` + `df -h .`）。
 2. **进仓扫技能、读规与追踪**：首步运行 `repo-skills <仓库路径>`（或 `discover-skills.py <仓库路径>`）加载 `.agents/skills/` 的 `[AUTO]`/`[MANUAL]` 触发清单，再阅读仓库 `AGENTS.md`、`verify-routing` 及相关技能；非只读任务按仓库规范（或兜底规范）建立 Issue 与工作分支。
 3. **开发与远程验证**：在云端沙箱完成代码修改（严禁本地跑任何测试或检查）；迭代期通过 `devbox --run-id <RUN_ID> sync-exec --workdir . "<cmd>"` 单往返增量同步并交由云端热机池执行检查与测试，验收通过后再推送更新 Draft PR（拉取 GitHub Actions 日志遇 302 重定向务必去掉 `Authorization` 头）。
-4. **独立审查与交付闭环**：核查 `git diff` 无逻辑漏洞与敏感信息泄漏，按规范 commit & push、清理沙盒构建产物、完成 PR 转正合并与 Issue 关闭（涉及 Dagu 时清理临时 worktree 与临时 DAG），最后精炼汇报交付链接与验证结果。
+4. **独立审查与交付闭环**：核查 `git diff` 无逻辑漏洞与敏感信息泄漏，按规范 commit & push、清理沙盒构建产物、完成 PR 转正合并与 Issue 关闭（涉及 Dagu 时清理临时 worktree 与临时 DAG），最后按“说人话、禁工程流水账”原则汇报实际完成的功能/修复效果与主 PR/Issue 链接。
