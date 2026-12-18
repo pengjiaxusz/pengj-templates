@@ -20,6 +20,7 @@ const VALID_SUITES: &[&str] = &["all", "fast", "linux", "windows"];
 const VALID_DELTA_COMPRESSIONS: &[&str] = &["none", "lz"];
 const VALID_PUBLIC_NOTES_MODES: &[&str] =
     &["curated_or_sanitized", "curated_only", "sanitized_auto"];
+const VALID_AUTO_RELEASE_GATES: &[&str] = &["head", "full_sweep"];
 const MAX_DELTA_WINDOW: u32 = 10;
 
 /// `.pengj-templates/ci-worker.toml` 顶层结构
@@ -99,6 +100,26 @@ fn default_notes_filename_template() -> String {
 
 fn default_notes_public_mode() -> String {
     "curated_or_sanitized".to_string()
+}
+
+fn default_auto_release_gate() -> String {
+    "head".to_string()
+}
+
+fn default_auto_min_commits() -> u32 {
+    3
+}
+
+fn default_auto_max_wait_minutes() -> u32 {
+    90
+}
+
+fn default_auto_quiet_minutes() -> u32 {
+    15
+}
+
+fn default_auto_cooldown_minutes() -> u32 {
+    60
 }
 
 /// 门禁开关配置
@@ -217,6 +238,9 @@ pub struct CiWorkerRelease {
     /// 可选更新日志策展与公开镜像硬脱敏门禁配置（`[release.notes]`）
     #[serde(default)]
     pub notes: Option<CiWorkerReleaseNotes>,
+    /// 可选定时自动发版哨兵配置（`[release.auto]`）
+    #[serde(default)]
+    pub auto: Option<CiWorkerReleaseAuto>,
     /// 发版全局环境变量
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -255,6 +279,38 @@ pub struct CiWorkerReleaseDelta {
     /// 可选 `unbound-updater` Git 提交或标签锁定
     #[serde(default)]
     pub updater_rev: Option<String>,
+}
+
+/// `[release.auto]` 定时自动发版哨兵配置
+#[derive(Debug, Clone, Deserialize)]
+pub struct CiWorkerReleaseAuto {
+    /// 是否启用定时自动发版（默认 false）
+    #[serde(default)]
+    pub enabled: bool,
+    /// 候选提交门禁：`head`（默认）| `full_sweep`
+    #[serde(default = "default_auto_release_gate")]
+    pub gate: String,
+    /// 触发自动发版的最小未发布提交数（默认 3，须 >= 1）
+    #[serde(default = "default_auto_min_commits")]
+    pub min_commits: u32,
+    /// 首个未发布提交的最长等待兜底分钟数（默认 90，0 表示禁用）
+    #[serde(default = "default_auto_max_wait_minutes")]
+    pub max_wait_minutes: u32,
+    /// 距最新提交的静默防抖分钟数（默认 15）
+    #[serde(default = "default_auto_quiet_minutes")]
+    pub quiet_minutes: u32,
+    /// 两次发版之间的最小冷却分钟数（默认 60）
+    #[serde(default = "default_auto_cooldown_minutes")]
+    pub cooldown_minutes: u32,
+    /// 是否将自动发版标记为 GitHub prerelease（默认 false）
+    #[serde(default)]
+    pub prerelease: bool,
+    /// 仅命中这些路径/glob 时跳过发版
+    #[serde(default)]
+    pub ignore_paths: Vec<String>,
+    /// 可选指定构建的 `release.target` id 列表（留空则全量构建）
+    #[serde(default)]
+    pub targets: Vec<String>,
 }
 
 /// `[release.notes]` 更新日志策展与公开镜像硬脱敏门禁配置
@@ -828,6 +884,69 @@ pub fn validate_ci_worker_config(root: &Path, config: &CiWorkerConfig, lang: Lan
                             Lang::En => format!(
                                 "delta_root '{}' must be a safe relative path without '..'",
                                 delta_root
+                            ),
+                        },
+                        remedy: None,
+                    });
+                }
+            }
+        }
+        if let Some(auto) = &release.auto {
+            if !VALID_AUTO_RELEASE_GATES.contains(&auto.gate.as_str()) {
+                details.push(DoctorDetail {
+                    level: DoctorLevel::Error,
+                    name: "release.auto.gate".to_string(),
+                    message: match lang {
+                        Lang::Zh => format!(
+                            "未知 release.auto.gate '{}'（允许：head / full_sweep）",
+                            auto.gate
+                        ),
+                        Lang::En => format!(
+                            "unknown release.auto.gate '{}' (allowed: head / full_sweep)",
+                            auto.gate
+                        ),
+                    },
+                    remedy: None,
+                });
+            }
+            if auto.min_commits == 0 {
+                details.push(DoctorDetail {
+                    level: DoctorLevel::Error,
+                    name: "release.auto.min_commits".to_string(),
+                    message: match lang {
+                        Lang::Zh => "release.auto.min_commits 必须大于 0".to_string(),
+                        Lang::En => "release.auto.min_commits must be greater than 0".to_string(),
+                    },
+                    remedy: None,
+                });
+            }
+            if auto.ignore_paths.iter().any(|p| p.trim().is_empty()) {
+                details.push(DoctorDetail {
+                    level: DoctorLevel::Error,
+                    name: "release.auto.ignore_paths".to_string(),
+                    message: match lang {
+                        Lang::Zh => "release.auto.ignore_paths 不能包含空白路径模式".to_string(),
+                        Lang::En => {
+                            "release.auto.ignore_paths cannot contain empty path patterns"
+                                .to_string()
+                        }
+                    },
+                    remedy: None,
+                });
+            }
+            for target_id in &auto.targets {
+                if !seen_target_ids.contains(target_id) {
+                    details.push(DoctorDetail {
+                        level: DoctorLevel::Error,
+                        name: "release.auto.targets".to_string(),
+                        message: match lang {
+                            Lang::Zh => format!(
+                                "release.auto.targets 引用了未声明的发版目标 '{}'",
+                                target_id
+                            ),
+                            Lang::En => format!(
+                                "release.auto.targets references undeclared release target '{}'",
+                                target_id
                             ),
                         },
                         remedy: None,
