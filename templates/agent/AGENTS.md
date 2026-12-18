@@ -2,6 +2,7 @@
 {% if options["repo_lang"] == "en" %}
 # {{ project_name }} Coding Standards
 
+- **Cloud sandbox preflight**: In a cloud sandbox (non-CI VM without `PENGJ_CLOUD_SANDBOX=1` or `~/.config/pengj-cloud-env.sh`), **forbid** editing code, running checks/builds, or opening PRs before running your skill's remote entrypoint bootstrap script. Immediately after entering this repo, run `repo-skills .` to scan `.agents/skills/`; whenever the user invokes `/<name>` or matches an `[AUTO]` skill, read its full `SKILL.md` before acting.
 {%- if 'bque' in layers or (options["skills"] is defined and 'bque' in options["skills"]) %}
 - **Build and test**: Run `just check` / `just test`; use `cargo nextest run` for targeted tests (never `cargo test`, except `--doc`). In cloud sandboxes or no-build environments, route all builds, checks, and tests remotely per the `verify-routing` skill instead of running them locally.
 {%- endif %}
@@ -42,6 +43,7 @@
 {%- else %}
 # {{ project_name }} 编码规范
 
+- **云端沙盒前置门禁**：在云端沙盒（非 CI 虚拟机且未检测到 `PENGJ_CLOUD_SANDBOX=1` 或 `~/.config/pengj-cloud-env.sh`）中，**严禁**直接改码、跑构建/检查或提 PR——必须先回到技能远端入口完成 `bootstrap.sh` 初始化。进仓首步运行 `repo-skills .` 扫描 `.agents/skills/`；凡用户消息含 `/<name>` 指令或命中 `[AUTO]` 技能，必须先实读对应 `SKILL.md` 再动工。
 {%- if 'bque' in layers or (options["skills"] is defined and 'bque' in options["skills"]) %}
 - **构建与测试**：统一走 `just check` / `just test`；定向测试一律用 `cargo nextest run`（禁用 `cargo test`，`--doc` 除外）。在云端沙盒或免编译环境下，所有构建、检查与测试一律按 `verify-routing` 技能路由至远程执行，不在本地运行。
 {%- endif %}
