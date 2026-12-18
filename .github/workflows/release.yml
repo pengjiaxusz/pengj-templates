@@ -1,4 +1,4 @@
-name: Release
+name: 手动发版流水线
 
 # 纯手动触发发版流程：按 tag_name 直接打 tag 与发布，不创建 Release PR，统一委托 release-manual-reusable.yml。
 on:
