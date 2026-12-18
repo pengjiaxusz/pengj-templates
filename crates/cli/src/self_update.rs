@@ -11,11 +11,12 @@
 //!
 //! 两条通道：
 //!
-//! - 默认走 GitHub Releases：底层版本解析比较、SHA-256 校验、归档安全解压、
-//!   可执行文件与 `templates/` 目录同版本原子切换、失败自动回滚与旧备份清理
-//!   统一委托给公共自更新引擎 `pengj-updater`。
+//! - 默认走 GitHub Releases：先校验目标 Release 的 `assets` 列表真实包含当前平台
+//!   压缩包与 `SHA256SUMS.txt`（避免发版编译中途误报更新或 404），再将版本比较、
+//!   SHA-256 校验、归档安全解压、可执行文件与 `templates/` 同版本原子切换、
+//!   失败自动回滚与旧备份清理统一委托给公共自更新引擎 `unbound-updater-core`。
 //! - `--from-source` 走本机构建：`cargo build --release` 后同样通过
-//!   `pengj-updater` 的 `BinaryWithAssets` 布局原子切换安装。
+//!   `unbound-updater-core` 的 `BinaryWithAssets` 布局原子切换安装。
 //!
 //! 平台细节：
 //!
@@ -28,13 +29,15 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
 use unbound_updater_core::{
-    ArchiveExtractor, InstallLayout, MemoryArchiveExtractor, MemoryReleaseSource, PlatformTarget,
-    ReleaseMetadata, ReleaseSource, SemVer, SystemArchiveExtractor, UpdateConfig, UpdateError,
-    UpdateReport, UpdateResult, UpdaterEngine, VersionPolicy,
+    ArchiveExtractor, CHECKSUM_MANIFEST_NAME, InstallLayout, MemoryArchiveExtractor,
+    MemoryReleaseSource, PlatformTarget, ReleaseMetadata, ReleaseSource, SemVer,
+    SystemArchiveExtractor, UpdateConfig, UpdateError, UpdateReport, UpdateResult, UpdaterEngine,
+    VersionPolicy, normalize_tag,
 };
 
 use crate::update::{self, Version};
@@ -42,8 +45,6 @@ use crate::update::{self, Version};
 const REPO: &str = "pengjiaxusz/pengj-templates";
 /// 便携包里的顶层目录名（release.yml 打包时固定这一层）。
 const BUNDLE_DIR: &str = "pengj-templates";
-/// 发布压缩包资产前缀（与 release.yml 保持一致）。
-const ASSET_PREFIX: &str = "pengj-templates-cli";
 #[cfg(windows)]
 const EXE_NAME: &str = "pengj-templates-cli.exe";
 #[cfg(not(windows))]
@@ -126,29 +127,63 @@ pub fn run(options: &Options) -> anyhow::Result<()> {
 }
 
 // ---------------------------------------------------------------------------
-// 通道一：GitHub Releases（委托给 pengj-updater）
+// 通道一：GitHub Releases（委托给 unbound-updater-core）
 // ---------------------------------------------------------------------------
 
-/// 基于 `update::agent` 的发布源实现，保留代理环境变量与 `PENGJ_UPDATE_API` 兼容。
+/// 基于 `update::agent` 的发布源实现，保留代理环境变量与 `PENGJ_UPDATE_API` 兼容，
+/// 并缓存单次命令内的发布列表（含真实 `assets`），避免重复占用 GitHub API 配额。
 struct UreqReleaseSource {
     version_timeout: Duration,
     download_timeout: Duration,
+    cached_releases: Mutex<Option<Vec<ReleaseMetadata>>>,
+}
+
+impl UreqReleaseSource {
+    fn new(version_timeout: Duration, download_timeout: Duration) -> Self {
+        Self {
+            version_timeout,
+            download_timeout,
+            cached_releases: Mutex::new(None),
+        }
+    }
 }
 
 impl ReleaseSource for UreqReleaseSource {
-    fn list_releases(&self, repo: &str) -> UpdateResult<Vec<ReleaseMetadata>> {
-        let latest = self.fetch_latest_release(repo, &VersionPolicy::stable())?;
-        Ok(vec![latest])
+    fn list_releases(&self, _repo: &str) -> UpdateResult<Vec<ReleaseMetadata>> {
+        if let Some(cached) = self
+            .cached_releases
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
+            return Ok(cached.clone());
+        }
+        let releases =
+            update::fetch_releases(self.version_timeout).map_err(UpdateError::Transport)?;
+        *self
+            .cached_releases
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(releases.clone());
+        Ok(releases)
     }
 
-    fn fetch_latest_release(
-        &self,
-        repo: &str,
-        _policy: &VersionPolicy,
-    ) -> UpdateResult<ReleaseMetadata> {
-        let version = update::latest_version(self.version_timeout)
-            .map_err(|err| UpdateError::Transport(err.to_string()))?;
-        ReleaseMetadata::github(repo, &version.to_string(), false)
+    fn fetch_release_by_tag(&self, repo: &str, raw_tag: &str) -> UpdateResult<ReleaseMetadata> {
+        let (normalized, ver) = normalize_tag(raw_tag)?;
+        if let Ok(releases) = self.list_releases(repo)
+            && let Some(found) = releases
+                .into_iter()
+                .find(|release| release.tag == normalized || release.version == ver)
+        {
+            return Ok(found);
+        }
+        match update::fetch_release_by_tag(&normalized, self.version_timeout)
+            .map_err(UpdateError::Transport)?
+        {
+            Some(found) => Ok(found),
+            None => Err(UpdateError::ReleaseNotFound(format!(
+                "未找到发布版本 {normalized}"
+            ))),
+        }
     }
 
     fn download_bytes(&self, url: &str) -> UpdateResult<Vec<u8>> {
@@ -171,19 +206,59 @@ impl ReleaseSource for UreqReleaseSource {
     }
 }
 
+/// 确认目标发布在 `assets` 列表中真实包含当前平台压缩包与 `SHA256SUMS.txt`。
+fn ensure_required_assets(
+    release: &ReleaseMetadata,
+    required_assets: &[&str],
+) -> anyhow::Result<()> {
+    let missing: Vec<&str> = required_assets
+        .iter()
+        .copied()
+        .filter(|asset| !release.has_asset(asset))
+        .collect();
+    if !missing.is_empty() {
+        bail!(
+            "版本 {} 缺少当前平台必需发布资产：{}（发版编译可能尚未完成，请稍后重试）",
+            release.tag,
+            missing.join("、")
+        );
+    }
+    Ok(())
+}
+
 fn from_release(layout: &Layout, current: &SemVer, options: &Options) -> anyhow::Result<()> {
+    let platform = current_platform()?;
+    let required = update::required_assets_for(&platform);
+    let asset = required[0].as_str();
+    let required_assets = [required[0].as_str(), required[1].as_str()];
+
     let timeout = Duration::from_secs(options.timeout.unwrap_or(VERSION_TIMEOUT.as_secs()).max(1));
-    let source = UreqReleaseSource {
-        version_timeout: timeout,
-        download_timeout: DOWNLOAD_TIMEOUT,
+    let source = UreqReleaseSource::new(timeout, DOWNLOAD_TIMEOUT);
+    let target_release = match &options.version {
+        Some(raw) => {
+            let parsed = SemVer::parse(raw).map_err(|_| anyhow!("无法解析版本号: {raw}"))?;
+            let release = source
+                .fetch_release_by_tag(REPO, &parsed.to_tag())
+                .map_err(format_update_error)
+                .with_context(|| format!("查询指定版本 {raw} 失败"))?;
+            ensure_required_assets(&release, &required_assets)?;
+            release
+        }
+        None => {
+            let Some(release) = source
+                .fetch_latest_ready_release(REPO, &VersionPolicy::stable(), &required_assets)
+                .context("查询最新版本失败（网络或代理？也可用 --version 指定）")?
+            else {
+                println!("当前版本: {current}");
+                println!(
+                    "已是最新（暂无当前平台已就绪的发布版本，发版编译可能正在进行，请稍后重试）。"
+                );
+                return Ok(());
+            };
+            release
+        }
     };
-    let target = match &options.version {
-        Some(raw) => SemVer::parse(raw).map_err(|_| anyhow!("无法解析版本号: {raw}"))?,
-        None => source
-            .fetch_latest_release(REPO, &VersionPolicy::stable())
-            .map(|meta| meta.version)
-            .context("查询最新版本失败（网络或代理？也可用 --version 指定）")?,
-    };
+    let target = target_release.version.clone();
 
     println!("当前版本: {current}");
     println!("目标版本: {target}");
@@ -197,12 +272,7 @@ fn from_release(layout: &Layout, current: &SemVer, options: &Options) -> anyhow:
         return Ok(());
     }
 
-    let platform = current_platform()?;
-    let asset = platform.asset_name(ASSET_PREFIX);
-    let url = format!(
-        "https://github.com/{REPO}/releases/download/{}/{asset}",
-        target.to_tag()
-    );
+    let url = target_release.asset_url(asset);
 
     println!("安装根: {}", layout.root.display());
     println!("下载: {url}");
@@ -213,7 +283,7 @@ fn from_release(layout: &Layout, current: &SemVer, options: &Options) -> anyhow:
         layout,
         current,
         &target,
-        &asset,
+        asset,
         options,
     )?;
 
@@ -243,7 +313,7 @@ fn from_release(layout: &Layout, current: &SemVer, options: &Options) -> anyhow:
     Ok(())
 }
 
-/// 委托 `unbound_updater_core::UpdaterEngine` 执行校验、解压与 `bin/<exe>` + `templates/` 原子切换。
+/// 委托 `unbound_updater_core::UpdaterEngine` 执行资产预检、校验、解压与 `bin/<exe>` + `templates/` 原子切换。
 fn execute_release_update<S: ReleaseSource, E: ArchiveExtractor>(
     source: S,
     extractor: E,
@@ -253,6 +323,11 @@ fn execute_release_update<S: ReleaseSource, E: ArchiveExtractor>(
     asset: &str,
     options: &Options,
 ) -> anyhow::Result<UpdateReport> {
+    let release = source
+        .fetch_release_by_tag(REPO, &target.to_tag())
+        .map_err(format_update_error)?;
+    ensure_required_assets(&release, &[asset, CHECKSUM_MANIFEST_NAME])?;
+
     let mut config = UpdateConfig::new(
         REPO,
         current.to_version_string(),
@@ -493,7 +568,7 @@ fn copy_dir(source: &Path, dest: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 委托 `pengj-updater` 的 `SingleBinary` 布局原子替换单个可执行文件副本并清理旧备份。
+/// 委托 `unbound-updater-core` 的 `SingleBinary` 布局原子替换单个可执行文件副本并清理旧备份。
 fn install_binary(source: &Path, dest: &Path) -> anyhow::Result<()> {
     let parent = dest
         .parent()
@@ -657,8 +732,9 @@ fn closing_hint() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use unbound_updater_core::{CHECKSUM_MANIFEST_NAME, ChecksumVerifier, sanitize_relative_path};
+    use crate::update::ASSET_PREFIX;
     use std::time::{SystemTime, UNIX_EPOCH};
+    use unbound_updater_core::{ChecksumVerifier, ReleaseAsset, sanitize_relative_path};
 
     struct TestDir(PathBuf);
 
@@ -686,6 +762,15 @@ mod tests {
 
     fn semver(raw: &str) -> SemVer {
         SemVer::parse(raw).unwrap_or_else(|err| panic!("无法解析版本号 {raw}: {err}"))
+    }
+
+    fn release_with_assets(tag: &str, asset_names: &[&str]) -> ReleaseMetadata {
+        let mut release = ReleaseMetadata::github(REPO, tag, false).expect("构造发布");
+        for name in asset_names {
+            let url = release.asset_url(name);
+            release = release.with_asset(ReleaseAsset::new(*name, url, 128));
+        }
+        release
     }
 
     fn default_options() -> Options {
@@ -754,7 +839,7 @@ mod tests {
         let payload = b"fake-bundle-v0.98.0".to_vec();
         let hash = ChecksumVerifier::compute_hex(&payload);
         let sums = format!("{hash}  {asset}\n");
-        let release = ReleaseMetadata::github(REPO, "v0.98.0", false).expect("构造发布");
+        let release = release_with_assets("v0.98.0", &[asset, CHECKSUM_MANIFEST_NAME]);
         let source = MemoryReleaseSource::new()
             .with_release(release.clone())
             .with_asset(release.asset_url(CHECKSUM_MANIFEST_NAME), sums.into_bytes())
@@ -806,7 +891,7 @@ mod tests {
             "{}  {asset}\n",
             "0000000000000000000000000000000000000000000000000000000000000000"
         );
-        let release = ReleaseMetadata::github(REPO, "v0.98.0", false).expect("构造发布");
+        let release = release_with_assets("v0.98.0", &[asset, CHECKSUM_MANIFEST_NAME]);
         let source = MemoryReleaseSource::new()
             .with_release(release.clone())
             .with_asset(release.asset_url(CHECKSUM_MANIFEST_NAME), sums.into_bytes())
@@ -847,7 +932,7 @@ mod tests {
         let payload = b"half-bundle".to_vec();
         let hash = ChecksumVerifier::compute_hex(&payload);
         let sums = format!("{hash}  {asset}\n");
-        let release = ReleaseMetadata::github(REPO, "v0.98.0", false).expect("构造发布");
+        let release = release_with_assets("v0.98.0", &[asset, CHECKSUM_MANIFEST_NAME]);
         let source = MemoryReleaseSource::new()
             .with_release(release.clone())
             .with_asset(release.asset_url(CHECKSUM_MANIFEST_NAME), sums.into_bytes())
@@ -875,6 +960,81 @@ mod tests {
             fs::read(layout.templates.join("layer.toml")).expect("旧模板未被覆盖"),
             b"old-tpl"
         );
+    }
+
+    #[test]
+    fn 目标发布缺少平台压缩包或校验清单时拒绝自更新() {
+        let dir = TestDir::new("pengj-self-update-missing-assets");
+        let layout = Layout::at(dir.path().to_path_buf());
+        fs::create_dir_all(layout.root.join("bin")).expect("创建 bin 目录");
+        fs::create_dir_all(&layout.templates).expect("创建旧 templates 目录");
+        fs::write(&layout.exe, b"old-cli").expect("写旧 CLI");
+        fs::write(layout.templates.join("layer.toml"), b"old-tpl").expect("写旧模板");
+
+        let asset = "pengj-templates-cli-linux-x86_64.tar.gz";
+        // 仅上传了压缩包，尚缺 SHA256SUMS.txt（典型发版编译窗口期）
+        let release_no_sums = release_with_assets("v0.99.0", &[asset]);
+        let source_no_sums = MemoryReleaseSource::new().with_release(release_no_sums);
+        let err = execute_release_update(
+            source_no_sums,
+            MemoryArchiveExtractor::new(),
+            &layout,
+            &semver("0.98.0"),
+            &semver("0.99.0"),
+            asset,
+            &default_options(),
+        )
+        .expect_err("缺少 SHA256SUMS.txt 必须拒绝下载");
+        assert!(
+            err.to_string().contains(CHECKSUM_MANIFEST_NAME),
+            "实际错误: {err}"
+        );
+
+        // 仅上传了 Windows 包和 SHA256SUMS.txt，尚缺 Linux 包
+        let release_no_linux = release_with_assets(
+            "v0.99.0",
+            &[
+                "pengj-templates-cli-windows-x86_64.zip",
+                CHECKSUM_MANIFEST_NAME,
+            ],
+        );
+        let source_no_linux = MemoryReleaseSource::new().with_release(release_no_linux);
+        let err = execute_release_update(
+            source_no_linux,
+            MemoryArchiveExtractor::new(),
+            &layout,
+            &semver("0.98.0"),
+            &semver("0.99.0"),
+            asset,
+            &default_options(),
+        )
+        .expect_err("缺少当前平台压缩包必须拒绝下载");
+        assert!(err.to_string().contains(asset), "实际错误: {err}");
+        assert_eq!(fs::read(&layout.exe).expect("旧 CLI 保持完整"), b"old-cli");
+    }
+
+    #[test]
+    fn 发现最新就绪版本时自动跳过发版中途缺资产版本() {
+        let linux_asset = "pengj-templates-cli-linux-x86_64.tar.gz";
+        let win_asset = "pengj-templates-cli-windows-x86_64.zip";
+        let v99_building = release_with_assets("v0.99.0", &[win_asset, CHECKSUM_MANIFEST_NAME]);
+        let v98_no_sums = release_with_assets("v0.98.0", &[linux_asset]);
+        let v97_ready = release_with_assets("v0.97.0", &[linux_asset, CHECKSUM_MANIFEST_NAME]);
+
+        let source = MemoryReleaseSource::new()
+            .with_release(v99_building)
+            .with_release(v98_no_sums)
+            .with_release(v97_ready);
+
+        let ready = source
+            .fetch_latest_ready_release(
+                REPO,
+                &VersionPolicy::stable(),
+                &[linux_asset, CHECKSUM_MANIFEST_NAME],
+            )
+            .expect("查询就绪版本不应报错")
+            .expect("应回退选中 v0.97.0");
+        assert_eq!(ready.tag, "v0.97.0");
     }
 
     #[test]
