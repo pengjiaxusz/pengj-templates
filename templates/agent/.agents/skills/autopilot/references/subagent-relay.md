@@ -12,7 +12,7 @@ Long contexts degrade model focus. The **main orchestrator agent (Commander)** m
   - **Fixed 5-State Receipt Enum**:
     - `OK`: Task completed and verification passed.
     - `NEED_DECISION`: Unresolved boundary or ambiguity encountered mid-flight; Reverse Check-in raised.
-    - `HANDOFF`: Mid-flight handoff threshold reached; handoff artifact persisted to `~/.cache/autopilot/<run-slug>/` for fresh successor.
+    - `HANDOFF`: Internal `subagent-relay` threshold reached; relay artifact persisted to `~/.cache/autopilot/<run-slug>/` for a fresh successor slot (internal subagent relay only—never confuse with user-initiated `.agents/skills/handoff/SKILL.md`).
     - `SPEC_INVALIDATED`: Primary code evidence refutes core Spec premises or breaks parallel contracts; plan-level hard rollback required.
     - `BLOCKED`: External hard blocker or safety redline hit.
   - **Fixed Receipt Fields**: Status code (`OK | NEED_DECISION | HANDOFF | SPEC_INVALIDATED | BLOCKED`), Commit/PR/Issue pointers written as **plain-text identifiers** (e.g., `owner/repo#2132`, never Markdown link syntax `[#2132](...)` which platform link rewriters can corrupt into `[invalid URL]`), one-line verification summary, blocker or decision point (omit if none), and detailed artifact/handoff path or plain URL. Whenever writing Markdown containing backticks to GitHub (PR/Issue bodies or comments), always use single-quoted heredocs (`cat <<'EOF'`) so backticks are never expanded by the shell. For `user-attachments` media URLs during visual closure, Commander MUST read raw bare URLs directly from the on-disk `visual-evidence.md` file or raw `visual-attach` CLI stdout (never copying URLs from subagent natural-language receipts).
@@ -97,12 +97,14 @@ Trigger thresholds, clean-boundary gating (`0` active background subagents), bar
 - Active/reusable slot IDs only if a PR still needs lightweight rebase/re-test or a `QA Shard Inspector` has remaining quota (e.g., `Worker-1 (QA Shard, 1/2)`; never list retired single-ticket slots or non-reusable roles)
 - Exact first action to take upon resume
 
-## 5. Standardized Handoff Artifact (Zero Repo Pollution)
+## 5. Standardized Internal Subagent-Relay Artifact (`subagent-relay`, Zero Repo Pollution)
 
-Write handoff notes, review reports, and research notes that need cross-subagent or cross-session consumption to a shared persistent directory outside the tracked repository workspace (e.g., `~/workspace/.agent-tmp/<spec>/` or `~/.cache/autopilot/<run-slug>/`; `%LOCALAPPDATA%\autopilot\<run-slug>\` on Windows — zero repo pollution) or post them directly as a Draft PR / Issue comment and pass the URL, ensuring every successor across isolated containers/sandboxes can read them reliably (avoiding container-local `/tmp/*.md` broken links); strip all secrets/tokens.
+> **Strict Boundary**: This section applies **only** to internal Commander ↔ subagent bounded-context relay (`subagent-relay`). Whenever the **user** initiates a cross-session handoff ("handoff", "hand off", "pass to the next agent"), do **not** use local `~/.cache/autopilot/` files—immediately switch to `.agents/skills/handoff/SKILL.md` (PR-first handoff + PR/Issue comment + 3–5 line baton-pass prompt) and do **not** emit `AUTOPILOT_CONTINUE`.
+
+Write internal `subagent-relay` notes, review reports, and research notes that need cross-subagent consumption to a shared persistent directory outside the tracked repository workspace (e.g., `~/workspace/.agent-tmp/<spec>/` or `~/.cache/autopilot/<run-slug>/`; `%LOCALAPPDATA%\autopilot\<run-slug>\` on Windows — zero repo pollution) or post them directly as a Draft PR / Issue comment and pass the URL, ensuring every successor across isolated containers/sandboxes can read them reliably (avoiding container-local `/tmp/*.md` broken links); strip all secrets/tokens.
 
 ```markdown
-# Handoff: <task / ticket / repo name>
+# Subagent Relay: <task / ticket / repo name>
 
 ## Pointer State
 - Repo & Branch: `<org/repo>` @ `<branch>` (HEAD `<sha>`)
@@ -140,7 +142,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
   - **固定 5 态回执枚举**：
     - `OK`：任务完成且验收通过；
     - `NEED_DECISION`：执行中遇未决边界/歧义，发起反向请示；
-    - `HANDOFF`：命中事中接力阈值，已按规范落盘交接文件至 `~/.cache/autopilot/<run-slug>/` 待换新接力；
+    - `HANDOFF`：命中内部 `subagent-relay` 事中接力阈值，已按规范落盘接力文件至 `~/.cache/autopilot/<run-slug>/` 待换新槽位接力（仅限内部子代理接力，严禁与用户主动 `.agents/skills/handoff/SKILL.md` 混用）；
     - `SPEC_INVALIDATED`：一手代码实证推翻 Spec 核心前提或并行契约，触发计划级硬回退；
     - `BLOCKED`：命中外部硬阻断或安全红线。
   - **固定回执字段**：状态码（`OK | NEED_DECISION | HANDOFF | SPEC_INVALIDATED | BLOCKED`）、以**纯文本标识符**书写的 Commit/PR/Issue 指针（如 `owner/repo#2132`，严禁使用可能被平台链接改写器损坏为 `[invalid URL]` 的 Markdown 链接语法 `[#2132](...)`）、验证结果一句话、阻塞或需决策点（无则省略）、详细产物/交接落盘路径或纯文本 URL。向 GitHub 写入含反引号的 Markdown（PR/Issue 正文或评论）时，一律使用单引号 heredoc（`cat <<'EOF'`），防止反引号被 Shell 展开。视觉收口阶段涉及 `user-attachments` 媒体链接时，Commander 必须直接从磁盘 `visual-evidence.md` 文件或原始 `visual-attach` CLI stdout 读取裸 URL 作为唯一真源（严禁从子代理自然语言回执复制链接）。
@@ -225,12 +227,14 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 - 仅记录尚需对本 PR 做轻量变基/补测或在额度内的 `QA Shard Inspector` 槽位 ID（例如 `Worker-1 (QA Shard, 1/2)`；已退休的单工单槽位及禁复用角色严禁列为可复用）
 - 恢复后首步精确动作
 
-## 5. 标准化交接载体（零仓库污染）
+## 5. 标准化内部子代理接力载体（`subagent-relay`，零仓库污染）
 
-需要跨子代理或跨会话消费的报告、审查清单与交接文件，优先写入共享持久化、仓库工作区外的统一临时目录（如 `~/workspace/.agent-tmp/<spec>/` 或 `~/.cache/autopilot/<run-slug>/`；Windows 为 `%LOCALAPPDATA%\autopilot\<run-slug>\`，零仓库污染），或直接作为 Draft PR / Issue 评论发布并传递 URL，确保独立容器/沙箱内的继任者稳定可读（避免独立容器 `/tmp/*.md` 跨沙箱断链），并严格脱敏（零 Token/密钥）：
+> **严格边界**：本节**仅适用于** Commander ↔ 内部子代理之间的有界上下文接力（`subagent-relay`）。每当**用户主动要求跨会话交接**（如“交接 / 开始交接 / handoff / 让下一个 agent 接手”）时，**严禁**走本地 `~/.cache/autopilot/` 落盘——必须立即中断并执行 `.agents/skills/handoff/SKILL.md`（PR 优先 + PR/Issue 评论 + 3–5 行接棒提示词），且完成后**禁止**输出 `AUTOPILOT_CONTINUE`。
+
+需要跨子代理消费的内部 `subagent-relay` 接力笔记、审查清单与调研报告，优先写入共享持久化、仓库工作区外的统一临时目录（如 `~/workspace/.agent-tmp/<spec>/` 或 `~/.cache/autopilot/<run-slug>/`；Windows 为 `%LOCALAPPDATA%\autopilot\<run-slug>\`，零仓库污染），或直接作为 Draft PR / Issue 评论发布并传递 URL，确保独立容器/沙箱内的继任者稳定可读（避免独立容器 `/tmp/*.md` 跨沙箱断链），并严格脱敏（零 Token/密钥）：
 
 ```markdown
-# Handoff: <任务 / 工单 / 仓库名>
+# Subagent Relay: <任务 / 工单 / 仓库名>
 
 ## 状态指针
 - 仓库与分支：`<org/repo>` @ `<branch>`（HEAD `<sha>`）
