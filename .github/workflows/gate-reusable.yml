@@ -52,6 +52,11 @@ on:
         required: false
         type: boolean
         default: false
+      check_cargo_lock:
+        description: "是否在 Cargo.toml / Cargo.lock / 子模块变更时校验 Cargo.lock 一致性（cargo metadata --locked）"
+        required: false
+        type: boolean
+        default: true
       rust_toolchain:
         description: "执行 rustfmt 检查时使用的 Rust 工具链"
         required: false
@@ -96,24 +101,34 @@ jobs:
           base="${GATE_BASE:-}"
           has_hakari=false
           [ -f .config/hakari.toml ] && has_hakari=true
+          has_cargo_lock=false
+          [ -f Cargo.lock ] && has_cargo_lock=true
           if printf '%s' "$base" | grep -qE '^0+$' || [ -z "$base" ] || ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; then
             echo "code_changed=true" >> "$GITHUB_OUTPUT"
             echo "hakari_check_needed=$has_hakari" >> "$GITHUB_OUTPUT"
+            echo "lock_check_needed=$has_cargo_lock" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only "$base"..HEAD 2>/dev/null || true)
           if [ -z "$changed" ]; then
             echo "code_changed=false" >> "$GITHUB_OUTPUT"
             echo "hakari_check_needed=false" >> "$GITHUB_OUTPUT"
+            echo "lock_check_needed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           code_changed=false
           hakari_touched=false
+          lock_touched=false
           while IFS= read -r file; do
             [ -z "$file" ] && continue
             case "$file" in
               Cargo.toml|*/Cargo.toml|Cargo.lock|.config/hakari.toml|submodules/*)
                 hakari_touched=true
+                ;;
+            esac
+            case "$file" in
+              Cargo.toml|*/Cargo.toml|Cargo.lock|submodules/*)
+                lock_touched=true
                 ;;
             esac
             case "$file" in
@@ -136,6 +151,11 @@ jobs:
             echo "hakari_check_needed=true" >> "$GITHUB_OUTPUT"
           else
             echo "hakari_check_needed=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$has_cargo_lock" = "true" ] && [ "$lock_touched" = "true" ]; then
+            echo "lock_check_needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "lock_check_needed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: 安装 pengj-templates-cli
@@ -488,12 +508,37 @@ jobs:
           fi
           exit "$status"
 
-      - name: 安装 Rustfmt 工具链
-        if: inputs.check_rust_fmt && steps.changes.outputs.code_changed == 'true'
+      - name: 安装 Rust 工具链
+        if: (inputs.check_rust_fmt && steps.changes.outputs.code_changed == 'true') || (inputs.check_cargo_lock && steps.changes.outputs.lock_check_needed == 'true')
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ inputs.rust_toolchain }}
           components: rustfmt
+
+      - name: 校验 Cargo.lock 一致性（cargo metadata --locked）
+        if: inputs.check_cargo_lock && steps.changes.outputs.lock_check_needed == 'true'
+        run: |
+          set +e
+          err_file=$(mktemp)
+          cargo metadata --locked --format-version 1 >/dev/null 2>"$err_file"
+          status=$?
+          set -e
+          if [ -s "$err_file" ]; then
+            cat "$err_file"
+          fi
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## Cargo.lock 一致性校验未通过"
+              echo ""
+              echo '```'
+              cat "$err_file"
+              echo '```'
+              echo ""
+              echo '请在本地执行 `cargo metadata --format-version 1 >/dev/null` 或在云端热机执行 `devbox lock-sync` 更新并提交 `Cargo.lock`。'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          rm -f "$err_file"
+          exit "$status"
 
       - name: 检查 Rust 代码格式（cargo fmt --all -- --check）
         if: inputs.check_rust_fmt && steps.changes.outputs.code_changed == 'true'
