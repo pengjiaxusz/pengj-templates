@@ -54,7 +54,7 @@ Never let a single subagent drag on until its context bloats, never exhaust suba
     - `Fixer`: **same-PR multi-round reuse via `send_message`** across review/CI fix rounds and lightweight `rebase`/re-test on its *own current PR* (retire once the PR merges or hits a forced handoff trigger).
     - `QA Shard Inspector`: **<= 2 lightweight QA shard batches** (retire after 1 batch if it hit deep troubleshooting or large logs).
     - Maintain at most **4–5 concurrent active slots** per wave (`Worker-1..4`) so token cost stays bounded and parallel waves stay fast.
-    - **Single-Turn Subagent Count Soft Warning (8–9 Subagents) & Downstream Wave-Boundary Rule**: Track total subagents spawned in the current turn; once the turn reaches **8–9 subagents**—or right after an upstream merge when **>= 7 subagents** have already been dispatched in the current turn and **>= 2 downstream repositories** remain—immediately stop opening new waves, cleanly close the active wave, externalize the checkpoint, and emit `AUTOPILOT_CONTINUE:<step_fingerprint>` so the downstream wave runs cleanly in a fresh turn before hitting the 10-subagent hard limit. To stay well inside the `<= 10` subagent budget, merge cross-repo read-only reconnaissance into **1 dual-repo `Scout`**, and allow the original `Implementer` or `Downstream Propagator` to handle their own PR's review fixes via `send_message` (reserving fresh slots for `Griller`, `Planner`, and `Reviewer`).
+    - **Single-Turn Subagent Count Soft Warning (8–9 Subagents) & Downstream Wave-Boundary Rule**: Track total subagents spawned in the current turn; once the turn reaches **8–9 subagents**—or right after an upstream merge when **>= 7 subagents** have already been dispatched in the current turn and **>= 2 downstream repositories** remain—immediately stop opening new waves, cleanly close the active wave, externalize the checkpoint, and emit `【auto-resume: <step_fingerprint>】` so the downstream wave runs cleanly in a fresh turn before hitting the 10-subagent hard limit. To stay well inside the `<= 10` subagent budget, merge cross-repo read-only reconnaissance into **1 dual-repo `Scout`**, and allow the original `Implementer` or `Downstream Propagator` to handle their own PR's review fixes via `send_message` (reserving fresh slots for `Griller`, `Planner`, and `Reviewer`).
     - **Strictly Non-Reusable Roles (Always Fresh Context)**: `Scout`/`Researcher`, `Griller`, `Evaluator`, `Prototyper`, `Planner`, `Reviewer`, `Merger` (retires after its single wave merge), and **`Downstream Propagator` (strictly 1 repo = 1 fresh context to eliminate public/private cross-repo context bleed and privacy leaks)**.
   - Keep QA sharding within **3–5 serial batches** and bundle same-crate / same-`giant_file_locks` / same-config-family micro-fixes into 1 ticket per `to-tickets`.
 - **Mandatory Pre-Push Rebase & Main-Drift Conflict Relay**:
@@ -90,16 +90,16 @@ Never let a single subagent drag on until its context bloats, never exhaust suba
 
 ## 4. External Checkpoint Schema (Wave-Boundary Resume)
 
-Trigger thresholds, clean-boundary gating (`0` active background subagents), bare bi-state sentinel rules (`AUTOPILOT_CONTINUE:<step_fingerprint>` / `AUTOPILOT_DONE`), and watchdog behavior are defined in `autopilot/SKILL.md`. Persist the checkpoint to a primary Spec Issue comment or `~/.cache/autopilot/<run-slug>/checkpoint.md` with these exact fields:
+Trigger thresholds, clean-boundary gating (`0` active background subagents), bare bi-state sentinel rules (`【auto-resume: <step_fingerprint>】` / `【auto-finished】`), and watchdog behavior are defined in `autopilot/SKILL.md`. Persist the checkpoint to a primary Spec Issue comment or `~/.cache/autopilot/<run-slug>/checkpoint.md` with these exact fields:
 - Primary Spec `#N`, merged PRs, and closed tickets so far
 - Remaining pending tickets for the next wave (with blocking edges)
-- `spec_invalidated_count: <0|1|2>` (persisted across `AUTOPILOT_CONTINUE` turns to enforce the 2-rollback anti-thrashing guardrail)
+- `spec_invalidated_count: <0|1|2>` (persisted across `【auto-resume: ...】` turns to enforce the 2-rollback anti-thrashing guardrail)
 - Active/reusable slot IDs only if a PR still needs lightweight rebase/re-test or a `QA Shard Inspector` has remaining quota (e.g., `Worker-1 (QA Shard, 1/2)`; never list retired single-ticket slots or non-reusable roles)
 - Exact first action to take upon resume
 
 ## 5. Standardized Internal Subagent-Relay Artifact (`subagent-relay`, Zero Repo Pollution)
 
-> **Strict Boundary**: This section applies **only** to internal Commander ↔ subagent bounded-context relay (`subagent-relay`). Whenever the **user** initiates a cross-session handoff ("handoff", "hand off", "pass to the next agent"), do **not** use local `~/.cache/autopilot/` files—immediately switch to `.agents/skills/handoff/SKILL.md` (PR-first handoff + PR/Issue comment + 3–5 line baton-pass prompt) and do **not** emit `AUTOPILOT_CONTINUE`.
+> **Strict Boundary**: This section applies **only** to internal Commander ↔ subagent bounded-context relay (`subagent-relay`). Whenever the **user** initiates a cross-session handoff ("handoff", "hand off", "pass to the next agent"), do **not** use local `~/.cache/autopilot/` files—immediately switch to `.agents/skills/handoff/SKILL.md` (PR-first handoff + PR/Issue comment + 3–5 line baton-pass prompt) and do **not** emit `【auto-resume: ...】`.
 
 Write internal `subagent-relay` notes, review reports, and research notes that need cross-subagent consumption to a shared persistent directory outside the tracked repository workspace (e.g., `~/workspace/.agent-tmp/<spec>/` or `~/.cache/autopilot/<run-slug>/`; `%LOCALAPPDATA%\autopilot\<run-slug>\` on Windows — zero repo pollution) or post them directly as a Draft PR / Issue comment and pass the URL, ensuring every successor across isolated containers/sandboxes can read them reliably (avoiding container-local `/tmp/*.md` broken links); strip all secrets/tokens.
 
@@ -184,7 +184,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
     - `Fixer`：**同 PR 多轮审查/CI 修复与轻量 `rebase`/补测默认经 `send_message` 复用**（直至本 PR 合并或命中强制接力触发线后退休）；
     - `QA Shard Inspector`：连续完成 **≤ 2 个轻量 QA 分片批次**后退休（若单批触发深度排错或大日志则 `1/1` 即退）；
     - 每波并发活跃槽位控制在 **4–5 个**（如 `Worker-1..4`），兼顾并发吞吐与低 Token 成本。
-    - **单回合子代理数软预警（8–9 个子代理）与下游波次边界规则**：主代理持续计数本回合累计拉起的子代理总数；一旦达到 **8–9 个**——或上游合入后本回合已派发 **>= 7 个子代理**且仍有 **>= 2 个下游仓库**待级联——立即停止开启新波次，先干净收口当前波次、外置检查点并输出 `AUTOPILOT_CONTINUE:<step_fingerprint>`，让下游波次在新回合干净执行，避免撞上 10 个子代理硬上限。在 `<= 10` 子代理预算下，将跨仓只读侦察合并为 **1 个双仓 `Scout`**，并允许原 `Implementer` / `Downstream Propagator` 通过 `send_message` 直接承接本人 PR 的审查修复（把全新槽位优先留给 `Griller`、`Planner` 与 `Reviewer`）。
+    - **单回合子代理数软预警（8–9 个子代理）与下游波次边界规则**：主代理持续计数本回合累计拉起的子代理总数；一旦达到 **8–9 个**——或上游合入后本回合已派发 **>= 7 个子代理**且仍有 **>= 2 个下游仓库**待级联——立即停止开启新波次，先干净收口当前波次、外置检查点并输出 `【自动续跑：<步骤指纹>】`，让下游波次在新回合干净执行，避免撞上 10 个子代理硬上限。在 `<= 10` 子代理预算下，将跨仓只读侦察合并为 **1 个双仓 `Scout`**，并允许原 `Implementer` / `Downstream Propagator` 通过 `send_message` 直接承接本人 PR 的审查修复（把全新槽位优先留给 `Griller`、`Planner` 与 `Reviewer`）。
     - **严禁跨任务/跨仓复用角色（每次全新上下文）**：`Scout`/`Researcher`、`Griller`、`Evaluator`、`Prototyper`、`Planner`、`Reviewer`、`Merger`（单波合并后即退），以及 **`Downstream Propagator`（严格 1 仓 1 全新上下文，杜绝公私仓上下文串台与隐私泄露）**。
   - QA 分片严格控制在 **3–5 批**，同 crate / 同 `giant_file_locks` / 同类配置文件的小改动按 `to-tickets` 合包为 1 张工单。
 - **推送前强制 `rebase` 与主干漂移冲突回派**：
@@ -220,16 +220,16 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 
 ## 4. 外置检查点字段清单（波次边界续跑）
 
-软预算触发线、零活跃子代理边界、末行二态哨兵（`AUTOPILOT_CONTINUE:<step_fingerprint>` / `AUTOPILOT_DONE`）及看门狗契约见 `autopilot/SKILL.md`。外置检查点写入主 Spec Issue 评论或 `~/.cache/autopilot/<run-slug>/checkpoint.md`，必须包含以下字段：
+软预算触发线、零活跃子代理边界、末行二态哨兵（`【自动续跑：<步骤指纹>】` / `【自动托管完成】`）及看门狗契约见 `autopilot/SKILL.md`。外置检查点写入主 Spec Issue 评论或 `~/.cache/autopilot/<run-slug>/checkpoint.md`，必须包含以下字段：
 - 主 Spec 编号、已合并 PR 与已关工单列表
 - 下一波待派工单及阻塞关系
-- `spec_invalidated_count: <0|1|2>`（随 `AUTOPILOT_CONTINUE` 跨回合持久化，强制落实 2 次防抖动上限）
+- `spec_invalidated_count: <0|1|2>`（随 `【自动续跑：...】` 跨回合持久化，强制落实 2 次防抖动上限）
 - 仅记录尚需对本 PR 做轻量变基/补测或在额度内的 `QA Shard Inspector` 槽位 ID（例如 `Worker-1 (QA Shard, 1/2)`；已退休的单工单槽位及禁复用角色严禁列为可复用）
 - 恢复后首步精确动作
 
 ## 5. 标准化内部子代理接力载体（`subagent-relay`，零仓库污染）
 
-> **严格边界**：本节**仅适用于** Commander ↔ 内部子代理之间的有界上下文接力（`subagent-relay`）。每当**用户主动要求跨会话交接**（如“交接 / 开始交接 / handoff / 让下一个 agent 接手”）时，**严禁**走本地 `~/.cache/autopilot/` 落盘——必须立即中断并执行 `.agents/skills/handoff/SKILL.md`（PR 优先 + PR/Issue 评论 + 3–5 行接棒提示词），且完成后**禁止**输出 `AUTOPILOT_CONTINUE`。
+> **严格边界**：本节**仅适用于** Commander ↔ 内部子代理之间的有界上下文接力（`subagent-relay`）。每当**用户主动要求跨会话交接**（如“交接 / 开始交接 / handoff / 让下一个 agent 接手”）时，**严禁**走本地 `~/.cache/autopilot/` 落盘——必须立即中断并执行 `.agents/skills/handoff/SKILL.md`（PR 优先 + PR/Issue 评论 + 3–5 行接棒提示词），且完成后**禁止**输出 `【自动续跑：...】`。
 
 需要跨子代理消费的内部 `subagent-relay` 接力笔记、审查清单与调研报告，优先写入共享持久化、仓库工作区外的统一临时目录（如 `~/workspace/.agent-tmp/<spec>/` 或 `~/.cache/autopilot/<run-slug>/`；Windows 为 `%LOCALAPPDATA%\autopilot\<run-slug>\`，零仓库污染），或直接作为 Draft PR / Issue 评论发布并传递 URL，确保独立容器/沙箱内的继任者稳定可读（避免独立容器 `/tmp/*.md` 跨沙箱断链），并严格脱敏（零 Token/密钥）：
 
