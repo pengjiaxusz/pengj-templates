@@ -171,6 +171,8 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(gate.contains("docs/migrations/"));
     assert!(gate.contains(".pengj-templates/migrations.toml"));
     assert!(gate.contains("skip-migration"));
+    assert!(gate.contains("check_cargo_lock:"));
+    assert!(gate.contains("cargo metadata --locked"));
 
     let cleanup = std::fs::read_to_string(wf_dir.join("cache-cleanup-reusable.yml"))
         .expect("缺少 cache-cleanup-reusable.yml");
