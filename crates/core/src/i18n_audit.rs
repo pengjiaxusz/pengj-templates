@@ -126,8 +126,18 @@ pub fn is_machine_owned(path: &str) -> bool {
     )
 }
 
+/// 单源参考技能豁免：`ui-design` 的 `L0-fundamentals` 为上游英文通用设计原则，
+/// `L1`–`L3` 与路由表为中文规范真源，按原文保留以避免语义失真与无意义的双语拷贝。
+fn is_exempt_reference_skill(path: &str) -> bool {
+    let p = path.replace('\\', "/");
+    p.starts_with(".agents/skills/ui-design/")
+}
+
 /// 检查单个文本文件。返回 `None` 表示合规。
 fn check_file(path: &str, text: &str, lang: Lang) -> Option<Finding> {
+    if is_exempt_reference_skill(path) {
+        return None;
+    }
     let han = contains_han(text);
     let violating = match lang {
         Lang::En => han,
