@@ -187,11 +187,15 @@ fn release_manual_reusable_enforces_dry_run_draft_delta_and_packaging_hooks() {
     let content =
         std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
 
-    // dry_run 与 draft 保护契约
+    // dry_run 与 Draft -> Preview -> Latest 三阶段生命周期契约
     assert!(content.contains("if: ${{ !inputs.dry_run }}"));
     assert!(content.contains("if: ${{ inputs.dry_run }}"));
-    assert!(content.contains("EXTRA_ARGS+=(--draft)"));
+    assert!(content.contains("EXTRA_ARGS=(--draft)"));
     assert!(content.contains("CHECKOUT_REF=\"${INPUT_TARGET_REF:-$DEFAULT_SHA}\""));
+    assert!(content.contains(
+        "gh release edit \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --draft=false --prerelease"
+    ));
+    assert!(content.contains("gh release edit \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --draft=false --prerelease=false --latest"));
     assert!(content.contains("uses: actions/upload-artifact@v7"));
     assert!(content.contains("uses: actions/download-artifact@v7"));
     assert!(content.contains("release-dry-run-${{ needs.prepare-release.outputs.tag_name }}"));
