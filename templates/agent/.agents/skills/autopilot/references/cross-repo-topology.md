@@ -3,6 +3,19 @@
 
 Treat all accessible repositories across the user's personal account and organizations as **one unified engineering ecosystem**.
 
+## 0. Event-Driven Urgency Classifier & Deferred Accumulation (Zero Cron, Zero Manual Trigger)
+
+Not every upstream merge warrants an immediate full-fleet cascade. Classify every upstream merge automatically before cascading:
+1. **Immediate Full Cascade (Push Now)**: Mandatory when ANY of the following holds:
+   - Breaking API/schema/template changes or sentinel/protocol changes that downstream consumers must adopt immediately;
+   - Cross-repo bug fixes, CI/gate blockers, security/privacy fixes, or high-impact workflow rules with immediate value;
+   - Zero-cost fast-forward fork syncs (`ci-worker`);
+   - **Accumulation Auto-Flush triggered**: deferred upstream commits since the last full cascade have reached **>= 5 commits** OR **>= 14 days**.
+2. **Deferred Accumulation (Hold Upstream, No Immediate Cascade)**: Minor wording/prompt polish, niche skill tweaks, docs/comments, or 100% backward-compatible additive helpers with no urgent consumer. Stop cleanly after merging upstream—these commits accumulate naturally on upstream's default branch and are absorbed automatically via **3 zero-cron, zero-manual events**:
+   - **Lazy Pull on Touch**: Whenever any cloud agent enters a downstream repo to work, it checks if templates/skills lag upstream and syncs them cleanly on entry (keeping the single-repo sync branch lock `chore/upstream-sync` to avoid multi-agent collisions, and never mixing unrelated library bumps into feature PRs).
+   - **Piggyback on Next Immediate Cascade**: The next high-impact upstream cascade naturally carries all accumulated upstream commits in one pass.
+   - **Accumulation Auto-Flush**: Once accumulated deferred commits hit **>= 5 commits** or **>= 14 days**, the current upstream merge automatically upgrades to an Immediate Full Cascade.
+
 ## 1. Dynamic Repository Discovery & Mandatory DAG Reconciliation Table
 
 Whenever an upstream change lands on its default branch (template updates, shared library/subrepo API changes, or shared CI/tooling changes):
@@ -25,7 +38,7 @@ node .agents/skills/autopilot/scripts/discover-dependents.mjs --upstream <owner/
 
 ## 2. Cascading Update, Migration Consumption & Breaking Adaptation Rules
 
-- **Mandatory Zero-Omission DAG Reconciliation Gate**: Every impacted active repository listed in the `discover-dependents.mjs` DAG Reconciliation Table MUST be upgraded, verified green, and merged to its default branch—or explicitly recorded in the reconciliation table with a concrete exemption reason—before the orchestrator may emit `AUTOPILOT_DONE`.
+- **Mandatory Zero-Omission DAG Reconciliation Gate**: Every impacted active repository listed in the `discover-dependents.mjs` DAG Reconciliation Table MUST be upgraded, verified green, and merged to its default branch—or explicitly recorded in the reconciliation table with a concrete exemption reason—before the orchestrator may emit `【auto-finished】`.
 - **Upstream First, Zero Downstream Compat Debt**: Land and verify the upstream repository on its default branch first (with sharded `docs/migrations/YYYY-MM-DD-<slug>.md` entries for public API/new-system changes). Never add temporary compatibility shims in upstream just to delay downstream updates.
 - **Interface-Ready Pipeline Pre-warm**: Once upstream core public interfaces/schemas stabilize on the integration branch (e.g. only independent UI tail tickets or final remote checks remain), Commander may pre-warm downstream isolated branches and read-only adaptation prep; as soon as upstream advances its default branch, bump submodule/dependencies immediately to eliminate pure cross-repo serial wait.
 - **Mutual Dependency Cycle Breaking (Source vs. Release Binary)**: When a source dependency and a release-binary dependency form a directed cycle (e.g., Repo B depends on Repo A by source, while Repo A's packaging workflow pins Repo B's release binary), break the cycle strictly in topological order: upgrade and release the source consumer (Repo B) first, then bump Repo A's packaging pin with `[skip-migration: <reason>]` so packaging-only updates terminate the cascade without infinite loops.
@@ -66,6 +79,19 @@ If a pain point originates in a **private** downstream application repo and requ
 
 将当前凭证可访问的个人账号及全部组织下的关联仓库视为**同一个完整工程整体**。
 
+## 0. 事件驱动上游自动分级与延迟累积同步（零定时、零人工操心）
+
+并非每次上游微小合入都需要立刻全网大同步。上游合入默认分支后，先按客观信号自动分级：
+1. **立即全网同步（高价值 / 必须立刻生效）**：命中以下任一条即刻按下方 DAG 全拓扑级联——
+   - 破坏性 API/Schema/模板改动，或哨兵/核心协议变更；
+   - 跨仓 Bug 修复、CI/门禁阻塞修复、安全/隐私修复，或立刻见效的高价值核心规则；
+   - `ci-worker` 这类近零成本快进同步；
+   - **触发满载自动发车**：距上次全网同步以来，上游累积的延迟改动已满 **≥ 5 笔** 或已超过 **14 天**。
+2. **延迟累积（效果慢 / 非紧急，暂不发全网级联）**：纯文案润色、边缘技能微调、注释/文档整理或 100% 向前兼容且无下游急需的新增辅助能力。上游合入后原地结束，积压改动靠 **3 个自然事件自动消化**（不依赖定时任务，也不用人提醒）：
+   - **进仓顺手拉（Lazy Pull on Touch）**：任何云端 Agent 进入下游仓干活时，自动 1 秒检测模板/技能是否落后上游，落后则顺手同步（统一使用单仓固定同步分支 `chore/upstream-sync` 防多 Agent 撞车；业务依赖库仍严守不污染当前功能 PR 的红线）。
+   - **搭顺风车（Piggyback）**：下一次高价值改动触发全网同步时，前面攒下的所有慢改动天然随上游最新代码一把带下去。
+   - **满载自动发车（Auto-Flush）**：一旦积压满 **5 笔** 或满 **14 天**，当前这一次上游合入自动升级为立即全网同步，一把清账。
+
 ## 1. 全账号动态仓库发现与强制 DAG 清账表
 
 每当上游仓库合入默认分支（包括 `pengj-templates` 模板变更、公共基础库/子仓 API 破坏性变更、或共享 CI/工具链升级）：
@@ -88,7 +114,7 @@ node .agents/skills/autopilot/scripts/discover-dependents.mjs --upstream <owner/
 
 ## 2. 级联更新、迁移账本消费与破坏性适配规则
 
-- **防漏清账硬门禁**：`discover-dependents.mjs` 生成的 DAG 级联清账表中列出的**全部受影响活跃仓库**，必须全部完成升级、验绿并直合默认分支（或在清账表中显式记录具体豁免理由），否则严禁结案输出 `AUTOPILOT_DONE`。
+- **防漏清账硬门禁**：`discover-dependents.mjs` 生成的 DAG 级联清账表中列出的**全部受影响活跃仓库**，必须全部完成升级、验绿并直合默认分支（或在清账表中显式记录具体豁免理由），否则严禁结案输出 `【自动托管完成】`。
 - **上游先行、零下游兼容债**：上游先验绿合入默认分支（涉及公开 API/新系统变动须同步落盘分片 `docs/migrations/YYYY-MM-DD-<slug>.md`）；绝不在上游为了照顾下游而写临时兼容壳。
 - **跨仓流水线预热（Interface-Ready Pre-warm）**：当上游核心公开接口/Schema 已在集成分支稳定（例如上游仅剩独立 UI 尾单或远程收尾阶段）时，允许提前拉起下游仓库的隔离分支与只读适配调研准备；上游默认分支一推进，立即 bump submodule/依赖并直接运行适配实现与验收，消除纯粹的跨仓串行等待窗口。
 - **源码↔二进制互依环打破协议**：当源码依赖与发布二进制依赖形成有向环（如 B 仓源码依赖 A 仓，而 A 仓打包工作流锁定 B 仓的 Release 二进制）时，严格按拓扑序先升并发布源码消费方（B 仓），再升级 A 仓打包版本锁定，并在 A 仓纯打包 PR 中携带 `[skip-migration: <具体理由>]` 终结级联，杜绝无限循环。
