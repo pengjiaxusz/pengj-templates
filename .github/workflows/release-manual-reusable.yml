@@ -413,15 +413,29 @@ jobs:
           sparse-checkout-cone-mode: false
           path: .pengj-release-tools
           persist-credentials: false
-      - name: 安装 Rust 工具链（项目锁定）
-        if: ${{ hashFiles('rust-toolchain.toml', 'rust-toolchain') != '' }}
+      - name: 解析目标 Rust 工具链通道
+        id: resolve_toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          CHANNEL="stable"
+          if [ -f rust-toolchain.toml ]; then
+            PARSED="$(sed -nE 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' rust-toolchain.toml | head -n 1)"
+            if [ -n "$PARSED" ]; then
+              CHANNEL="$PARSED"
+            fi
+          elif [ -f rust-toolchain ]; then
+            PARSED="$(head -n 1 rust-toolchain | tr -d '[:space:]')"
+            if [ -n "$PARSED" ]; then
+              CHANNEL="$PARSED"
+            fi
+          fi
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "Resolved Rust toolchain channel: $CHANNEL"
+      - name: 安装 Rust 工具链
         uses: dtolnay/rust-toolchain@master
         with:
-          targets: ${{ matrix.rust_target }}${{ matrix.gui_target && matrix.gui_target != matrix.rust_target && format(',{0}', matrix.gui_target) || '' }}
-      - name: 安装 Rust 工具链（默认稳定版）
-        if: ${{ hashFiles('rust-toolchain.toml', 'rust-toolchain') == '' }}
-        uses: dtolnay/rust-toolchain@stable
-        with:
+          toolchain: ${{ steps.resolve_toolchain.outputs.channel }}
           targets: ${{ matrix.rust_target }}${{ matrix.gui_target && matrix.gui_target != matrix.rust_target && format(',{0}', matrix.gui_target) || '' }}
       - name: 安装 Linux 链接与交叉构建依赖
         if: runner.os == 'Linux'
