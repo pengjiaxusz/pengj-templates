@@ -7,6 +7,9 @@
 //!   子进程不占父进程的 stdin/stdout/stderr，父进程退出后它照样跑完并写回结果，
 //!   于是检查结果永远服务于「下一次运行」；本次命令一秒都不等网络。
 //!   这也是 npm/update-notifier、deno、uv 一类工具的共同做法。
+//! - **资产就绪校验**：通过 GitHub `/releases?per_page=20` 拉取发布列表，借助
+//!   `unbound-updater-core` 校验当前平台压缩包与 `SHA256SUMS.txt` 均真实存在于
+//!   Release 的 `assets` 列表中，避免发版编译中途误报有更新或 404 报错。
 //! - **节流**：默认 24 小时才真正联网一次（`PENGJ_UPDATE_CHECK_INTERVAL` 可改），
 //!   所以命令用得多也不会反复发请求；提示本身同样最多每天一次。
 //! - **安静**：提示只在 stderr 是终端时出现——管道、脚本、AI agent 调用看不到噪音，
@@ -33,12 +36,20 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use unbound_updater_core::{
+    CHECKSUM_MANIFEST_NAME, PlatformTarget, ReleaseMetadata, VersionPolicy,
+    parse_github_releases_json,
+};
 
 /// 当前编译进二进制的版本号（release-please 写入 `Cargo.toml`）。
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPO: &str = "pengjiaxusz/pengj-templates";
-const API_URL: &str = "https://api.github.com/repos/pengjiaxusz/pengj-templates/releases/latest";
-const REDIRECT_URL: &str = "https://github.com/pengjiaxusz/pengj-templates/releases/latest";
+/// 发布压缩包资产前缀（与 release.yml 保持一致）。
+pub(crate) const ASSET_PREFIX: &str = "pengj-templates-cli";
+const RELEASES_API_URL: &str =
+    "https://api.github.com/repos/pengjiaxusz/pengj-templates/releases?per_page=20";
+const RELEASE_TAG_API_PREFIX: &str =
+    "https://api.github.com/repos/pengjiaxusz/pengj-templates/releases/tags";
 const STATE_FILE: &str = "update-check.json";
 const USER_AGENT: &str = concat!("pengj-templates-cli/", env!("CARGO_PKG_VERSION"));
 
@@ -302,7 +313,7 @@ fn notice_due(state: &State, now: u64, latest: &Version, interval: Duration) -> 
 }
 
 // ---------------------------------------------------------------------------
-// 联网取版本
+// 联网取版本与资产校验
 // ---------------------------------------------------------------------------
 
 /// 联网代理：`self update` 要下载几十 MB 的便携包，公司网络/代理环境下
@@ -339,24 +350,93 @@ pub(crate) fn agent(timeout: Duration) -> ureq::Agent {
     builder.build()
 }
 
-/// 取最新正式版版本号。
-///
-/// 主路径是 GitHub API（结构化 JSON、一次请求）；限流或被墙时退到
-/// `/releases/latest` 的 302 跳转（从最终 URL 的 `/tag/vX.Y.Z` 里读版本，
-/// 不占 API 配额）。`PENGJ_UPDATE_API` 可以把主路径指到镜像或自建接口。
-fn fetch_latest(timeout: Duration) -> Result<Version, String> {
-    if let Some(url) = env_string("PENGJ_UPDATE_API") {
-        return fetch_from_api(&url, timeout);
-    }
-    match fetch_from_api(API_URL, timeout) {
-        Ok(version) => Ok(version),
-        Err(api_error) => fetch_from_redirect(REDIRECT_URL, timeout).map_err(|_| api_error),
-    }
+/// 返回指定平台必需同时就绪的发布资产清单：平台压缩包与 `SHA256SUMS.txt`。
+pub(crate) fn required_assets_for(platform: &PlatformTarget) -> [String; 2] {
+    [
+        platform.asset_name(ASSET_PREFIX),
+        CHECKSUM_MANIFEST_NAME.to_string(),
+    ]
 }
 
-/// 供 `self update` 复用：同步取最新发布版版本号。
-pub fn latest_version(timeout: Duration) -> anyhow::Result<Version> {
-    fetch_latest(timeout).map_err(|error| anyhow::anyhow!("{error}"))
+fn current_required_assets() -> Result<[String; 2], String> {
+    let platform = PlatformTarget::current()
+        .map_err(|_| "暂不支持当前操作系统或架构，无法校验平台发布资产".to_string())?;
+    Ok(required_assets_for(&platform))
+}
+
+/// 从 GitHub `/releases?per_page=20`（或 `PENGJ_UPDATE_API`）拉取非草稿发布列表（含真实 `assets`）。
+pub(crate) fn fetch_releases(timeout: Duration) -> Result<Vec<ReleaseMetadata>, String> {
+    let url = env_string("PENGJ_UPDATE_API").unwrap_or_else(|| RELEASES_API_URL.to_string());
+    fetch_releases_from_api(&url, timeout)
+}
+
+/// 按精确标签查询单个 GitHub Release（含真实 `assets`），供 `--version` 回滚早期版本时使用。
+pub(crate) fn fetch_release_by_tag(
+    tag: &str,
+    timeout: Duration,
+) -> Result<Option<ReleaseMetadata>, String> {
+    let url = format!("{RELEASE_TAG_API_PREFIX}/{tag}");
+    let response = match agent(timeout)
+        .get(&url)
+        .set("Accept", "application/vnd.github+json")
+        .set("X-GitHub-Api-Version", "2022-11-28")
+        .call()
+    {
+        Ok(resp) => resp,
+        Err(ureq::Error::Status(404, _)) => return Ok(None),
+        Err(error) => return Err(format!("请求失败: {error}")),
+    };
+    let body = response
+        .into_string()
+        .map_err(|error| format!("读取响应失败: {error}"))?;
+    let releases = parse_releases_body(&body)?;
+    Ok(releases.into_iter().next())
+}
+
+fn fetch_releases_from_api(url: &str, timeout: Duration) -> Result<Vec<ReleaseMetadata>, String> {
+    let response = match agent(timeout)
+        .get(url)
+        .set("Accept", "application/vnd.github+json")
+        .set("X-GitHub-Api-Version", "2022-11-28")
+        .call()
+    {
+        Ok(resp) => resp,
+        // 仓库尚无 Release 或接口返回 404 时静默视为空列表，不报错误
+        Err(ureq::Error::Status(404, _)) => return Ok(Vec::new()),
+        Err(error) => return Err(format!("请求失败: {error}")),
+    };
+    let body = response
+        .into_string()
+        .map_err(|error| format!("读取响应失败: {error}"))?;
+    parse_releases_body(&body)
+}
+
+fn parse_releases_body(body: &str) -> Result<Vec<ReleaseMetadata>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(body).map_err(|error| format!("解析响应失败: {error}"))?;
+    if !value.is_array() && !value.is_object() {
+        return Err("响应既不是发布列表也不是发布对象".to_string());
+    }
+    Ok(parse_github_releases_json(REPO, body))
+}
+
+fn select_latest_ready_version(
+    releases: &[ReleaseMetadata],
+    required_assets: &[&str],
+) -> Option<Version> {
+    let selected = VersionPolicy::stable().select_latest_with_assets(releases, required_assets)?;
+    Version::parse(&selected.version.to_version_string())
+}
+
+/// 取最新且当前平台压缩包与 `SHA256SUMS.txt` 均已真实存在于资产列表的正式版版本号。
+///
+/// 若最新发布的当前平台资产仍在 CI 编译中，自动跳过并继续检查更早版本；
+/// 若没有任何资产就绪的正式版本，静默返回 `Ok(None)`（绝不误报更新或报 404）。
+fn fetch_latest_ready(timeout: Duration) -> Result<Option<Version>, String> {
+    let required = current_required_assets()?;
+    let required_refs = [required[0].as_str(), required[1].as_str()];
+    let releases = fetch_releases(timeout)?;
+    Ok(select_latest_ready_version(&releases, &required_refs))
 }
 
 /// 升级完成后把缓存对齐到实际装上的版本。
@@ -372,43 +452,6 @@ pub fn record_installed(version: &Version) {
     state.notified_version = Some(version.to_string());
     state.notified_at = Some(unix_now());
     save_state(&path, &state);
-}
-
-fn fetch_from_api(url: &str, timeout: Duration) -> Result<Version, String> {
-    let response = agent(timeout)
-        .get(url)
-        .set("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|error| format!("请求失败: {error}"))?;
-    let body = response
-        .into_string()
-        .map_err(|error| format!("读取响应失败: {error}"))?;
-    let value: serde_json::Value =
-        serde_json::from_str(&body).map_err(|error| format!("解析响应失败: {error}"))?;
-    let tag = value
-        .get("tag_name")
-        .and_then(|tag| tag.as_str())
-        .ok_or_else(|| "响应里没有 tag_name 字段".to_string())?;
-    Version::parse(tag).ok_or_else(|| format!("无法解析版本号: {tag}"))
-}
-
-fn fetch_from_redirect(url: &str, timeout: Duration) -> Result<Version, String> {
-    let response = agent(timeout)
-        .get(url)
-        .call()
-        .map_err(|error| format!("请求失败: {error}"))?;
-    let final_url = response.get_url().to_string();
-    version_from_release_url(&final_url)
-        .ok_or_else(|| format!("跳转后的地址里没有版本号: {final_url}"))
-}
-
-/// 从 `https://github.com/<owner>/<repo>/releases/tag/v0.72.0` 里取版本号。
-fn version_from_release_url(url: &str) -> Option<Version> {
-    let tail = url.split("/releases/tag/").nth(1)?;
-    let tail = tail.split(['?', '#']).next()?;
-    let tail = tail.trim_end_matches('/');
-    let segment = tail.rsplit('/').next()?;
-    Version::parse(segment)
 }
 
 // ---------------------------------------------------------------------------
@@ -533,7 +576,7 @@ pub fn run_background() -> i32 {
     let Some(path) = state_path() else {
         return 0;
     };
-    let latest = fetch_latest(DEFAULT_TIMEOUT).ok();
+    let latest = fetch_latest_ready(DEFAULT_TIMEOUT).ok().flatten();
     // 取完版本再读状态：把「父子进程同时写」的竞争窗口缩到一次读-改-写，
     // 父进程刚记下的 notified_* 不会被这半秒前的旧快照覆盖掉。
     let mut state = load_state(&path);
@@ -562,17 +605,17 @@ pub fn run_check(options: &CheckOptions) -> anyhow::Result<bool> {
     let timeout = Duration::from_secs(options.timeout.unwrap_or(DEFAULT_TIMEOUT.as_secs()).max(1));
     let current = Version::parse(CURRENT_VERSION);
 
-    let outcome = fetch_latest(timeout);
+    let outcome = fetch_latest_ready(timeout);
     if let Some(path) = state_path() {
         let mut state = load_state(&path);
         state.last_check = Some(unix_now());
-        if let Ok(latest) = &outcome {
+        if let Ok(Some(latest)) = &outcome {
             state.latest_version = Some(latest.to_string());
         }
         save_state(&path, &state);
     }
 
-    let latest = outcome.as_ref().ok().cloned();
+    let latest = outcome.as_ref().ok().and_then(|opt| opt.clone());
     let error = outcome.as_ref().err().cloned();
     let update_available = match (&current, &latest) {
         (Some(current), Some(latest)) => latest > current,
@@ -589,14 +632,15 @@ pub fn run_check(options: &CheckOptions) -> anyhow::Result<bool> {
         println!("{}", serde_json::to_string_pretty(&payload)?);
     } else {
         println!("当前版本: {CURRENT_VERSION}");
-        match &latest {
-            Some(latest) => println!("最新版本: {latest}"),
-            None => println!("最新版本: 未知（检查失败，可稍后重试）"),
+        match (&latest, &error) {
+            (Some(latest), _) => println!("最新版本: {latest}"),
+            (None, Some(_)) => println!("最新版本: 未知（检查失败，可稍后重试）"),
+            (None, None) => println!("最新版本: 暂无当前平台已就绪发布"),
         }
         if update_available {
             println!("状态: 有新版本可用");
             println!("{}", upgrade_hint());
-        } else if latest.is_some() {
+        } else if error.is_none() {
             println!("状态: 已是最新");
         }
     }
@@ -716,21 +760,97 @@ mod tests {
     }
 
     #[test]
-    fn 从跳转地址里读版本号() {
+    fn 解析发布列表时跳过草稿预发布与缺资产版本() {
+        let json = r#"[
+            {
+                "tag_name": "v0.99.0",
+                "draft": true,
+                "prerelease": false,
+                "assets": [
+                    {"name": "pengj-templates-cli-linux-x86_64.tar.gz", "browser_download_url": "https://example.com/0.99.tar.gz", "size": 100},
+                    {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/0.99.sums", "size": 64}
+                ]
+            },
+            {
+                "tag_name": "v0.98.0-rc.1",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                    {"name": "pengj-templates-cli-linux-x86_64.tar.gz", "browser_download_url": "https://example.com/0.98-rc.tar.gz", "size": 100},
+                    {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/0.98-rc.sums", "size": 64}
+                ]
+            },
+            {
+                "tag_name": "v0.97.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                    {"name": "pengj-templates-cli-windows-x86_64.zip", "browser_download_url": "https://example.com/0.97-win.zip", "size": 100},
+                    {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/0.97.sums", "size": 64}
+                ]
+            },
+            {
+                "tag_name": "v0.96.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                    {"name": "pengj-templates-cli-linux-x86_64.tar.gz", "browser_download_url": "https://example.com/0.96.tar.gz", "size": 100}
+                ]
+            },
+            {
+                "tag_name": "v0.95.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                    {"name": "pengj-templates-cli-linux-x86_64.tar.gz", "browser_download_url": "https://example.com/0.95.tar.gz", "size": 100},
+                    {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/0.95.sums", "size": 64}
+                ]
+            }
+        ]"#;
+        let releases = parse_releases_body(json).expect("解析发布列表");
+        let linux = PlatformTarget {
+            os: "linux",
+            arch: "x86_64",
+            archive_ext: "tar.gz",
+            binary_ext: "",
+        };
+        let linux_required = required_assets_for(&linux);
+        let linux_refs = [linux_required[0].as_str(), linux_required[1].as_str()];
+        // v0.99.0 是草稿、v0.98.0-rc.1 是预发布、v0.97.0 缺 linux 包、v0.96.0 缺 SHA256SUMS.txt -> 命中 v0.95.0
         assert_eq!(
-            version_from_release_url(
-                "https://github.com/pengjiaxusz/pengj-templates/releases/tag/v0.72.0"
-            ),
-            Some(version("0.72.0"))
+            select_latest_ready_version(&releases, &linux_refs),
+            Some(version("0.95.0"))
         );
+
+        let windows = PlatformTarget {
+            os: "windows",
+            arch: "x86_64",
+            archive_ext: "zip",
+            binary_ext: ".exe",
+        };
+        let win_required = required_assets_for(&windows);
+        let win_refs = [win_required[0].as_str(), win_required[1].as_str()];
         assert_eq!(
-            version_from_release_url("https://github.com/x/y/releases/tag/v0.72.0?expanded=true"),
-            Some(version("0.72.0"))
+            select_latest_ready_version(&releases, &win_refs),
+            Some(version("0.97.0"))
         );
-        assert_eq!(
-            version_from_release_url("https://github.com/x/y/releases"),
-            None
-        );
+
+        let macos = PlatformTarget {
+            os: "macos",
+            arch: "arm64",
+            archive_ext: "tar.gz",
+            binary_ext: "",
+        };
+        let mac_required = required_assets_for(&macos);
+        let mac_refs = [mac_required[0].as_str(), mac_required[1].as_str()];
+        assert_eq!(select_latest_ready_version(&releases, &mac_refs), None);
+    }
+
+    #[test]
+    fn 发布响应格式非法时返回错误() {
+        assert!(parse_releases_body("not json").is_err());
+        assert!(parse_releases_body("123").is_err());
+        assert_eq!(parse_releases_body("[]").expect("空数组应合法").len(), 0);
     }
 
     #[test]
