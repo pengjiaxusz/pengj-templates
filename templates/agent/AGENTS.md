@@ -20,6 +20,7 @@
 - **Commit before reply**: Stage only your own paths and commit & push them before replying, following each repository's own commit workflow; never ask whether to commit. When the worktree still carries someone else's uncommitted edits, commit your part but do not push and do not touch those files. For multi-repo changes (submodules, downstream template syncs) commit every repository separately, children before the parent pointer (conventional commit: `type(scope): subject`).
 {%- endif %}
 - **Repository primary language & CI gate**: Configured via `repo_lang` (`zh` | `en`) in `.pengj-templates/manifest.json` and `.pengj-templates/gate.toml`, unifying documentation, commit subjects, and GitHub Actions workflow language (`pengj-templates-cli gate check-ci-lang`).
+- **UI copy leak redline**: Never expose internal dev info (ADR/Issue/PR IDs, internal file paths, database/engine names, or engineering jargon) in user-facing UI copy; keep debug details in logs/dev tools (`pengj-templates-cli gate check-ui-copy`).
 - **Code comments**: Comments must be in English.
 {%- if 'gate' in layers %}
 {%- if not options["chinese_programming"] %}
@@ -63,6 +64,7 @@
 - **回复前提交**：验证通过后只提交自己改的路径，按所在仓库自己的提交流程 commit & push 再回复，不得征询是否提交；工作区还有别人未提交的改动时只提交不推送，也不去修那些文件；跨仓改动（submodule、模板下游）逐仓分别提交，先子仓后父仓指针（约定式提交：`type(scope): 中文摘要`）。
 {%- endif %}
 - **仓库主语言与 CI 语言门禁**：由 `.pengj-templates/manifest.json` 与 `.pengj-templates/gate.toml` 的 `repo_lang`（`zh` | `en`）统一驱动文档文案、提交主题与 GitHub Actions 工作流语言（`pengj-templates-cli gate check-ci-lang`）。
+- **UI 文案防泄露红线**：禁止面向用户的 UI 文案泄露开发态内部信息（ADR/Issue/PR 编号、内部文件路径、数据库/引擎名与架构工程黑话），调试细节仅限日志或开发者工具（`pengj-templates-cli gate check-ui-copy`）。
 - **代码注释**：注释强制中文，专有名词保留英文。
 {%- if 'gate' in layers %}
 {%- if not options["chinese_programming"] %}

@@ -353,7 +353,12 @@ fn expected_kind(key: &str) -> Option<ValueKind> {
         | "prepush.commands"
         | "test_layout.forbid_scattered_dirs"
         | "test_layout.allowed_top_level_files"
-        | "migration.watch_paths" => Some(ValueKind::List),
+        | "migration.watch_paths"
+        | "ui_copy.scan_paths"
+        | "ui_copy.extra_forbidden"
+        | "ui_copy.allow_patterns"
+        | "ui_copy.allow_files"
+        | "ui_copy.disabled_rules" => Some(ValueKind::List),
         _ => None,
     }
 }
@@ -507,5 +512,46 @@ doc_dir = "docs/migrations"
         );
         assert!(parse("repo_lang = \"jp\"\n").unwrap().repo_lang().is_err());
         assert!(parse("repo_lang = [\"zh\"]\n").is_err());
+    }
+
+    #[test]
+    fn ui_copy_section_parses_lists_and_rejects_non_list() {
+        let cfg = parse(
+            r#"
+[ui_copy]
+scan_paths = ["crates/ui/src", "crates/ui/i18n"]
+extra_forbidden = ["InternalCode"]
+allow_patterns = ["PostgreSQL 16"]
+allow_files = ["crates/ui/src/debug/"]
+disabled_rules = ["dev-placeholder"]
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.list("ui_copy.scan_paths").unwrap(),
+            ["crates/ui/src", "crates/ui/i18n"]
+        );
+        assert_eq!(
+            cfg.list("ui_copy.extra_forbidden").unwrap(),
+            ["InternalCode"]
+        );
+        assert_eq!(
+            cfg.list("ui_copy.allow_patterns").unwrap(),
+            ["PostgreSQL 16"]
+        );
+        assert_eq!(
+            cfg.list("ui_copy.allow_files").unwrap(),
+            ["crates/ui/src/debug/"]
+        );
+        assert_eq!(
+            cfg.list("ui_copy.disabled_rules").unwrap(),
+            ["dev-placeholder"]
+        );
+
+        assert!(parse("[ui_copy]\nscan_paths = \"crates/ui/src\"\n").is_err());
+        assert!(parse("[ui_copy]\nextra_forbidden = \"foo\"\n").is_err());
+        assert!(parse("[ui_copy]\nallow_patterns = true\n").is_err());
+        assert!(parse("[ui_copy]\nallow_files = 42\n").is_err());
+        assert!(parse("[ui_copy]\ndisabled_rules = \"doc-id\"\n").is_err());
     }
 }
