@@ -7,7 +7,7 @@
 
 use crate::config::Mode;
 use crate::{
-    adr, ci_lang, commit, config, fmt, git, hooks, lang_guard, migration, prepush,
+    adr, cargo_lock, ci_lang, commit, config, fmt, git, hooks, lang_guard, migration, prepush,
     release_workflow, test_layout, ui_copy_leak,
 };
 
@@ -25,6 +25,7 @@ USAGE
   pengj-templates-cli gate hooks install                point core.hooksPath at .githooks
   pengj-templates-cli gate check-commits [--base REF]   validate the commit messages in a range
   pengj-templates-cli gate check-adr                    verify docs/adr/ 4-digit prefix uniqueness
+  pengj-templates-cli gate check-cargo-lock             verify Cargo.lock matches Cargo.toml offline
   pengj-templates-cli gate check-ci-lang                verify .github/workflows/ language matches repo_lang
   pengj-templates-cli gate check-test-layout            verify configured crate tests/ have no scattered top-level files
   pengj-templates-cli gate check-migration [FLAGS]      verify upstream migration docs and downstream watermarks
@@ -210,6 +211,12 @@ fn audit_command(args: &[String]) -> Result<u8, String> {
                 return Ok(adr_code);
             }
         }
+        if !config.is_disabled("cargo-lock") {
+            let lock_code = cargo_lock::check(&cwd)?;
+            if lock_code != 0 {
+                return Ok(lock_code);
+            }
+        }
         if !config.is_disabled("release-workflow") {
             let release_wf_code = release_workflow::check(&cwd)?;
             if release_wf_code != 0 {
@@ -286,6 +293,15 @@ fn hook_pre_commit() -> Result<u8, String> {
     if layout_code != 0 {
         return Ok(layout_code);
     }
+    if !config.is_disabled("cargo-lock") {
+        let staged_all = git::staged_all_files()?;
+        if cargo_lock::touches_cargo_files(&staged_all) {
+            let lock_code = cargo_lock::check(&cwd)?;
+            if lock_code != 0 {
+                return Ok(lock_code);
+            }
+        }
+    }
 
     let files = git::staged_rust_files()?;
     if files.is_empty() {
@@ -359,6 +375,18 @@ fn hook_pre_push() -> Result<u8, String> {
             files.len()
         );
         return Ok(0);
+    }
+
+    if !config.is_disabled("cargo-lock")
+        && changed_files
+            .as_deref()
+            .map(cargo_lock::touches_cargo_files)
+            .unwrap_or(true)
+    {
+        let lock_code = cargo_lock::check(&cwd)?;
+        if lock_code != 0 {
+            return Ok(lock_code);
+        }
     }
 
     // 内置两项与 `gate.toml` 的开关一一对应且彼此解耦：
@@ -552,6 +580,25 @@ fn check_ci_lang_command(rest: &[String]) -> Result<u8, String> {
     Ok(code)
 }
 
+fn check_cargo_lock_command(rest: &[String]) -> Result<u8, String> {
+    if let Some(extra) = rest.first() {
+        return Err(format!("unknown argument for check-cargo-lock: {extra}"));
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, _) = config::load(&cwd)?;
+    if config.is_disabled("cargo-lock") {
+        println!(
+            "[gate] cargo-lock check is disabled in .pengj-templates/gate.toml; nothing to check"
+        );
+        return Ok(0);
+    }
+    let code = cargo_lock::check(&cwd)?;
+    if code == 0 {
+        println!("[gate] Cargo.lock consistency check passed");
+    }
+    Ok(code)
+}
+
 fn check_adr_command(rest: &[String]) -> Result<u8, String> {
     if let Some(extra) = rest.first() {
         return Err(format!("unknown argument for check-adr: {extra}"));
@@ -662,6 +709,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         "selftest" | "--self-test" => Ok(self_test()),
         "check-commits" => check_commits(rest),
         "check-adr" => check_adr_command(rest),
+        "check-cargo-lock" => check_cargo_lock_command(rest),
         "check-ci-lang" => check_ci_lang_command(rest),
         "check-test-layout" => check_test_layout_command(rest),
         "check-migration" => check_migration_command(rest),

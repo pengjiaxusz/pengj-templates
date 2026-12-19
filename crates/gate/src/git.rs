@@ -79,6 +79,20 @@ pub fn toplevel() -> Option<String> {
     probe(&["rev-parse", "--show-toplevel"])
 }
 
+/// All files staged for this commit (including additions, modifications, renames and deletions).
+pub fn staged_all_files() -> Result<Vec<String>, String> {
+    if !in_work_tree() {
+        return Ok(Vec::new());
+    }
+    let output = run(&["diff", "--cached", "--name-only", "--diff-filter=ACMRD"])?;
+    Ok(output
+        .lines()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .map(|line| line.to_string())
+        .collect())
+}
+
 /// Files staged for this commit, restricted to Rust sources.
 ///
 /// `--diff-filter=ACMR` drops deletions: a hook cannot format a file that the
