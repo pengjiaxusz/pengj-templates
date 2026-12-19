@@ -79,6 +79,7 @@
 #   name_template                 — optional GitHub Release title template (default: "{tag}")
 #   stamp_cargo_version           — optional boolean updating root Cargo.toml `[package].version` before build (default: true)
 #   public_release_repo           — optional public mirror repository (`owner/repo`) to also publish release assets
+#   build_preset                  — optional release Cargo preset: "fast-incremental" (LTO=off, CGU=256, incremental=true, strip=true) | "dist" (ThinLTO, CGU=16) | "none" (overridable via `target.build_preset` and `[release.target.env]`)
 #   target.id                     — unique release target identifier (ASCII `[a-z0-9_-]`)
 #   target.runs_on                — GitHub-hosted runner label (e.g. `windows-latest`, `ubuntu-24.04`)
 #   target.cache_workspace_crates — optional boolean controlling `Swatinem/rust-cache` `cache-workspace-crates` (default: true; `resolve_release.py` also folds a short hash of `CARGO_*`/`RUST*` vars from `[release.env]` and `[release.target.env]` into `cache_shared_key` for profile isolation)
@@ -194,6 +195,7 @@
 #   name_template                 —— 可选，GitHub Release 标题模板（默认 `"{tag}"`，支持 `{version}` / `{tag}`）
 #   stamp_cargo_version           —— 可选，构建前是否同步覆写根 `Cargo.toml` 的 `[package].version`（默认 true）
 #   public_release_repo           —— 可选，公开镜像发版仓库（`owner/repo`），同步上传 Release 资产
+#   build_preset                  —— 可选，发版构建预设："fast-incremental"（LTO=off、CGU=256、incremental=true、strip=true，推荐大中型应用）| "dist"（ThinLTO、CGU=16）| "none"（可在 `target.build_preset` 与 `[release.target.env]` 局部覆写）
 #   target.id                     —— 发布目标唯一标识（ASCII `[a-z0-9_-]`）
 #   target.runs_on                —— GitHub Actions runner 标签（如 `windows-latest`、`ubuntu-24.04`）
 #   target.cache_workspace_crates —— 可选，控制发版 `Swatinem/rust-cache` 是否保留工作区 crate 产物（默认 true；`resolve_release.py` 自动将 `[release.env]` / `[release.target.env]` 中 `CARGO_*`/`RUST*` 环境变量短哈希并入 `cache_shared_key` 实现 profile 隔离）
