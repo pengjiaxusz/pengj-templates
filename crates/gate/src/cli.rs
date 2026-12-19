@@ -8,7 +8,7 @@
 use crate::config::Mode;
 use crate::{
     adr, ci_lang, commit, config, fmt, git, hooks, lang_guard, migration, prepush,
-    release_workflow, test_layout,
+    release_workflow, test_layout, ui_copy_leak,
 };
 
 /// The help text, shown by `pengj-templates-cli gate --help`.
@@ -28,6 +28,7 @@ USAGE
   pengj-templates-cli gate check-ci-lang                verify .github/workflows/ language matches repo_lang
   pengj-templates-cli gate check-test-layout            verify configured crate tests/ have no scattered top-level files
   pengj-templates-cli gate check-migration [FLAGS]      verify upstream migration docs and downstream watermarks
+  pengj-templates-cli gate check-ui-copy                verify user-facing UI copy does not leak internal dev info
   pengj-templates-cli gate selftest                     run the built-in rule self-test
 
 FLAGS
@@ -229,6 +230,12 @@ fn audit_command(args: &[String]) -> Result<u8, String> {
             let migration_code = migration::check_default(&cwd, &config)?;
             if migration_code != 0 {
                 return Ok(migration_code);
+            }
+        }
+        if !config.is_disabled("ui-copy-leak") {
+            let ui_copy_code = ui_copy_leak::check(&cwd, &config)?;
+            if ui_copy_code != 0 {
+                return Ok(ui_copy_code);
             }
         }
     }
@@ -617,6 +624,25 @@ fn check_migration_command(rest: &[String]) -> Result<u8, String> {
     Ok(code)
 }
 
+fn check_ui_copy_command(rest: &[String]) -> Result<u8, String> {
+    if let Some(extra) = rest.first() {
+        return Err(format!("unknown argument for check-ui-copy: {extra}"));
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, _) = config::load(&cwd)?;
+    if config.is_disabled("ui-copy-leak") {
+        println!(
+            "[gate] ui-copy-leak check is disabled in .pengj-templates/gate.toml; nothing to check"
+        );
+        return Ok(0);
+    }
+    let code = ui_copy_leak::check(&cwd, &config)?;
+    if code == 0 {
+        println!("[gate] UI copy leak check passed");
+    }
+    Ok(code)
+}
+
 /// Run the gate with the given arguments and return the process exit code.
 ///
 /// `pengj-templates-cli gate ...` is the only public entry point, so there is
@@ -639,6 +665,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         "check-ci-lang" => check_ci_lang_command(rest),
         "check-test-layout" => check_test_layout_command(rest),
         "check-migration" => check_migration_command(rest),
+        "check-ui-copy" => check_ui_copy_command(rest),
         "fmt" => {
             let files = if rest.is_empty() {
                 git::staged_rust_files()?
