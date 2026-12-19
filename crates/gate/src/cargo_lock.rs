@@ -664,10 +664,10 @@ fn resolve_dep(
 
     let path_dir = if let Some(rel) = &spec.path {
         Some(normalize_path(&manifest_dir.join(rel)))
-    } else if let Some(rel) = inherited.and_then(|w| w.path.as_deref()) {
-        Some(normalize_path(&workspace_root.join(rel)))
     } else {
-        None
+        inherited
+            .and_then(|w| w.path.as_deref())
+            .map(|rel| normalize_path(&workspace_root.join(rel)))
     };
 
     Some(ResolvedDep {
