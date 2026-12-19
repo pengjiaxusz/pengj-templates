@@ -33,6 +33,12 @@ These are the failure modes of LLM-written interfaces specifically. They matter 
 | 16 | **Perfectly proportional responsive scaling** | `text-4xl md:text-6xl` on everything, uniformly | `§3.5` | Large elements shrink **faster** than small ones |
 | 17 | **Icons in `currentColor` beside text** | Icon components inherit text color by default | `§2.7.1` | Icons a step or two softer — they cover more area |
 | 18 | **Semantic colors used raw** — `text-red-600` for errors | Hue names are what the utility exposes | `§5.2.3` | `--color-danger-600`. Components never name a hue |
+| 19 | **Loading spinner widens button and pushes neighbors** | Spinner inserted inline without reserved space or locked width | `§3.6` | Reserve fixed spinner slot or lock button width during loading; keep comfortable gap (`6–8px`) between spinner and label |
+| 20 | **Error banner hard-clips multi-line logs** | Fixed single-line/short height without wrap or disclosure | `§4.3 §8.4` | Never hard-clip diagnostics; wrap text or put raw logs inside a collapsible detail block with a copy action |
+| 21 | **Saturated bottom note overpowers body content** | Informational strip given alert-level fill saturation | `§5.6.1 §2.4` | Keep supplemental notes low-saturation and neutral so they never outrank primary content or controls |
+| 22 | **Copy cites a non-existent “ghost button”** | Instructional text copied from a save-button model onto an instant-apply screen | `§2.1` | Verify every UI label cited in guidance copy exists on the current screen |
+| 23 | **Toolbar mixes outlined and borderless peer buttons** | Per-button styling chosen locally instead of by action rank | `§2.8` | Use one consistent visual variant across peer actions in the same toolbar or group |
+| 24 | **Card title duplicates its adjacent button label** | Same noun phrase reused for both heading and action | `§2.5` | Name the object/capability in the heading (noun) and the operation on the button (verb) |
 
 **The pattern behind the pattern:** almost every entry is a *local* decision that is individually defensible and wrong in aggregate. Generation is local; design is global. That is the structural reason a generate-only flow needs the audit pass described in `SKILL.md` → *Composing with design generators*.
 
