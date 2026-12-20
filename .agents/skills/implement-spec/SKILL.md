@@ -2,7 +2,6 @@
 name: implement-spec
 description: >-
   将 /to-spec 与 /to-tickets 的产出完整实现为代码，并严格同步原生 Issue Status（Todo → In progress → In review）。
-
 disable-model-invocation: true
 ---
 
@@ -45,4 +44,3 @@ issue tracker 的配置应当已经提供给你；如果没有，请提示用户
 8. 如果存在草稿 PR，将其标记为 **Ready for Review**（保持 spec 与工单为 `In review`，待 PR 合并后自动关闭为 `Done`）；否则按 issue tracker 的关闭方式逐一关闭工单，并汇报集成分支情况。
 
 9. 清理所有**实现者 subagent** 的 worktree。
-

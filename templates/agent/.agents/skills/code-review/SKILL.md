@@ -103,6 +103,13 @@ A change can pass one axis and fail the other:
 - Code that does exactly what the issue asked but breaks the project's conventions → **Spec pass, Standards fail.**
 
 Reporting them separately stops one axis from masking the other.
+
+## Adversarial & blast-radius check (when risk is non-trivial)
+
+When reviewing a risky diff or a change with callers outside the touched files:
+
+- **Proof over speculation**: For any claimed bug or broken behavior, prefer a reproducible command, failing test, or concrete execution trace over speculative "could break" prose. Clearly label unproven concerns as unverified hypotheses rather than confirmed defects.
+- **Beyond the diff (blast radius)**: Trace what grep alone can miss — wire/JSON schemas, config/manifest contracts, teardown ordering, or downstream callers — and state the single key invariant that makes the change safe (along with how far it was verified: line inspection vs. executed test).
 {%- else -%}
 沿双轴对 `HEAD` 与用户指定的固定基准点之间的 diff 进行评审：
 
@@ -198,4 +205,11 @@ issue tracker 的配置应当已经提供给你；如果没有，请提示用户
 - 代码精确完成了 issue 要求的事，但破坏了项目约定 → **Spec 通过，Standards 失败。**
 
 分别汇报可以防止一条轴的结论掩盖另一条轴的问题。
+
+## 对抗式实证与影响面核查（高风险改动适用）
+
+当评审风险较高或涉及跨模块调用方的 diff 时，额外落实两条纪律：
+
+- **实锤优先于猜测**：凡是指控代码存在 bug 或行为破坏，优先给出可复现的命令、失败测试或明确执行链路；尚未运行验证的担忧必须显式标注为“未验证猜测”，不要混同于确认缺陷。
+- **diff 之外的影响面（Blast radius）**：追查单纯 grep 容易漏掉的耦合点（如序列化/配置契约、清理时序、跨仓或下游调用方），并明确写出“这次改动之所以安全所依赖的那一条核心不变量”及其验证深度（仅看代码行 vs. 已跑测试实证）。
 {%- endif %}

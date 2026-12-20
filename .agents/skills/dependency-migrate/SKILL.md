@@ -2,7 +2,6 @@
 name: dependency-migrate
 description: >-
   领域无关的跨仓依赖迁移引擎。面向 submodule、cargo-git 与 release-pin 三类上游依赖，确定性消费上游分片迁移账本（docs/migrations/*.md），按 breaking / new-system / deprecation 分类执行代码适配与新系统接入、推进 .pengj-templates/migrations.toml 水位线，并规范上游迁移条目的编写与校验。
-
 ---
 
 # 依赖迁移引擎（`dependency-migrate`）
@@ -108,4 +107,3 @@ node .agents/skills/dependency-migrate/scripts/migration-ledger.mjs lint --dir d
 ```
 
 4. **显式豁免语法（`[skip-migration: ...]`）**：若改动命中监控路径但纯属内部重构、格式化、测试补充或打包/发布版本锁定更新（例如打破源码↔二进制互依环），对下游零迁移影响，须在 PR 正文或提交说明中显式携带 `[skip-migration: <具体理由>]`；严禁留空理由。
-
