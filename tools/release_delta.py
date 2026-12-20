@@ -792,20 +792,22 @@ def build_verify_manifest_cmd(*, updater_bin: str, manifest_path: str, assets_di
 
 
 def ensure_updater_cli(updater_repo: str, updater_rev: str, install_root: str) -> str:
-    """Ensure `pengj-updater` CLI binary is installed in `install_root/bin` and return its path."""
-    exe_name = "pengj-updater.exe" if os.name == "nt" else "pengj-updater"
+    """Ensure `unbound-updater` (or legacy `pengj-updater`) CLI binary is installed in `install_root/bin`."""
+    suffix = ".exe" if os.name == "nt" else ""
     bin_dir = os.path.join(install_root, "bin")
-    bin_path = os.path.join(bin_dir, exe_name)
+    candidate_names = (f"unbound-updater{suffix}", f"pengj-updater{suffix}")
 
-    if os.path.isfile(bin_path):
-        check = subprocess.run([bin_path, "--version"], capture_output=True, text=True)
-        if check.returncode == 0:
-            print(f"==> Using cached {check.stdout.strip()} ({bin_path})", flush=True)
-            return bin_path
+    for name in candidate_names:
+        candidate_path = os.path.join(bin_dir, name)
+        if os.path.isfile(candidate_path):
+            check = subprocess.run([candidate_path, "--version"], capture_output=True, text=True)
+            if check.returncode == 0:
+                print(f"==> Using cached {check.stdout.strip()} ({candidate_path})", flush=True)
+                return candidate_path
 
     os.makedirs(install_root, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="pengj-updater-src-") as src_dir:
-        print(f"==> Installing pengj-updater from {updater_repo}@{updater_rev}...", flush=True)
+        print(f"==> Installing updater CLI from {updater_repo}@{updater_rev}...", flush=True)
         subprocess.run(["git", "init", "-q", src_dir], check=True)
         subprocess.run(["git", "-C", src_dir, "remote", "add", "origin", updater_repo], check=True)
         subprocess.run(
@@ -813,12 +815,14 @@ def ensure_updater_cli(updater_repo: str, updater_rev: str, install_root: str) -
             check=True,
         )
         subprocess.run(["git", "-C", src_dir, "checkout", "-q", "FETCH_HEAD"], check=True)
+        cli_crate_dir = os.path.join(src_dir, "crates", "unbound-updater-cli")
+        install_path = cli_crate_dir if os.path.isfile(os.path.join(cli_crate_dir, "Cargo.toml")) else src_dir
         subprocess.run(
             [
                 "cargo",
                 "install",
                 "--path",
-                src_dir,
+                install_path,
                 "--locked",
                 "--force",
                 "--root",
@@ -827,8 +831,14 @@ def ensure_updater_cli(updater_repo: str, updater_rev: str, install_root: str) -
             check=True,
         )
 
-    if not os.path.isfile(bin_path):
-        raise FileNotFoundError(f"Expected pengj-updater binary not found after install: {bin_path}")
+    bin_path = next(
+        (os.path.join(bin_dir, name) for name in candidate_names if os.path.isfile(os.path.join(bin_dir, name))),
+        None,
+    )
+    if not bin_path:
+        raise FileNotFoundError(
+            f"Expected updater CLI binary ({', '.join(candidate_names)}) not found in {bin_dir}"
+        )
 
     check = subprocess.run([bin_path, "--version"], capture_output=True, text=True, check=True)
     print(f"==> Installed {check.stdout.strip()} ({bin_path})", flush=True)
