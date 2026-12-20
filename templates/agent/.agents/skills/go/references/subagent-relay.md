@@ -1,5 +1,5 @@
 {% if options["repo_lang"] == "en" -%}
-# Subagent Orchestration & Bounded-Context Relay (Autopilot Reference)
+# Subagent Orchestration & Bounded-Context Relay (Go Reference)
 
 ## 1. Ultra-Thin Orchestrator Discipline
 
@@ -70,11 +70,11 @@ Never let a single subagent drag on until its context bloats, never exhaust suba
   - **Compound Remote Commands, Log Redirection & One-Shot `rustfmt`**: Combine remote verification (clippy + targeted nextest + smoke) into one compound `sync-exec` command; redirect verbose build logs to remote `/tmp/*.log` and return only failure summaries (e.g., `--tail 80` and `cargo clippy --message-format=short`). Never hand-edit formatting across multiple remote round-trips—**Verifier `rustfmt` Failure Rule**: format fixes MUST run `devbox --run-id <ID> fmt-diff --workdir <repo>` (auto-fetches and applies locally; never hand-parse stdout with regex or retry whitespace edits by hand).
   - **Local-Only Source Edits & GitHub REST API Economy**: Never use `devbox exec` to run `python3 -c` / `sed` in-place code patches on a warm worker (causes escaping failures, local/remote drift, and extra `github-relay` REST API round-trips). Batch all persistent code edits in the local sandbox and verify in one compound `devbox sync-exec` round-trip.
   - **Zero LLM Polling**: Never launch a background remote compile and poll with LLM `sleep` + log-check turns; always wait synchronously inside the client (`devbox sync-exec`) so waiting burns zero LLM turns/tokens.
-  - **Light Implementation + Single FinalVerify (No Per-Ticket `--workspace --all-targets`)**: During per-ticket implementation, run only minimal incremental checks (`cargo check -p <crate>` + the ticket's targeted test name)—never run `cargo clippy --workspace --all-targets` on every ticket. Run full workspace clippy/verify **once** on the merged integration branch.
+  - **Batch-Code, Single-Verify (No Per-Implementer Testing in Concurrent Waves)**: During concurrent multi-subagent implementation, `Implementer` subagents **MUST NOT** acquire devbox workers or run remote builds/tests individually (write code + tests and run zero-compile local checks like `rg` symbol lookups and static scripts only). Once all slices merge onto the integration branch, Commander dispatches a dedicated `Verifier` to run unified compilation and testing, looping `Verifier -> Fixer -> Verifier` via `send_message` until 100% green. (Single-ticket Tier A changes still run only targeted incremental checks before one final workspace verify.)
   - **Sub-Crate Unit Tests First**: During incremental implementation, place unit tests in L1/L2 sub-crates whenever feasible (`cargo nextest run -p <sub-crate>`) to keep compile/link loops fast and avoid mega root-crate link timeouts.
   - **Submodule Bump Full-Lib Regression**: Whenever a PR advances a git submodule pointer, `FinalVerify` MUST run the host's full `--lib` regression suite (e.g., `cargo nextest run --lib`) to catch cross-boundary breakage.
   - **Review Before FinalVerify (Never Race Ahead)**: Always finish the fast read-only `Reviewer` pass and `Fixer` cleanup **before** launching `FinalVerify`, so review-driven edits never invalidate a heavy compile.
-  - **Sticky Hot-Runner Relay (`run_id`) & Rework Reuse**: Commander and Worker MUST record the first-round `run_id` in the state board / receipt and default to `devbox acquire --prefer-run-id <ID>` on rework rounds (Wave 2, `Fixer`, and rebase passes on the same integration PR) to preserve warm `target/` caches (1–3 min incremental builds instead of cold-machine stalls).
+  - **Commander-Held Persistent Hot-Runner Lease (No Per-Test Release)**: Before starting unified verification on an integration PR, Commander acquires **one** warm worker (`devbox acquire --owner <commander-owner> ...`), records its `run_id` in the state board, and passes `run_id` + `owner` to `Verifier`. **`Verifier` MUST NOT call `devbox release` after a single test pass**—the lease stays held continuously across the entire `Verify ↔ Fix` loop so `target/` stays hot and cannot be stolen mid-cycle. Commander calls `devbox release` only upon final green closure, wave-boundary `【auto-resume】` handover, or user `handoff` (and across turns, uses `devbox acquire --prefer-run-id <ID>` to reclaim the same warm worker).
   - **Post-`gh pr ready` Check-Run Creation Race Guard**: After running `gh pr ready` on repositories with GitHub Actions enabled, probe `gh run list --branch <branch>` (or allow a 15s initial probe window) before concluding `no checks reported` so newly queued check-runs are never misread as absent (skip immediately on private repositories with GitHub Actions disabled).
   - **Submodule-Safe Worktree Cleanup**: Always clean up temporary worktrees with `git worktree remove --force <path> || (rm -rf <path> && git worktree prune)` so worktrees containing initialized submodules never fail removal.
   - **Fast-Track Post-Rebase Verification**: After a pure `main`-drift rebase with no new feature changes, run only `cargo check --lib --bins` + the Spec's dedicated regression test, push, and `gh pr merge` immediately to avoid a second drift collision.
@@ -90,7 +90,7 @@ Never let a single subagent drag on until its context bloats, never exhaust suba
 
 ## 4. External Checkpoint Schema (Wave-Boundary Resume)
 
-Trigger thresholds, clean-boundary gating (`0` active background subagents), bare bi-state sentinel rules (`【auto-resume: <step_fingerprint>】` / `【auto-finished】`), and watchdog behavior are defined in `autopilot/SKILL.md`. Persist the checkpoint to a primary Spec Issue comment or `~/.cache/autopilot/<run-slug>/checkpoint.md` with these exact fields:
+Trigger thresholds, clean-boundary gating (`0` active background subagents), bare bi-state sentinel rules (`【auto-resume: <step_fingerprint>】` / `【auto-finished】`), and watchdog behavior are defined in `go/SKILL.md`. Persist the checkpoint to a primary Spec Issue comment or `~/.cache/autopilot/<run-slug>/checkpoint.md` with these exact fields:
 - Primary Spec `#N`, merged PRs, and closed tickets so far
 - Remaining pending tickets for the next wave (with blocking edges)
 - `spec_invalidated_count: <0|1|2>` (persisted across `【auto-resume: ...】` turns to enforce the 2-rollback anti-thrashing guardrail)
@@ -129,7 +129,7 @@ Write internal `subagent-relay` notes, review reports, and research notes that n
 
 The main orchestrator passes **only the handoff file path**, target `SKILL.md` path(s), and the concise goal to the newly spawned successor subagent.
 {%- else -%}
-# 子 Agent 编排与有界上下文接力协议（Autopilot 参考文档）
+# 子 Agent 编排与有界上下文接力协议（Go 参考文档）
 
 ## 1. 极薄主指挥官纪律
 
@@ -200,11 +200,11 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
   - **远程复合命令、日志重定向与 `rustfmt` 一次回传**：把远程 clippy + 定向 nextest + smoke 合并为单条复合 `sync-exec` 命令；冗长日志重定向至远端 `/tmp/*.log`，stdout 仅回传失败摘要（配合 `--tail 80` 与 `cargo clippy --message-format=short`）。严禁 Agent 肉眼手改空格多轮重跑 `rustfmt`——**Verifier `rustfmt` 失败规则**：格式化修正统一执行 `devbox --run-id <ID> fmt-diff --workdir <repo>`（自动拉取并本地应用，勿手写 stdout 正则解析，严禁肉眼手改空格）。
   - **本地单一真值改码与 REST API 省配额**：严禁通过 `devbox exec` 注入 `python3 -c` / `sed` 在热机侧原地改仓库源码（易转义出错、造成本地/热机漂移，在 `github-relay` 降级通道下会成倍消耗 GitHub REST API 限额）；所有持久化改码必须在本地批量完成后走单次复合 `devbox sync-exec` 验证。
   - **严禁 LLM 亲自轮询编译**：严禁后台启动远程编译后再由模型发起多轮 `sleep` + 查日志回合；所有编译等待与心跳保活一律在客户端同步完成（如 `devbox sync-exec`），做到等待零模型回合、零额外 Token。
-  - **轻实现 + 单次全量终检（禁逐单 `--workspace --all-targets`）**：子工单实现阶段只跑最小增量检查（`cargo check -p <受影响crate>` + 本工单新增精确单测名），严禁每个子工单都跑 `--workspace --all-targets`；全量 clippy/终检只在集成分支合拢后跑 **1 次**。
+  - **写测分离（并发多子代理严禁各自跑测试）**：多子代理并发写码期间，`Implementer` **严禁**各自申请热机或跑编译/测试（只写业务与测试代码，并在本地跑 `rg` 符号核验与零编译静态脚本检查）；全部切片合拢到集成分支后，再由主代理统一派专职 `Verifier` 集中编译测试，测出问题即进入 `Verifier → Fixer → Verifier`（经 `send_message` 复用槽位）闭环循环直至全绿。（仅单切片 A 档允许在合前跑最小定向增量检查 + 单次终检。）
   - **单测优先下沉至 L1/L2 子 crate**：增量实现阶段优先将单测下沉至 L1/L2 子 crate（`cargo nextest run -p <子crate>`），保持编译链接轻快，避开巨型根 crate 链接超时。
   - **子模块指针升级必跑宿主全量 lib 回归**：凡 PR 升级 git submodule 指针，`FinalVerify` 必跑宿主全量 `--lib` 回归测试（如 `cargo nextest run --lib`），拦截跨边界破坏。
   - **先 Review 后终检（严禁抢跑 FinalVerify）**：先由 2–7 分钟的只读 `Reviewer` 出结论、`Fixer` 一次性修完并 `rebase` 后，再启动唯一一次 `FinalVerify`，杜绝审查打回导致重型编译作废。
-  - **粘性热机复用（返工默认 `--prefer-run-id`）**：Commander 与 Worker 须记录首轮使用的热机 `run_id`，同一条集成 PR 的后续返工轮次（Wave 2、`Fixer` 与变基复验）默认通过 `devbox acquire --prefer-run-id <ID>` 粘性复用同一热机以保留热 `target/` 缓存（将增量编译压至 1–3 分钟，避免冷机重编）。
+  - **主代理全程长持热机租约（严禁测一次释放一次）**：进入集成 PR 统一测试阶段前，由 Commander 统一执行一次 `devbox acquire --owner <commander-owner> ...` 拿下热机，把 `run_id` 与 `owner` 记入状态面板并透传给 `Verifier`。**`Verifier` 在整个 `Verify ↔ Fix` 多轮循环期间严禁中途调用 `devbox release`**，确保同一台热机与温热 `target/` 缓存一直握在手里不被抢走；仅在终验全绿收尾、波次边界 `【自动续跑】` 交棒或用户主动 `handoff` 时，才由 Commander 统一 `devbox release` 归还（跨回合续跑再通过 `devbox acquire --prefer-run-id <ID>` 优先抢回原机）。
   - **`gh pr ready` 后 Check-Run 创建竞态防护**：在启用 GitHub Actions 的仓库执行 `gh pr ready` 后，先用 `gh run list --branch <branch>`（或预留 15 秒初始探测窗口）再判定 `no checks reported`，避免因 check-run 创建延迟而误判无检查（GitHub Actions 已禁用的私有仓直接跳过）。
   - **含子模块工作树安全清理**：清理临时工作树一律使用 `git worktree remove --force <path> || (rm -rf <path> && git worktree prune)`，避免工作树内存在已初始化子模块时移除失败。
   - **冲突变基后走极速复验通道直合**：因 `main` 漂移触发的纯变基同步，只跑 `cargo check --lib --bins` + 本 Spec 专属回归测试，推完立刻 `gh pr merge`，把二次撞车窗口压到最低。
@@ -220,7 +220,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 
 ## 4. 外置检查点字段清单（波次边界续跑）
 
-软预算触发线、零活跃子代理边界、末行二态哨兵（`【自动续跑：<步骤指纹>】` / `【自动托管完成】`）及看门狗契约见 `autopilot/SKILL.md`。外置检查点写入主 Spec Issue 评论或 `~/.cache/autopilot/<run-slug>/checkpoint.md`，必须包含以下字段：
+软预算触发线、零活跃子代理边界、末行二态哨兵（`【自动续跑：<步骤指纹>】` / `【自动托管完成】`）及看门狗契约见 `go/SKILL.md`。外置检查点写入主 Spec Issue 评论或 `~/.cache/autopilot/<run-slug>/checkpoint.md`，必须包含以下字段：
 - 主 Spec 编号、已合并 PR 与已关工单列表
 - 下一波待派工单及阻塞关系
 - `spec_invalidated_count: <0|1|2>`（随 `【自动续跑：...】` 跨回合持久化，强制落实 2 次防抖动上限）

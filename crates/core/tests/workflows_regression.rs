@@ -468,7 +468,7 @@ fn migration_system_templates_render_and_pass_bilingual_audit() {
         );
 
         let discover_script = std::fs::read_to_string(
-            proj.join(".agents/skills/autopilot/scripts/discover-dependents.mjs"),
+            proj.join(".agents/skills/go/scripts/discover-dependents.mjs"),
         )
         .expect("应生成 discover-dependents.mjs");
         assert!(
@@ -483,12 +483,12 @@ fn migration_system_templates_render_and_pass_bilingual_audit() {
         assert!(subrepo_skill.contains(".pengj-templates/migrations.toml"));
 
         let autopilot_skill =
-            std::fs::read_to_string(proj.join(".agents/skills/autopilot/SKILL.md"))
-                .expect("应生成 autopilot 技能");
+            std::fs::read_to_string(proj.join(".agents/skills/go/SKILL.md"))
+                .expect("应生成 go 技能");
         assert!(autopilot_skill.contains("discover-dependents.mjs --upstream"));
 
         let topology_ref = std::fs::read_to_string(
-            proj.join(".agents/skills/autopilot/references/cross-repo-topology.md"),
+            proj.join(".agents/skills/go/references/cross-repo-topology.md"),
         )
         .expect("应生成 cross-repo-topology.md");
         assert!(topology_ref.contains("discover-dependents.mjs --upstream"));

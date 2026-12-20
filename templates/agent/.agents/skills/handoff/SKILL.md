@@ -39,7 +39,7 @@ Execute these 4 steps in order whenever handing off an active session so the nex
      - Plain-text repo/PR or Issue identifier (e.g., `owner/repo#123`, never Markdown link syntax that link rewriters can corrupt)
      - Handoff comment URL
      - One-sentence continuation goal
-     - Suggested trigger command (e.g., `/autopilot`)
+     - Suggested trigger command (e.g., `/go`)
 {%- else -%}
 # PR 优先会话交接工作流
 
@@ -70,5 +70,5 @@ Execute these 4 steps in order whenever handing off an active session so the nex
      - 纯文本仓库与 PR/Issue 编号（如 `owner/repo#123`，避免平台改写 Markdown 链接）
      - 交接评论 URL
      - 一句话续跑目标
-     - 建议触发词（如 `/autopilot`）
+     - 建议触发词（如 `/go`）
 {%- endif %}

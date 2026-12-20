@@ -20,7 +20,7 @@ The issue tracker and label vocabulary should have been provided to you. If not,
 
 2. Sketch out the seams at which you're going to test the feature. Existing seams should be preferred to new ones. Use the highest seam possible. If new seams are needed, propose them at the highest point you can. The fewer seams across the codebase, the better - the ideal number is one.
 
-Check with the user that these seams match their expectations. Under an autonomous top-level orchestrator such as `/autopilot`, do **not** skip this confirmation—redirect it as a **Reverse Check-in** to the main orchestrator (Commander); when `Planner` combines `/to-spec` with `/to-tickets`, bundle testing seams + 7-section Spec skeleton (including `### Hard Constraints & Invariants` and `### Rejected Alternatives` under `## Implementation Decisions` whenever Grill or Prototype produced them) + proposed ticket breakdown into **one single-batch Reverse Check-in** before publishing.
+Check with the user that these seams match their expectations. Under an autonomous top-level orchestrator such as `/go`, do **not** skip this confirmation—redirect it as a **Reverse Check-in** to the main orchestrator (Commander); when `Planner` combines `/to-spec` with `/to-tickets`, bundle testing seams + 7-section Spec skeleton (including `### Hard Constraints & Invariants` and `### Rejected Alternatives` under `## Implementation Decisions` whenever Grill or Prototype produced them) + proposed ticket breakdown into **one single-batch Reverse Check-in** before publishing.
 
 3. Write the spec using the template below, then publish it to the project issue tracker:
    - **Title convention**: `spec(<scope>): <concise title>` (optionally append `(ADR-XXXX)` when anchored to an ADR). Never leak internal grilling question numbers (e.g., `Q1, Q2`) into titles.
@@ -74,7 +74,7 @@ Non-negotiable architectural redlines and performance, security, or interface in
 
 Evaluated options that were ruled out and the evidence-backed rationale, preventing implementers from re-entering dead ends.
 
-*(For simple manual `/to-spec` runs without clear tradeoffs, omit empty subsections to avoid "None / N/A" boilerplate; under `/autopilot` after Grill or Prototype, `Planner` MUST populate both subsections with the residual constraints and rejected options from the Grill Decision Record.)*
+*(For simple manual `/to-spec` runs without clear tradeoffs, omit empty subsections to avoid "None / N/A" boilerplate; under `/go` after Grill or Prototype, `Planner` MUST populate both subsections with the residual constraints and rejected options from the Grill Decision Record.)*
 
 ## Testing Decisions
 
@@ -104,7 +104,7 @@ issue tracker 与标签词汇表应当已经提供给你；如果没有，请提
 
 2. 勾勒出你打算用来测试该特性的接缝（seams）。优先复用现有接缝而非新建；尽量使用最高层级的接缝；若确需新接缝，也尽量在最高层提出。全代码库范围的接缝越少越好——理想数量是一个。
 
-与用户核对这些接缝是否符合他的预期。在 `/autopilot` 等上层全自动编排器下，**不要**跳过此核对，而是将其重定向为向主代理（Commander）发起**反向请示（Reverse Check-in）**；当 `Planner` 子代理合并执行 `/to-spec` 与 `/to-tickets` 时，将测试接缝、Spec 7 节骨架（若 Grill/Prototype 有产出，须在 `## 实现决策` 下包含 `### 硬约束与不变量` 与 `### 已否决方案及原因`）与拟拆工单表打包为**单次合批反向请示**，获批后再发布。
+与用户核对这些接缝是否符合他的预期。在 `/go` 等上层全自动编排器下，**不要**跳过此核对，而是将其重定向为向主代理（Commander）发起**反向请示（Reverse Check-in）**；当 `Planner` 子代理合并执行 `/to-spec` 与 `/to-tickets` 时，将测试接缝、Spec 7 节骨架（若 Grill/Prototype 有产出，须在 `## 实现决策` 下包含 `### 硬约束与不变量` 与 `### 已否决方案及原因`）与拟拆工单表打包为**单次合批反向请示**，获批后再发布。
 
 3. 使用下方模板撰写 spec，然后发布到项目 issue tracker：
    - **标题规范**：统一使用 `spec(<scope>): <简明标题>`（若关联 ADR 可选附 `（ADR-XXXX）`）；**禁止**把 `Q1, Q2` 等内部追问编号写进标题。
@@ -158,7 +158,7 @@ issue tracker 与标签词汇表应当已经提供给你；如果没有，请提
 
 已淘汰的备选方案及实证否定理由，防止实现者重踩死胡同。
 
-（说明：手动独立调用 `/to-spec` 处理无明显备选分歧的简单需求时，可省略空子节以避免“无 / N/A”空壳占位；但在 `/autopilot` 经 Grill 或 Prototype 后，`Planner` **必须**将《拷打裁决纪要》中的“残余约束”与“淘汰方案与理由”完整落入这两个 `###` 子节。）
+（说明：手动独立调用 `/to-spec` 处理无明显备选分歧的简单需求时，可省略空子节以避免“无 / N/A”空壳占位；但在 `/go` 经 Grill 或 Prototype 后，`Planner` **必须**将《拷打裁决纪要》中的“残余约束”与“淘汰方案与理由”完整落入这两个 `###` 子节。）
 
 ## 测试决策（Testing Decisions）
 

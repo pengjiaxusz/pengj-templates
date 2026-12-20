@@ -38,8 +38,8 @@ fn migration_ledger_template_and_managed_copy_are_byte_identical_and_ascii() {
 fn discover_dependents_template_and_managed_copy_are_byte_identical_and_ascii() {
     let root = repo_root();
     let template_path =
-        root.join("templates/agent/.agents/skills/autopilot/scripts/discover-dependents.mjs");
-    let managed_path = root.join(".agents/skills/autopilot/scripts/discover-dependents.mjs");
+        root.join("templates/agent/.agents/skills/go/scripts/discover-dependents.mjs");
+    let managed_path = root.join(".agents/skills/go/scripts/discover-dependents.mjs");
 
     let template_bytes =
         std::fs::read(&template_path).expect("读取模板侧 discover-dependents.mjs 失败");

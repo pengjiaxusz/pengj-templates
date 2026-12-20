@@ -135,11 +135,11 @@ The user may run unblocked tickets in parallel, so expect other sessions to be e
 
 ## Autopilot Non-Stop Relay Override Contract
 
-All HITL, charting-stop, and one-ticket-per-session rules above remain strictly active for manual `/wayfinder` invocations. When invoked under **`autopilot` (Tier C)**, the following **4 stop points are automatically lifted**:
+All HITL, charting-stop, and one-ticket-per-session rules above remain strictly active for manual `/wayfinder` invocations. When invoked under **`go` (Tier C)**, the following **4 stop points are automatically lifted**:
 1. **"Plan, don't do"** — Once fog clears, immediately continue into execution instead of stopping at the edge of the map.
 2. **"Stop after charting"** — After creating the `wayfinder:map` and initial tickets, immediately loop through the frontier without stopping.
 3. **"Never resolve more than one ticket per session"** — Commander continuously dispatches bounded subagents across successive frontier waves until all fog in `Not yet specified` graduates and all child tickets close.
-4. **`grilling` / `prototype` HITL pauses** — Resolved autonomously via dedicated subagent relays (escalating to a human only on `autopilot` hard circuit breakers):
+4. **`grilling` / `prototype` HITL pauses** — Resolved autonomously via dedicated subagent relays (escalating to a human only on `go` hard circuit breakers):
    - `wayfinder:research` → Concurrent **Researcher subagents** (bundled by module into 2–3 batches).
    - `wayfinder:prototype` → **Prototyper subagent** (quantitative spike/benchmark routed per `verify-routing`).
    - `wayfinder:grilling` → **Adversarial Dual-Agent Grill (`Griller Subagent ↔ Commander`)** (never self-interview in one context).
@@ -272,11 +272,11 @@ Wayfinder 默认是**规划**：每张工单解决一个决策；当道路彻底
 
 ## Autopilot 全自动接力覆写契约
 
-手动调用 `/wayfinder` 时，上文全部 HITL、制图后停下与单会话限解一单规则保持原样生效。当由 **`autopilot`（C 档）**调用时，以下 **4 处停步点自动解除**：
+手动调用 `/wayfinder` 时，上文全部 HITL、制图后停下与单会话限解一单规则保持原样生效。当由 **`go`（C 档）**调用时，以下 **4 处停步点自动解除**：
 1. **“只做规划，不直接施工”**——迷雾清零后立即转入实现，不停在地图边缘；
 2. **“制图后停下”**——创建 `wayfinder:map` 与首批子工单后不停步，立即进入前沿循环；
 3. **“每次会话绝不解决超过一张工单”**——由主代理（Commander）通过有界子代理接力持续推进每一波前沿并毕业迷雾，直至 `Not yet specified` 清空且所有子工单关闭；
-4. **`grilling` / `prototype` HITL 停步**——全部映射为对应子代理接力自主收敛（仅命中 `autopilot` 硬熔断红线时暂停问人）：
+4. **`grilling` / `prototype` HITL 停步**——全部映射为对应子代理接力自主收敛（仅命中 `go` 硬熔断红线时暂停问人）：
    - `wayfinder:research` → 并发 **Researcher 子代理**（按模块打包为 2–3 个研究包）；
    - `wayfinder:prototype` → **Prototyper 子代理**（按 `verify-routing` 路由执行一次性 Spike/Benchmark 并沉淀量化数据）；
    - `wayfinder:grilling` → **对抗式双代理 Grill（`Griller Subagent ↔ Commander`）**（严禁在单上下文内自问自答）；
