@@ -264,7 +264,7 @@ doc_dir = "docs/migrations"
     repo.write("crates/core/src/lib.rs", "pub fn v4() {}\n");
     repo.write(
         "docs/migrations/2026-12-16-api-v4.md",
-        "---\nid: 2026-12-16-api-v4\nkind: breaking\n---\n# v4\n",
+        "---\nid: 2026-12-16-api-v4\nkind: breaking\ncrates:\n  - core\nsummary: \"升级公开接口至 v4\"\nverification:\n  - cargo test -p core\n---\n# v4\n",
     );
     let head_with_doc = repo.commit_all("feat(core): 升级公开接口 v4");
     let with_doc = migration::evaluate_in(
