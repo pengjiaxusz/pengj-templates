@@ -62,7 +62,6 @@ const DEV_JARGON_LITERALS: &[&str] = &[
     "契约红线",
     "覆盖率门禁",
     "性能门禁",
-    "防误触",
     "落盘",
     "回写",
     "热路径",
@@ -899,7 +898,7 @@ fn labels() -> Vec<&'static str> {
         "查询 app_data.items WHERE id IS NOT NULL",
         "控制面单真相源与单一事实源",
         "双基线契约红线与覆盖率门禁性能门禁",
-        "防误触落盘回写热路径功能域已登记",
+        "落盘回写热路径功能域已登记",
         "按设置项粒度演进槽位就地挂载",
         "redline contract dogfooded mock widgets",
         "Default Schema DB 挂了",
@@ -928,6 +927,13 @@ fn labels() -> Vec<&'static str> {
             "expected dev-placeholder hit"
         );
         assert_eq!(hits.len(), 25);
+
+        // “防误触”是面向最终用户的常见产品词，不应作为开发黑话误报。
+        let ux_copy = r#"const LABEL: &str = "开启防误触保护";"#;
+        assert!(
+            scan_content("src/ui.rs", ux_copy, &[], &[], &disabled).is_empty(),
+            "normal user-facing UX copy should not trigger dev-jargon"
+        );
     }
 
     #[test]
