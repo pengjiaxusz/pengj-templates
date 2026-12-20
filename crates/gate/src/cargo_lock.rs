@@ -102,9 +102,21 @@ pub fn evaluate(root: &Path) -> Result<Vec<DriftIssue>, String> {
     let member_dirs = resolve_workspace_members(root, &root_doc)?;
     let member_dir_set: BTreeSet<PathBuf> = member_dirs.iter().cloned().collect();
 
+    let root_norm = normalize_path(root);
+    let mut ws_cache: BTreeMap<PathBuf, Option<EnclosingWorkspace>> = BTreeMap::new();
+    ws_cache.insert(
+        root_norm.clone(),
+        Some(EnclosingWorkspace {
+            dir: root_norm.clone(),
+            version: workspace_version.clone(),
+            deps: workspace_deps.clone(),
+        }),
+    );
+
     let mut issues = Vec::new();
     let mut path_queue: VecDeque<PathBuf> = VecDeque::new();
     let mut visited_path_dirs: BTreeSet<PathBuf> = member_dir_set;
+    let mut missing_path_dirs: BTreeSet<PathBuf> = BTreeSet::new();
 
     for member_dir in &member_dirs {
         let manifest_path = member_dir.join("Cargo.toml");
@@ -127,17 +139,20 @@ pub fn evaluate(root: &Path) -> Result<Vec<DriftIssue>, String> {
             &mut issues,
         );
 
-        for dep in &declared {
-            if let Some(dep_dir) = &dep.path_dir
-                && dep_dir.join("Cargo.toml").is_file()
-                && visited_path_dirs.insert(dep_dir.clone())
-            {
-                path_queue.push_back(dep_dir.clone());
-            }
-        }
+        enqueue_path_deps(
+            &pkg_info.name,
+            &declared,
+            &root_norm,
+            &mut visited_path_dirs,
+            &mut missing_path_dirs,
+            &mut path_queue,
+            &mut issues,
+        );
     }
 
-    // 遍历非 workspace 本地 path 依赖（如子模块 crate）：仅校验非可选 dependencies 与 build-dependencies。
+    // 遍历非 workspace 本地 path 依赖（如子模块 crate）：
+    // 按其所属子模块 workspace 解析 `workspace = true` 继承，仅校验非可选 dependencies 与 build-dependencies。
+    let empty_deps: BTreeMap<String, RawDepSpec> = BTreeMap::new();
     while let Some(crate_dir) = path_queue.pop_front() {
         let manifest_path = crate_dir.join("Cargo.toml");
         if !manifest_path.is_file() {
@@ -147,24 +162,133 @@ pub fn evaluate(root: &Path) -> Result<Vec<DriftIssue>, String> {
             continue;
         };
         let doc = parse_toml(&text);
-        let Some(pkg_info) = parse_package_info(&doc, None) else {
+        let enclosing = find_enclosing_workspace(&crate_dir, &root_norm, &mut ws_cache);
+        let enclosing_ver = enclosing.as_ref().and_then(|ws| ws.version.as_deref());
+        let enclosing_deps = enclosing.as_ref().map_or(&empty_deps, |ws| &ws.deps);
+        let enclosing_dir = enclosing
+            .as_ref()
+            .map_or(crate_dir.as_path(), |ws| ws.dir.as_path());
+
+        let Some(pkg_info) = parse_package_info(&doc, enclosing_ver) else {
             continue;
         };
 
-        let declared = collect_manifest_deps(&doc, &BTreeMap::new(), &crate_dir, &crate_dir, false);
+        let declared =
+            collect_manifest_deps(&doc, enclosing_deps, enclosing_dir, &crate_dir, false);
         check_local_path_crate(&pkg_info, &declared, &lock_by_name, &mut issues);
 
-        for dep in &declared {
-            if let Some(dep_dir) = &dep.path_dir
-                && dep_dir.join("Cargo.toml").is_file()
-                && visited_path_dirs.insert(dep_dir.clone())
-            {
-                path_queue.push_back(dep_dir.clone());
-            }
-        }
+        enqueue_path_deps(
+            &pkg_info.name,
+            &declared,
+            &root_norm,
+            &mut visited_path_dirs,
+            &mut missing_path_dirs,
+            &mut path_queue,
+            &mut issues,
+        );
     }
 
     Ok(issues)
+}
+
+#[derive(Debug, Clone)]
+struct EnclosingWorkspace {
+    dir: PathBuf,
+    version: Option<String>,
+    deps: BTreeMap<String, RawDepSpec>,
+}
+
+fn find_enclosing_workspace(
+    crate_dir: &Path,
+    root_norm: &Path,
+    cache: &mut BTreeMap<PathBuf, Option<EnclosingWorkspace>>,
+) -> Option<EnclosingWorkspace> {
+    let mut cur = normalize_path(crate_dir);
+    loop {
+        if let Some(entry) = cache.get(&cur) {
+            if entry.is_some() {
+                return entry.clone();
+            }
+        } else {
+            let manifest = cur.join("Cargo.toml");
+            let parsed = if manifest.is_file() {
+                fs::read_to_string(&manifest).ok().and_then(|text| {
+                    let doc = parse_toml(&text);
+                    let has_ws = doc
+                        .tables
+                        .keys()
+                        .any(|k| k.first().map(String::as_str) == Some("workspace"));
+                    if !has_ws {
+                        return None;
+                    }
+                    let version = doc
+                        .get_table(&["workspace", "package"])
+                        .and_then(|t| t.get("version"))
+                        .and_then(TomlValue::as_str)
+                        .map(str::to_string);
+                    let deps = extract_workspace_deps(&doc);
+                    Some(EnclosingWorkspace {
+                        dir: cur.clone(),
+                        version,
+                        deps,
+                    })
+                })
+            } else {
+                None
+            };
+            let found = parsed.clone();
+            cache.insert(cur.clone(), parsed);
+            if found.is_some() {
+                return found;
+            }
+        }
+        if cur == root_norm {
+            break;
+        }
+        let Some(parent) = cur.parent() else {
+            break;
+        };
+        if parent == cur {
+            break;
+        }
+        cur = parent.to_path_buf();
+    }
+    cache.get(root_norm).and_then(Clone::clone)
+}
+
+fn enqueue_path_deps(
+    owner_crate: &str,
+    declared: &[ResolvedDep],
+    root_norm: &Path,
+    visited_path_dirs: &mut BTreeSet<PathBuf>,
+    missing_path_dirs: &mut BTreeSet<PathBuf>,
+    path_queue: &mut VecDeque<PathBuf>,
+    issues: &mut Vec<DriftIssue>,
+) {
+    for dep in declared {
+        let Some(dep_dir) = &dep.path_dir else {
+            continue;
+        };
+        let dep_norm = normalize_path(dep_dir);
+        if dep_norm.join("Cargo.toml").is_file() {
+            if visited_path_dirs.insert(dep_norm.clone()) {
+                path_queue.push_back(dep_norm);
+            }
+        } else if missing_path_dirs.insert(dep_norm.clone()) {
+            let rel = dep_norm
+                .strip_prefix(root_norm)
+                .unwrap_or(dep_norm.as_path())
+                .to_string_lossy()
+                .replace('\\', "/");
+            issues.push(DriftIssue {
+                crate_name: owner_crate.to_string(),
+                message: format!(
+                    "本地 path 依赖 `{}`（{rel}/Cargo.toml）缺失，请先初始化子模块（如 `git submodule update --init --recursive`）或修正路径",
+                    dep.real_name
+                ),
+            });
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1416,6 +1540,134 @@ source = "git+https://example.com/up.git?rev=99998888#999988887777"
         assert!(issues.iter().any(|i| i.message.contains("版本不一致")));
         assert!(issues.iter().any(|i| i.message.contains("stale-dep")));
         assert!(issues.iter().any(|i| i.message.contains("11112222")));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn catches_transitive_submodule_workspace_inherited_target_dep_drift() {
+        let dir = temp_workspace("submodule-ws-inherit");
+        write_file(
+            &dir.join("Cargo.toml"),
+            r#"
+[workspace]
+members = ["."]
+
+[package]
+name = "host-app"
+version = "0.1.0"
+
+[dependencies]
+sub-ui = { path = "submodules/subws/crates/sub-ui" }
+"#,
+        );
+        write_file(
+            &dir.join("submodules/subws/Cargo.toml"),
+            r#"
+[workspace]
+members = ["crates/sub-ui", "crates/sub-gpu"]
+
+[workspace.package]
+version = "0.3.0"
+
+[workspace.dependencies]
+sub-gpu = { path = "crates/sub-gpu" }
+windows = "0.60"
+"#,
+        );
+        write_file(
+            &dir.join("submodules/subws/crates/sub-ui/Cargo.toml"),
+            r#"
+[package]
+name = "sub-ui"
+version.workspace = true
+
+[dependencies]
+sub-gpu.workspace = true
+"#,
+        );
+        write_file(
+            &dir.join("submodules/subws/crates/sub-gpu/Cargo.toml"),
+            r#"
+[package]
+name = "sub-gpu"
+version.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation"] }
+"#,
+        );
+        write_file(
+            &dir.join("Cargo.lock"),
+            r#"
+version = 4
+
+[[package]]
+name = "host-app"
+version = "0.1.0"
+dependencies = ["sub-ui"]
+
+[[package]]
+name = "sub-ui"
+version = "0.3.0"
+dependencies = ["sub-gpu"]
+
+[[package]]
+name = "sub-gpu"
+version = "0.3.0"
+dependencies = []
+"#,
+        );
+
+        let issues = evaluate(&dir).expect("evaluate");
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.crate_name == "sub-gpu" && i.message.contains("windows")),
+            "应拦截子模块传递依赖 sub-gpu 缺失的 windows 条目，实际: {issues:?}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn catches_uninitialized_submodule_path_dependency() {
+        let dir = temp_workspace("missing-submodule");
+        write_file(
+            &dir.join("Cargo.toml"),
+            r#"
+[workspace]
+members = ["."]
+
+[package]
+name = "host-app"
+version = "0.1.0"
+
+[dependencies]
+sub-ui = { path = "submodules/unbound-ui/crates/unbound-ui" }
+"#,
+        );
+        write_file(
+            &dir.join("Cargo.lock"),
+            r#"
+version = 4
+
+[[package]]
+name = "host-app"
+version = "0.1.0"
+dependencies = ["sub-ui"]
+
+[[package]]
+name = "sub-ui"
+version = "0.1.0"
+"#,
+        );
+
+        let issues = evaluate(&dir).expect("evaluate");
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.crate_name == "host-app" && i.message.contains("初始化子模块")),
+            "应拦截未初始化子模块的缺失路径依赖，实际: {issues:?}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
