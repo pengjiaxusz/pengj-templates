@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import {
   computePendingMigrations,
   extractRemoteCompareDiff,
+  findOverlappingIds,
   formatPendingMarkdown,
   gitUrlMatchesRepo,
   lintMigrationEntries,
@@ -673,4 +674,99 @@ source = "git+https://github.com/unbound-ui/unbound-ui?branch=main#1122334455667
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+// ---------------------------------------------------------------------------
+// Mutual exclusivity & overlap conflict detection
+// ---------------------------------------------------------------------------
+
+test("updateMigrationsToml enforces mutual exclusivity between applied_ids and dismissed_ids", () => {
+  const toml = [
+    "[[upstream]]",
+    'name = "ui"',
+    'repo = "org/ui"',
+    'kind = "submodule"',
+    'path = "deps/ui"',
+    'last_migrated_ref = "1111111"',
+    'applied_ids = ["2026-12-01-a", "2026-12-02-b"]',
+    'dismissed_ids = ["2026-12-03-c", "2026-12-04-d"]',
+    "",
+  ].join("\n");
+
+  // Applying an existing dismissed ID removes it from dismissed_ids;
+  // dismissing an existing applied ID removes it from applied_ids.
+  const movedBoth = updateMigrationsToml(toml, "ui", {
+    lastMigratedRef: "2222222",
+    applyIds: ["2026-12-03-c"],
+    dismissIds: ["2026-12-02-b"],
+  });
+  const parsed = parseMigrationsToml(movedBoth);
+  assert.deepEqual(parsed.upstreams[0].applied_ids, ["2026-12-01-a", "2026-12-03-c"]);
+  assert.deepEqual(parsed.upstreams[0].dismissed_ids, ["2026-12-04-d", "2026-12-02-b"]);
+
+  // Passing the same ID to both applyIds and dismissIds throws.
+  assert.throws(
+    () =>
+      updateMigrationsToml(toml, "ui", {
+        applyIds: ["2026-12-05-dup"],
+        dismissIds: ["2026-12-05-dup"],
+      }),
+    /Conflicting IDs/
+  );
+
+  // Applying only an ID that was previously dismissed still updates dismissed_ids.
+  const promoteOnly = updateMigrationsToml(toml, "ui", {
+    applyIds: ["2026-12-03-c"],
+  });
+  const promoted = parseMigrationsToml(promoteOnly);
+  assert.deepEqual(promoted.upstreams[0].applied_ids, [
+    "2026-12-01-a",
+    "2026-12-02-b",
+    "2026-12-03-c",
+  ]);
+  assert.deepEqual(promoted.upstreams[0].dismissed_ids, ["2026-12-04-d"]);
+});
+
+test("pending reports CONFLICT and exits 1 when applied_ids and dismissed_ids overlap", () => {
+  assert.deepEqual(
+    findOverlappingIds(["a", "b", "c"], ["c", "d", "b", "b"]),
+    ["b", "c"]
+  );
+
+  const tmp = mkdtempSync(join(tmpdir(), "migration-ledger-conflict-"));
+  try {
+    mkdirSync(join(tmp, ".pengj-templates"), { recursive: true });
+    writeFileSync(
+      join(tmp, ".pengj-templates", "migrations.toml"),
+      [
+        "[[upstream]]",
+        'name = "ui"',
+        'repo = "org/ui"',
+        'kind = "submodule"',
+        'path = "deps/ui"',
+        'last_migrated_ref = "1111111"',
+        'applied_ids = ["2026-12-01-a", "2026-12-02-dup"]',
+        'dismissed_ids = ["2026-12-02-dup", "2026-12-03-c"]',
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+
+    const res = runNode(SCRIPT_PATH, ["pending", "--repo-root", tmp], tmp);
+    assert.equal(res.status, 1);
+    assert.ok(res.stdout.includes("CONFLICT: 2026-12-02-dup"));
+    assert.ok(res.stderr.includes("2026-12-02-dup"));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("dependency-migrate SKILL.md documents mutual exclusivity red line in both languages", () => {
+  const raw = readFileSync(SKILL_PATH, "utf8");
+  const enRendered = renderSkillLang(raw, "en");
+  const zhRendered = renderSkillLang(raw, "zh");
+  assert.ok(enRendered.includes("Mutually Exclusive"));
+  assert.ok(enRendered.includes("dismissed_ids"));
+  assert.ok(zhRendered.includes("严格互斥"));
+  assert.ok(zhRendered.includes("dismissed_ids"));
 });

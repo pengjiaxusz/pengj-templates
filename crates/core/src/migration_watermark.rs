@@ -380,8 +380,62 @@ pub fn check_migration_watermarks_with_lang(
     })
 }
 
+/// 计算 `applied_ids` 与 `dismissed_ids` 的排序交集。
+fn find_overlapping_ids(applied_ids: &[String], dismissed_ids: &[String]) -> Vec<String> {
+    let applied: HashSet<&str> = applied_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut overlap: Vec<String> = dismissed_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && applied.contains(s))
+        .map(str::to_string)
+        .collect();
+    overlap.sort();
+    overlap.dedup();
+    overlap
+}
+
 /// 检查单条上游依赖的实际指针与水位线一致性
 fn check_entry(root: &Path, entry: &UpstreamEntry, lang: Lang) -> MigrationCheckItem {
+    let overlap = find_overlapping_ids(&entry.applied_ids, &entry.dismissed_ids);
+    if !overlap.is_empty() {
+        let joined = overlap.join(", ");
+        let (detail, remedy) = match lang {
+            Lang::Zh => (
+                format!(
+                    "账本状态冲突：applied_ids 与 dismissed_ids 存在重叠条目（{joined}）"
+                ),
+                format!(
+                    "在 {MIGRATION_WATERMARK_REL} 中为 {} 保持每个 ID 仅属于 applied_ids 或 dismissed_ids 之一（可用 migration-ledger.mjs mark-applied 自动互斥去重）",
+                    entry.name
+                ),
+            ),
+            Lang::En => (
+                format!(
+                    "ledger conflict: overlapping ID(s) found in both applied_ids and dismissed_ids ({joined})"
+                ),
+                format!(
+                    "keep each ID in only one of applied_ids or dismissed_ids for {} in {MIGRATION_WATERMARK_REL} (or re-run migration-ledger.mjs mark-applied to deduplicate)",
+                    entry.name
+                ),
+            ),
+        };
+        return MigrationCheckItem {
+            name: entry.name.clone(),
+            repo: Some(entry.repo.clone()),
+            kind: Some(entry.kind),
+            level: CheckLevel::Fail,
+            current_ref: None,
+            last_migrated_ref: entry.last_migrated_ref.clone(),
+            pending_migrations: Vec::new(),
+            detail,
+            remedy: Some(remedy),
+        };
+    }
+
     let probed = match entry.kind {
         UpstreamKind::Submodule => probe_submodule_ref(root, entry, lang),
         UpstreamKind::CargoGit => probe_cargo_git_ref(root, entry, lang),
@@ -2006,6 +2060,44 @@ applied_ids = ["2026-12-15-applied", "2026-12-16-pending"]
         let clean = check_migration_watermarks(&root).expect("对齐后检查应成功");
         assert_eq!(clean.exit_code(), 0);
         assert_eq!(clean.items[0].level, CheckLevel::Pass);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn fails_on_overlapping_applied_and_dismissed_ids() {
+        let root = temp_dir("overlap");
+        std::fs::create_dir_all(root.join(".pengj-templates")).unwrap();
+        std::fs::write(
+            root.join(MIGRATION_WATERMARK_REL),
+            r#"
+[[upstream]]
+name = "unbound-ui"
+repo = "unbound-ui/unbound-ui"
+kind = "submodule"
+path = "submodules/unbound-ui"
+last_migrated_ref = "abcdef1"
+applied_ids = ["2026-12-10-a", "2026-12-15-b"]
+dismissed_ids = ["2026-12-15-b", "2026-12-16-c"]
+"#,
+        )
+        .unwrap();
+
+        let zh = check_migration_watermarks(&root).expect("重叠检查（中文）应返回报告");
+        assert_eq!(zh.exit_code(), 1);
+        assert_eq!(zh.items.len(), 1);
+        assert_eq!(zh.items[0].level, CheckLevel::Fail);
+        assert!(zh.items[0].detail.contains("2026-12-15-b"));
+        assert!(zh.items[0].remedy.is_some());
+
+        let en =
+            check_migration_watermarks_with_lang(&root, Lang::En).expect("重叠检查（英文）应返回报告");
+        assert_eq!(en.exit_code(), 1);
+        assert_eq!(en.items[0].level, CheckLevel::Fail);
+        assert!(en.items[0].detail.contains("2026-12-15-b"));
+        assert!(!contains_han(&en.items[0].detail));
+        if let Some(rem) = &en.items[0].remedy {
+            assert!(!contains_han(rem));
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

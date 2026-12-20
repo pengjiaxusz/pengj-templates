@@ -74,6 +74,12 @@ impl UpstreamKind {
     }
 }
 
+/// 迁移目录中排除校验与计数判断的辅助文档文件名。
+const IGNORED_DOC_FILENAMES: [&str; 3] = ["README.md", "TEMPLATE.md", "INDEX.md"];
+
+/// 允许的迁移文档 `kind` 封闭枚举值。
+const VALID_MIGRATION_KINDS: [&str; 3] = ["breaking", "new-system", "deprecation"];
+
 /// `.pengj-templates/migrations.toml` 中的单个 `[[upstream]]` 记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpstreamEntry {
@@ -84,6 +90,8 @@ pub struct UpstreamEntry {
     pub manifest_path: Option<String>,
     pub pattern: Option<String>,
     pub last_migrated_ref: String,
+    pub applied_ids: Vec<String>,
+    pub dismissed_ids: Vec<String>,
 }
 
 /// 依赖已变更但未同步推进 `last_migrated_ref` 的上游告警条目。
@@ -96,6 +104,21 @@ pub struct StaleUpstream {
     pub old_ref: Option<String>,
     pub new_ref: Option<String>,
     pub last_migrated_ref: String,
+}
+
+/// 校验失败的上游迁移文档记录。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidMigrationDoc {
+    pub path: String,
+    pub errors: Vec<String>,
+}
+
+/// 下游 `applied_ids` 与 `dismissed_ids` 存在重叠 ID 的冲突记录。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlappingIds {
+    pub name: String,
+    pub repo: String,
+    pub ids: Vec<String>,
 }
 
 /// 迁移门禁结构化检查结果。
@@ -111,14 +134,21 @@ pub struct MigrationReport {
     pub upstream_exempt_reason: Option<String>,
     /// 命中上游监控路径但缺少迁移文档且无豁免的文件列表。
     pub upstream_missing_files: Vec<String>,
+    /// 本次新增/修改但不符合命名或 Frontmatter 契约的上游迁移文档。
+    pub upstream_invalid_docs: Vec<InvalidMigrationDoc>,
     /// 依赖引用已变动但未同步推进 `last_migrated_ref` 的下游上游列表。
     pub downstream_stale_upstreams: Vec<StaleUpstream>,
+    /// `applied_ids` 与 `dismissed_ids` 存在交集的下游上游列表。
+    pub downstream_overlapping_ids: Vec<OverlappingIds>,
 }
 
 impl MigrationReport {
     /// 是否存在任何门禁违规。
     pub fn has_violations(&self) -> bool {
-        !self.upstream_missing_files.is_empty() || !self.downstream_stale_upstreams.is_empty()
+        !self.upstream_missing_files.is_empty()
+            || !self.upstream_invalid_docs.is_empty()
+            || !self.downstream_stale_upstreams.is_empty()
+            || !self.downstream_overlapping_ids.is_empty()
     }
 }
 
@@ -292,6 +322,8 @@ struct RawUpstream {
     manifest_path: Option<String>,
     pattern: Option<String>,
     last_migrated_ref: Option<String>,
+    applied_ids: Vec<String>,
+    dismissed_ids: Vec<String>,
     header_line: usize,
 }
 
@@ -333,18 +365,111 @@ impl RawUpstream {
                 .last_migrated_ref
                 .map(|s| s.trim().to_string())
                 .unwrap_or_default(),
+            applied_ids: normalize_id_vec(self.applied_ids),
+            dismissed_ids: normalize_id_vec(self.dismissed_ids),
         })
     }
 }
 
+/// 去空白、保序去重 ID 列表。
+fn normalize_id_vec(ids: Vec<String>) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for raw in ids {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if seen.insert(trimmed.to_string()) {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+/// 计算 `applied_ids` 与 `dismissed_ids` 的排序交集。
+pub fn overlapping_ids(applied_ids: &[String], dismissed_ids: &[String]) -> Vec<String> {
+    let applied: BTreeSet<&str> = applied_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let dismissed: BTreeSet<&str> = dismissed_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    applied
+        .intersection(&dismissed)
+        .map(|s| (*s).to_string())
+        .collect()
+}
+
+/// 解析 TOML 字符串数组字面量 `[ "a", "b", ]`（允许跨行注释已剥离后的拼接文本）。
+fn parse_toml_string_array(raw: &str) -> Result<Vec<String>, String> {
+    let trimmed = raw.trim();
+    let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
+        return Err("expected a TOML array".to_string());
+    };
+    let inner = inner.trim();
+    if inner.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut items = Vec::new();
+    let mut current = String::new();
+    let mut in_double = false;
+    let mut in_single = false;
+    let mut escaped = false;
+    for ch in inner.chars() {
+        if escaped {
+            escaped = false;
+            current.push(ch);
+            continue;
+        }
+        match ch {
+            '\\' if in_double => {
+                escaped = true;
+                current.push(ch);
+            }
+            '"' if !in_single => {
+                in_double = !in_double;
+                current.push(ch);
+            }
+            '\'' if !in_double => {
+                in_single = !in_single;
+                current.push(ch);
+            }
+            ',' if !in_double && !in_single => {
+                let elem = current.trim();
+                if !elem.is_empty() {
+                    let parsed = parse_toml_string(elem)
+                        .ok_or_else(|| format!("array element must be a quoted string: `{elem}`"))?;
+                    items.push(parsed);
+                }
+                current.clear();
+            }
+            _ => current.push(ch),
+        }
+    }
+    let tail = current.trim();
+    if !tail.is_empty() {
+        let parsed = parse_toml_string(tail)
+            .ok_or_else(|| format!("array element must be a quoted string: `{tail}`"))?;
+        items.push(parsed);
+    }
+    Ok(items)
+}
+
 /// 解析 `.pengj-templates/migrations.toml` 中的全部 `[[upstream]]` 表项。
 ///
-/// 仅依赖标准库，兼容多行数组（如 `applied_ids`、`dismissed_ids`）及未来新增字段。
+/// 仅依赖标准库，解析 `applied_ids`、`dismissed_ids`（兼容单行与多行数组）并跳过未知数组字段。
 pub fn parse_migrations_toml(text: &str) -> Result<Vec<UpstreamEntry>, String> {
     let mut entries = Vec::new();
     let mut current: Option<RawUpstream> = None;
     let mut in_upstream = false;
     let mut array_depth = 0i32;
+    let mut pending_array_key: Option<(String, usize)> = None;
+    let mut pending_array_buf = String::new();
 
     for (idx, raw_line) in text.lines().enumerate() {
         let line_no = idx + 1;
@@ -354,6 +479,25 @@ pub fn parse_migrations_toml(text: &str) -> Result<Vec<UpstreamEntry>, String> {
         }
         if array_depth > 0 {
             array_depth = (array_depth + bracket_delta(line)).max(0);
+            if pending_array_key.is_some() {
+                pending_array_buf.push(' ');
+                pending_array_buf.push_str(line);
+                if array_depth == 0
+                    && let Some((key, start_line)) = pending_array_key.take()
+                {
+                    let parsed = parse_toml_string_array(&pending_array_buf).map_err(|err| {
+                        format!("{WATERMARK_FILE}: line {start_line}: invalid `{key}`: {err}")
+                    })?;
+                    pending_array_buf.clear();
+                    if let Some(entry) = current.as_mut() {
+                        match key.as_str() {
+                            "applied_ids" => entry.applied_ids = parsed,
+                            "dismissed_ids" => entry.dismissed_ids = parsed,
+                            _ => {}
+                        }
+                    }
+                }
+            }
             continue;
         }
         if line == "[[upstream]]" {
@@ -383,7 +527,27 @@ pub fn parse_migrations_toml(text: &str) -> Result<Vec<UpstreamEntry>, String> {
         let key = key_raw.trim();
         let val = val_raw.trim();
         if val.starts_with('[') {
-            array_depth = bracket_delta(val).max(0);
+            let delta = bracket_delta(val).max(0);
+            if key == "applied_ids" || key == "dismissed_ids" {
+                if delta == 0 {
+                    let parsed = parse_toml_string_array(val).map_err(|err| {
+                        format!("{WATERMARK_FILE}: line {line_no}: invalid `{key}`: {err}")
+                    })?;
+                    if let Some(entry) = current.as_mut() {
+                        match key {
+                            "applied_ids" => entry.applied_ids = parsed,
+                            "dismissed_ids" => entry.dismissed_ids = parsed,
+                            _ => {}
+                        }
+                    }
+                } else {
+                    array_depth = delta;
+                    pending_array_key = Some((key.to_string(), line_no));
+                    pending_array_buf = val.to_string();
+                }
+            } else {
+                array_depth = delta;
+            }
             continue;
         }
         let Some(entry) = current.as_mut() else {
@@ -410,11 +574,302 @@ pub fn parse_migrations_toml(text: &str) -> Result<Vec<UpstreamEntry>, String> {
         }
     }
 
+    if let Some((key, start_line)) = pending_array_key {
+        return Err(format!(
+            "{WATERMARK_FILE}: line {start_line}: unclosed array `{key}`"
+        ));
+    }
+
     if let Some(last) = current.take() {
         entries.push(last.into_entry()?);
     }
 
     Ok(entries)
+}
+
+/// 判断给定相对路径是否为 `doc_dir` 下的有效迁移文档（排除 README/TEMPLATE/INDEX）。
+pub fn is_migration_doc_path(file: &str, doc_prefix: &str) -> bool {
+    let norm = normalize_path(file);
+    if !norm.starts_with(doc_prefix) {
+        return false;
+    }
+    let name = Path::new(&norm)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&norm);
+    name.ends_with(".md") && !IGNORED_DOC_FILENAMES.contains(&name)
+}
+
+/// 判断文件名是否符合 `YYYY-MM-DD-<lowercase-slug>.md`。
+pub fn is_valid_migration_filename(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".md") else {
+        return false;
+    };
+    let bytes = stem.as_bytes();
+    // 最短形如 `2026-12-20-a`（12 字节）
+    if bytes.len() < 12 {
+        return false;
+    }
+    let is_date = bytes[0..4].iter().all(u8::is_ascii_digit)
+        && bytes[4] == b'-'
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[7] == b'-'
+        && bytes[8..10].iter().all(u8::is_ascii_digit)
+        && bytes[10] == b'-';
+    if !is_date {
+        return false;
+    }
+    let slug = &bytes[11..];
+    if slug.is_empty() || !matches!(slug[0], b'a'..=b'z' | b'0'..=b'9') {
+        return false;
+    }
+    slug.iter()
+        .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FrontmatterValue {
+    Scalar(String),
+    List(Vec<String>),
+}
+
+fn unquote_yaml(raw: &str) -> String {
+    let s = raw.trim();
+    if s.len() >= 2
+        && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')))
+    {
+        return s[1..s.len() - 1].to_string();
+    }
+    s.to_string()
+}
+
+fn parse_yaml_inline_list(raw: &str) -> Vec<String> {
+    let inner = raw
+        .trim()
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or("")
+        .trim();
+    if inner.is_empty() {
+        return Vec::new();
+    }
+    let mut items = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    for ch in inner.chars() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+            cur.push(ch);
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            cur.push(ch);
+        } else if ch == ',' {
+            let trimmed = cur.trim();
+            if !trimmed.is_empty() {
+                items.push(unquote_yaml(trimmed));
+            }
+            cur.clear();
+        } else {
+            cur.push(ch);
+        }
+    }
+    let tail = cur.trim();
+    if !tail.is_empty() {
+        items.push(unquote_yaml(tail));
+    }
+    items
+}
+
+/// 拆分 YAML 键值行（仅支持顶层 `key: value`）。
+fn split_yaml_kv(line: &str) -> Option<(&str, &str)> {
+    if line.starts_with(' ') || line.starts_with('\t') {
+        return None;
+    }
+    let (k, v) = line.split_once(':')?;
+    let key = k.trim();
+    if key.is_empty()
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return None;
+    }
+    Some((key, v.trim()))
+}
+
+/// 纯 Rust 解析 Markdown 开头的 `---` YAML Frontmatter 块。
+fn parse_yaml_frontmatter(markdown: &str) -> Option<Vec<(String, FrontmatterValue)>> {
+    let normalized = markdown.replace("\r\n", "\n");
+    let rest = normalized.strip_prefix("---\n")?;
+    let end_idx = rest.find("\n---")?;
+    let after_end = &rest[end_idx + 4..];
+    if !after_end.is_empty() && !after_end.starts_with('\n') {
+        return None;
+    }
+    let block = &rest[..end_idx];
+    let lines: Vec<&str> = block.lines().collect();
+    let mut fields = Vec::new();
+    let mut i = 0usize;
+
+    while i < lines.len() {
+        let line = lines[i];
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            i += 1;
+            continue;
+        }
+        let Some((key, val)) = split_yaml_kv(line) else {
+            i += 1;
+            continue;
+        };
+
+        if matches!(val, "|" | ">" | "|-" | ">-") {
+            let fold = val.starts_with('>');
+            let mut block_lines = Vec::new();
+            let mut base_indent: Option<usize> = None;
+            i += 1;
+            while i < lines.len() {
+                let next = lines[i];
+                if next.trim().is_empty() {
+                    block_lines.push(String::new());
+                    i += 1;
+                    continue;
+                }
+                let indent = next.chars().take_while(|c| c.is_whitespace()).count();
+                if indent == 0 {
+                    break;
+                }
+                let base = *base_indent.get_or_insert(indent);
+                let skip = indent.min(base);
+                block_lines.push(next.chars().skip(skip).collect());
+                i += 1;
+            }
+            let scalar = if fold {
+                block_lines
+                    .join(" ")
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            } else {
+                block_lines.join("\n").trim().to_string()
+            };
+            fields.push((key.to_string(), FrontmatterValue::Scalar(scalar)));
+            continue;
+        }
+
+        if val.is_empty() {
+            let mut list = Vec::new();
+            let mut j = i + 1;
+            while j < lines.len() {
+                let next = lines[j];
+                if next.trim().is_empty() {
+                    j += 1;
+                    continue;
+                }
+                let is_indented = next.starts_with(' ') || next.starts_with('\t');
+                let next_trimmed = next.trim_start();
+                if is_indented && let Some(item) = next_trimmed.strip_prefix("- ") {
+                    list.push(unquote_yaml(item));
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            if !list.is_empty() {
+                fields.push((key.to_string(), FrontmatterValue::List(list)));
+                i = j;
+            } else {
+                fields.push((key.to_string(), FrontmatterValue::Scalar(String::new())));
+                i += 1;
+            }
+            continue;
+        }
+
+        if val.starts_with('[') && val.ends_with(']') {
+            fields.push((
+                key.to_string(),
+                FrontmatterValue::List(parse_yaml_inline_list(val)),
+            ));
+        } else {
+            fields.push((key.to_string(), FrontmatterValue::Scalar(unquote_yaml(val))));
+        }
+        i += 1;
+    }
+
+    Some(fields)
+}
+
+fn find_frontmatter_field<'a>(
+    fields: &'a [(String, FrontmatterValue)],
+    name: &str,
+) -> Option<&'a FrontmatterValue> {
+    fields.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+}
+
+/// 校验单个上游迁移文档的文件名与 YAML Frontmatter 强契约。
+pub fn validate_migration_doc(path: &str, content: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let norm = normalize_path(path);
+    let file_name = Path::new(&norm)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&norm);
+
+    if !is_valid_migration_filename(file_name) {
+        errors.push(format!(
+            "filename `{file_name}` must match `YYYY-MM-DD-<lowercase-slug>.md`"
+        ));
+    }
+
+    let Some(fields) = parse_yaml_frontmatter(content) else {
+        errors.push("missing or unclosed YAML frontmatter block delimited by `---`".to_string());
+        return errors;
+    };
+
+    let expected_id = file_name.strip_suffix(".md").unwrap_or(file_name);
+    match find_frontmatter_field(&fields, "id") {
+        Some(FrontmatterValue::Scalar(id)) if !id.trim().is_empty() => {
+            if id.trim() != expected_id {
+                errors.push(format!(
+                    "frontmatter `id` (`{}`) must match filename stem (`{expected_id}`)",
+                    id.trim()
+                ));
+            }
+        }
+        _ => errors.push("frontmatter field `id` is required and must be a non-empty string".to_string()),
+    }
+
+    match find_frontmatter_field(&fields, "kind") {
+        Some(FrontmatterValue::Scalar(kind))
+            if VALID_MIGRATION_KINDS.contains(&kind.trim()) => {}
+        _ => errors.push(format!(
+            "frontmatter field `kind` must be one of: {}",
+            VALID_MIGRATION_KINDS.join(" | ")
+        )),
+    }
+
+    match find_frontmatter_field(&fields, "crates") {
+        Some(FrontmatterValue::List(items))
+            if !items.is_empty() && items.iter().all(|s| !s.trim().is_empty()) => {}
+        _ => errors.push("frontmatter field `crates` is required and must be a non-empty list".to_string()),
+    }
+
+    match find_frontmatter_field(&fields, "summary") {
+        Some(FrontmatterValue::Scalar(s)) if !s.trim().is_empty() => {}
+        _ => errors.push("frontmatter field `summary` is required and must be a non-empty string".to_string()),
+    }
+
+    match find_frontmatter_field(&fields, "verification") {
+        Some(FrontmatterValue::List(items))
+            if !items.is_empty() && items.iter().all(|s| !s.trim().is_empty()) => {}
+        _ => errors.push(
+            "frontmatter field `verification` is required and must be a non-empty list".to_string(),
+        ),
+    }
+
+    errors
 }
 
 /// 规范化 `owner/repo` 标识（小写，去前后斜杠与 `.git` 后缀）。
@@ -1007,9 +1462,40 @@ fn evaluate_range(
         return Ok(report);
     }
 
-    // 规则 1：上游 `[migration]` 必写迁移文档或显式 `[skip-migration: <理由>]`。
+    let doc_prefix = format!("{doc_dir}/");
+    let changed_acmr_raw = git::run_in(
+        root,
+        &[
+            "-c",
+            "core.quotepath=false",
+            "diff",
+            "--name-only",
+            "--diff-filter=ACMR",
+            &range,
+        ],
+    )?;
+    let changed_acmr_docs: Vec<String> = changed_acmr_raw
+        .lines()
+        .map(normalize_path)
+        .filter(|file| is_migration_doc_path(file, &doc_prefix))
+        .collect();
+
+    // 规则 1a：无论是否命中 `watch_paths`，本次 ACMR 触及的每个迁移文档均须通过命名与 Frontmatter 强校验。
+    for doc_path in &changed_acmr_docs {
+        let Some(content) = file_content_at(root, head_ref, doc_path) else {
+            continue;
+        };
+        let errors = validate_migration_doc(doc_path, &content);
+        if !errors.is_empty() {
+            report.upstream_invalid_docs.push(InvalidMigrationDoc {
+                path: doc_path.clone(),
+                errors,
+            });
+        }
+    }
+
+    // 规则 1b：上游 `[migration]` 必写迁移文档或显式 `[skip-migration: <理由>]`。
     if !watch_paths.is_empty() {
-        let doc_prefix = format!("{doc_dir}/");
         let matched_watch: Vec<String> = changed_all
             .iter()
             .filter(|file| {
@@ -1020,21 +1506,7 @@ fn evaluate_range(
             .collect();
 
         if !matched_watch.is_empty() {
-            let changed_acmr_raw = git::run_in(
-                root,
-                &[
-                    "-c",
-                    "core.quotepath=false",
-                    "diff",
-                    "--name-only",
-                    "--diff-filter=ACMR",
-                    &range,
-                ],
-            )?;
-            let doc_updated = changed_acmr_raw
-                .lines()
-                .map(normalize_path)
-                .any(|file| file.starts_with(&doc_prefix) && file.ends_with(".md"));
+            let doc_updated = !changed_acmr_docs.is_empty();
 
             if !doc_updated {
                 let pr_body_owned = explicit_pr_body
@@ -1059,7 +1531,7 @@ fn evaluate_range(
         }
     }
 
-    // 规则 2：下游 `.pengj-templates/migrations.toml` 水位线同步推进检查。
+    // 规则 2：下游 `.pengj-templates/migrations.toml` 水位线同步推进与账本互斥检查。
     if has_watermark_file {
         let head_toml = file_content_at(root, head_ref, WATERMARK_FILE)
             .or_else(|| std::fs::read_to_string(root.join(WATERMARK_FILE)).ok());
@@ -1072,6 +1544,15 @@ fn evaluate_range(
             };
 
             for entry in &head_entries {
+                let overlap = overlapping_ids(&entry.applied_ids, &entry.dismissed_ids);
+                if !overlap.is_empty() {
+                    report.downstream_overlapping_ids.push(OverlappingIds {
+                        name: entry.name.clone(),
+                        repo: entry.repo.clone(),
+                        ids: overlap,
+                    });
+                }
+
                 let old_entry = base_entries
                     .iter()
                     .find(|b| b.name == entry.name)
@@ -1218,6 +1699,23 @@ pub fn report_and_exit_code(report: &MigrationReport) -> u8 {
         );
     }
 
+    if !report.upstream_invalid_docs.is_empty() {
+        eprintln!(
+            "[gate] migration doc frontmatter gate failed in {}: changed migration doc(s) under `{}/` violate naming or YAML frontmatter contract:",
+            report.range, report.doc_dir
+        );
+        for doc in &report.upstream_invalid_docs {
+            eprintln!("  - `{}`:", doc.path);
+            for err in &doc.errors {
+                eprintln!("      * {err}");
+            }
+        }
+        eprintln!(
+            "  fix: rename to `{}/YYYY-MM-DD-<lowercase-slug>.md` and include valid YAML frontmatter fields (`id`, `kind`, `crates`, `summary`, `verification`)",
+            report.doc_dir
+        );
+    }
+
     if !report.downstream_stale_upstreams.is_empty() {
         eprintln!(
             "[gate] downstream migration watermark gate failed in {}: registered dependency reference changed without advancing `last_migrated_ref` in `{}`:",
@@ -1240,6 +1738,25 @@ pub fn report_and_exit_code(report: &MigrationReport) -> u8 {
         }
         eprintln!(
             "  fix: consume upstream migration entries and advance `last_migrated_ref` for the listed upstream(s) in `{}`",
+            WATERMARK_FILE
+        );
+    }
+
+    if !report.downstream_overlapping_ids.is_empty() {
+        eprintln!(
+            "[gate] downstream migration ledger gate failed in {}: `applied_ids` and `dismissed_ids` must be mutually exclusive in `{}`:",
+            report.range, WATERMARK_FILE
+        );
+        for item in &report.downstream_overlapping_ids {
+            eprintln!(
+                "  - upstream `{}` ({}): overlapping ID(s): {}",
+                item.name,
+                item.repo,
+                item.ids.join(", ")
+            );
+        }
+        eprintln!(
+            "  fix: keep each ID in only one of `applied_ids` or `dismissed_ids` in `{}`",
             WATERMARK_FILE
         );
     }
@@ -1408,6 +1925,8 @@ last_migrated_ref = "v0.2.0"
         assert_eq!(entries[0].kind, UpstreamKind::Submodule);
         assert_eq!(entries[0].path.as_deref(), Some("submodules/unbound-ui"));
         assert_eq!(entries[0].last_migrated_ref, "97f406cb");
+        assert_eq!(entries[0].applied_ids, vec!["2026-12-16-motion-policy"]);
+        assert!(entries[0].dismissed_ids.is_empty());
         assert_eq!(entries[1].name, "unbound-installer");
         assert_eq!(entries[1].kind, UpstreamKind::ReleasePin);
         assert_eq!(entries[1].pattern.as_deref(), Some("INSTALLER_VERSION="));
@@ -1432,5 +1951,127 @@ tag = "v0.3.0"
             extract_cargo_git_refs(cargo, "unbound-ui/unbound-3d"),
             vec!["v0.3.0".to_string()]
         );
+    }
+
+    #[test]
+    fn excludes_index_readme_template_from_migration_docs() {
+        assert!(!is_migration_doc_path("docs/migrations/README.md", "docs/migrations/"));
+        assert!(!is_migration_doc_path("docs/migrations/TEMPLATE.md", "docs/migrations/"));
+        assert!(!is_migration_doc_path("docs/migrations/INDEX.md", "docs/migrations/"));
+        assert!(is_migration_doc_path(
+            "docs/migrations/2026-12-20-api-change.md",
+            "docs/migrations/"
+        ));
+    }
+
+    #[test]
+    fn validates_migration_doc_filename_and_frontmatter_contract() {
+        let valid = r#"---
+id: 2026-12-20-api-change
+kind: breaking
+crates:
+  - gate
+  - core
+summary: Enforce strict frontmatter check.
+verification:
+  - cargo test --workspace
+  - cargo clippy --all-targets -- -D warnings
+---
+
+## Summary
+Details here.
+"#;
+        assert!(validate_migration_doc("docs/migrations/2026-12-20-api-change.md", valid).is_empty());
+
+        let valid_inline = r#"---
+id: 2026-12-20-inline-doc
+kind: new-system
+crates: [gate]
+summary: >
+  Introduce a folded
+  summary line.
+verification: [cargo test]
+---
+Body
+"#;
+        assert!(
+            validate_migration_doc("docs/migrations/2026-12-20-inline-doc.md", valid_inline)
+                .is_empty()
+        );
+
+        let bad_name_and_fields = r#"---
+id: 2026-12-20-wrong-id
+kind: chore
+crates: gate
+summary: ""
+verification: cargo test
+---
+Body
+"#;
+        let errs = validate_migration_doc("docs/migrations/Bad_Name.md", bad_name_and_fields);
+        assert!(errs.iter().any(|e| e.contains("filename")));
+        assert!(errs.iter().any(|e| e.contains("must match filename stem")));
+        assert!(errs.iter().any(|e| e.contains("`kind`")));
+        assert!(errs.iter().any(|e| e.contains("`crates`")));
+        assert!(errs.iter().any(|e| e.contains("`summary`")));
+        assert!(errs.iter().any(|e| e.contains("`verification`")));
+
+        let unclosed = "---\nid: 2026-12-20-unclosed\nkind: deprecation\n";
+        let unclosed_errs =
+            validate_migration_doc("docs/migrations/2026-12-20-unclosed.md", unclosed);
+        assert_eq!(unclosed_errs.len(), 1);
+        assert!(unclosed_errs[0].contains("missing or unclosed"));
+    }
+
+    #[test]
+    fn detects_overlapping_applied_and_dismissed_ids() {
+        let content = r#"
+[[upstream]]
+name = "unbound-ui"
+repo = "unbound-ui/unbound-ui"
+kind = "submodule"
+path = "deps/unbound-ui"
+last_migrated_ref = "abcdef1"
+applied_ids = ["2026-12-01-a", "2026-12-02-b"]
+dismissed_ids = [
+  "2026-12-02-b",
+  "2026-12-03-c",
+]
+"#;
+        let entries = parse_migrations_toml(content).expect("parse migrations.toml");
+        assert_eq!(
+            overlapping_ids(&entries[0].applied_ids, &entries[0].dismissed_ids),
+            vec!["2026-12-02-b".to_string()]
+        );
+    }
+
+    #[test]
+    fn report_exit_code_blocks_invalid_docs_and_overlapping_ids() {
+        let mut invalid_report = MigrationReport {
+            range: "a..b".to_string(),
+            doc_dir: "docs/migrations".to_string(),
+            ..MigrationReport::default()
+        };
+        assert_eq!(report_and_exit_code(&invalid_report), 0);
+
+        invalid_report.upstream_invalid_docs.push(InvalidMigrationDoc {
+            path: "docs/migrations/Bad.md".to_string(),
+            errors: vec!["filename invalid".to_string()],
+        });
+        assert!(invalid_report.has_violations());
+        assert_eq!(report_and_exit_code(&invalid_report), 1);
+
+        let overlap_report = MigrationReport {
+            range: "a..b".to_string(),
+            doc_dir: "docs/migrations".to_string(),
+            downstream_overlapping_ids: vec![OverlappingIds {
+                name: "ui".to_string(),
+                repo: "org/ui".to_string(),
+                ids: vec!["2026-12-02-b".to_string()],
+            }],
+            ..MigrationReport::default()
+        };
+        assert!(overlap_report.has_violations());
+        assert_eq!(report_and_exit_code(&overlap_report), 1);
     }
 }
