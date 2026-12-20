@@ -32,13 +32,13 @@ import {
   parseDurationMs,
   readCachedDiscovery,
   writeCachedDiscovery,
-} from "../../templates/agent/.agents/skills/autopilot/scripts/discover-dependents.mjs";
+} from "../../templates/agent/.agents/skills/go/scripts/discover-dependents.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "../..");
 const SCRIPT_PATH = resolve(
   REPO_ROOT,
-  "templates/agent/.agents/skills/autopilot/scripts/discover-dependents.mjs"
+  "templates/agent/.agents/skills/go/scripts/discover-dependents.mjs"
 );
 
 function runNode(scriptPath, args, cwd = REPO_ROOT) {
@@ -480,7 +480,7 @@ test("filterActiveRepos excludes ci-worker* proxy repos unless explicitly includ
 test("discover-dependents.mjs template and managed copies are byte-identical", () => {
   const managedPath = resolve(
     REPO_ROOT,
-    ".agents/skills/autopilot/scripts/discover-dependents.mjs"
+    ".agents/skills/go/scripts/discover-dependents.mjs"
   );
   assert.equal(Buffer.compare(readFileSync(SCRIPT_PATH), readFileSync(managedPath)), 0);
 });

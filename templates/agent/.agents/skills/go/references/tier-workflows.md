@@ -1,9 +1,9 @@
 {% if options["repo_lang"] == "en" -%}
-# Tier Workflows & Visual Delivery Details (Autopilot Reference)
+# Tier Workflows & Visual Delivery Details (Go Reference)
 
 ## 1. Tier C: Wayfinder Non-Stop Relay Protocol
 
-When entering **Tier C** (high fog / major architectural uncertainty), `autopilot` overrides all **4 manual stop points** in `wayfinder` ("Plan, don't do", "Stop after charting", "Never resolve more than one ticket per session", and `grilling`/`prototype` HITL pauses):
+When entering **Tier C** (high fog / major architectural uncertainty), `go` overrides all **4 manual stop points** in `wayfinder` ("Plan, don't do", "Stop after charting", "Never resolve more than one ticket per session", and `grilling`/`prototype` HITL pauses):
 
 1. Dispatch a fresh-context **Planner subagent** (passing `wayfinder/SKILL.md` path + context pointers; Planner self-reads the skill and runs a Reverse Check-in with Commander before publishing) to chart the `wayfinder:map` issue and initial child tickets, then immediately **continue without stopping** in a continuous frontier loop until every fog item in `Not yet specified` graduates and all child tickets close:
    - **`wayfinder:research`** → Concurrent **Researcher subagents** (bundled into 2–3 module batches) writing cited findings to throwaway `research/<name>` notes/branches.
@@ -15,7 +15,7 @@ When entering **Tier C** (high fog / major architectural uncertainty), `autopilo
 
 ## 2. Tier Q: Sharded QA Sweep, Single Draft Spec & Post-Merge Finalization
 
-When entering **Tier Q** (`/autopilot /qa-accept` or `/qa-accept --auto`):
+When entering **Tier Q** (`/go /qa-accept` or `/qa-accept --auto`):
 
 1. Follow `qa-accept`'s 5-stage orchestration skeleton and Physical GPU Machine zero-damage safety redlines (isolated worktree, shared `CARGO_TARGET_DIR` + `bque`, no `sccache` on Windows shared target, Physical GPU Machine vs Cloud Desktop Live DevBox Lavapipe auto-routing).
 2. Partition verification into **3–5 serial QA batches** dispatched to bounded **QA Shard Subagents** so the main context stays ultra-thin.
@@ -36,11 +36,11 @@ When entering **Tier Q** (`/autopilot /qa-accept` or `/qa-accept --auto`):
    - **(4) Next-Step Planning Candidates** (2–3 items).
    - When the repo enables `visual-delivery` / `visual-boards`, **delegate persistent gallery updates to `visual-boards`** (in-place full-expanded pure-display updates via `sync-visual-board.mjs --qa-checked`, zero engineering metadata noise). Never hand-edit overview issues with `<details>` collapsible panels.
 {%- else -%}
-# 分档工作流与视觉交付细则（Autopilot 参考文档）
+# 分档工作流与视觉交付细则（Go 参考文档）
 
 ## 1. C 档：Wayfinder 全自动不停步接力协议
 
-进入 **C 档**（迷雾/大型架构变更）时，`autopilot` 显式覆写 `wayfinder` 的全部 **4 处停步点**（“只做规划不直接施工”、“制图后停下”、“每次会话绝不解决超过一张工单”、“`grilling`/`prototype` HITL 停步”）：
+进入 **C 档**（迷雾/大型架构变更）时，`go` 显式覆写 `wayfinder` 的全部 **4 处停步点**（“只做规划不直接施工”、“制图后停下”、“每次会话绝不解决超过一张工单”、“`grilling`/`prototype` HITL 停步”）：
 
 1. 派发全新上下文 **Planner 子代理**（只传 `wayfinder/SKILL.md` 路径与上下文指针；Planner 首步自读技能并向 Commander 发起反向请示确认后再发布）绘制 `wayfinder:map` 与首批子工单，发布后**不停步**，立即进入持续前沿循环直至 `Not yet specified` 全部毕业且所有子工单关闭：
    - **`wayfinder:research`** → 并发 **调研子 Agent（Researcher）**（按模块打包为 2–3 个研究包），将带引用结论沉淀至一次性 `research/<name>` 笔记/分支；
@@ -52,7 +52,7 @@ When entering **Tier Q** (`/autopilot /qa-accept` or `/qa-accept --auto`):
 
 ## 2. Q 档：串行分片 QA 巡检、唯一草稿 Spec 归集与合后终验
 
-进入 **Q 档**（`/autopilot /qa-accept` 或 `/qa-accept --auto`）时：
+进入 **Q 档**（`/go /qa-accept` 或 `/qa-accept --auto`）时：
 
 1. 严格执行 `qa-accept` 的 5 段式编排骨架与物理显卡实机零破坏安全红线（隔离 worktree、共享 `CARGO_TARGET_DIR` + `bque` 排队、Windows 共享 target 禁 `sccache`、物理显卡实机 GPU 与云端桌面热机 Lavapipe 自动切换）。
 2. 将验收范围切分为 **3–5 个串行批次**，逐批派发有界 **QA 分片子 Agent** 执行，主上下文保持极薄。

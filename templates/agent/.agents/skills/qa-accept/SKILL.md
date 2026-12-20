@@ -2,10 +2,10 @@
 name: qa-accept
 description: >-
 {% if options["repo_lang"] == "en" %}
-  Generic Agent QA acceptance and self-healing workflow across L1/L2 unit tests, L3 headless/GPU rendering, and L3.5 Cloud Desktop Live DevBox (Windows 2025 VDD 1080p / Ubuntu Xvfb :99 with Mesa Lavapipe, live-desktop /screenshot, /uia, /burst-shot, ffmpeg high-compression H.264 MP4 recording, Pillow debug overlays, and hot incremental rebuild). Supports standalone manual mode (sharded sweep → single draft spec → to-tickets, stop for review) and /autopilot /qa-accept (or /qa-accept --auto) Tier-Q full autonomous loop, with zero-damage hardware guardrails, pre-capture sanitization, 6-point Capture-as-QA visual veto gates with auto defect triage, bandwidth-friendly WebP/MP4 gh >= v2.107.0 --attach delivery, and visual-boards gallery delegation.
+  Generic Agent QA acceptance and self-healing workflow across L1/L2 unit tests, L3 headless/GPU rendering, and L3.5 Cloud Desktop Live DevBox (Windows 2025 VDD 1080p / Ubuntu Xvfb :99 with Mesa Lavapipe, live-desktop /screenshot, /uia, /burst-shot, ffmpeg high-compression H.264 MP4 recording, Pillow debug overlays, and hot incremental rebuild). Supports standalone manual mode (sharded sweep → single draft spec → to-tickets, stop for review) and /go /qa-accept (or /qa-accept --auto) Tier-Q full autonomous loop, with zero-damage hardware guardrails, pre-capture sanitization, 6-point Capture-as-QA visual veto gates with auto defect triage, bandwidth-friendly WebP/MP4 gh >= v2.107.0 --attach delivery, and visual-boards gallery delegation.
   Triggers: /qa-accept, qa-accept, qa, visual acceptance, desktop qa, live-desktop qa, self-heal.
 {% else %}
-  通用 Agent 自动化验收与自愈工作流：串联 L1/L2 单元测试、L3 无头/GPU 渲染回归与 L3.5 云端桌面热机（软光栅实机 / Live DevBox：Windows 2025 VDD 1080p 副屏或 Ubuntu Xvfb :99 + Mesa Lavapipe + live-desktop 实时 /screenshot、/uia 控件树、/burst-shot 连拍、ffmpeg 高压缩 H.264 MP4 录屏、Pillow 调试叠加与热工作区增量重编），支持单独手动模式（分片巡检 → 唯一草稿 Spec 归集 → 拆单停在人工审阅）与 `/autopilot /qa-accept`（或 `/qa-accept --auto`）Q 档全自动闭环，内置物理显卡实机零破坏安全红线、采集前脱敏门禁、6 项采图即 QA 一票否决视觉门禁与自动缺陷分流、省流量 WebP/MP4 `gh >= v2.107.0 --attach` 原生交付及 `visual-boards` 画廊委派规范。
+  通用 Agent 自动化验收与自愈工作流：串联 L1/L2 单元测试、L3 无头/GPU 渲染回归与 L3.5 云端桌面热机（软光栅实机 / Live DevBox：Windows 2025 VDD 1080p 副屏或 Ubuntu Xvfb :99 + Mesa Lavapipe + live-desktop 实时 /screenshot、/uia 控件树、/burst-shot 连拍、ffmpeg 高压缩 H.264 MP4 录屏、Pillow 调试叠加与热工作区增量重编），支持单独手动模式（分片巡检 → 唯一草稿 Spec 归集 → 拆单停在人工审阅）与 `/go /qa-accept`（或 `/qa-accept --auto`）Q 档全自动闭环，内置物理显卡实机零破坏安全红线、采集前脱敏门禁、6 项采图即 QA 一票否决视觉门禁与自动缺陷分流、省流量 WebP/MP4 `gh >= v2.107.0 --attach` 原生交付及 `visual-boards` 画廊委派规范。
   Triggers: /qa-accept, qa-accept, 自动化验收, 桌面验收, 视觉验收, 批量自愈.
 {% endif %}
 ---
@@ -19,7 +19,7 @@ Verify GUI, windowing, installer, and interactive desktop changes end-to-end acr
 ## 1. Invocation Modes (Orthogonal Responsibility)
 
 - **Standalone `/qa-accept` (Default Manual Mode)**: Runs the ultra-thin coordinator + serial sharded QA subagents (3–5 batches) + single `Backlog` draft `spec` aggregation + `to-spec` / `to-tickets` splitting, then **stops with tickets ready for human review** (never auto-fixes or merges unless explicitly asked).
-- **Combined `/autopilot /qa-accept` (or `/qa-accept --auto`)**: Automatically activates **`autopilot` Tier Q** full autonomous closed loop—extending the same sharded sweep with Adversarial Grill (`Griller ↔ Commander`), `implement-spec` concurrent fixes, unified merge to default branch, post-merge final verification, and QA watermark advancement.
+- **Combined `/go /qa-accept` (or `/qa-accept --auto`)**: Automatically activates **`go` Tier Q** full autonomous closed loop—extending the same sharded sweep with Adversarial Grill (`Griller ↔ Commander`), `implement-spec` concurrent fixes, unified merge to default branch, post-merge final verification, and QA watermark advancement.
 
 ## 2. Universal 5-Stage QA Orchestration Skeleton
 
@@ -27,7 +27,7 @@ Verify GUI, windowing, installer, and interactive desktop changes end-to-end acr
 2. **Stage 2 — Serial Sharded QA Subagent Sweep**: Dispatch fresh-context QA shard subagents sequentially across L1/L2, L3, and L3.5/L4 targets so each batch returns concise defect evidence + artifact pointers without bloating the coordinator.
 3. **Stage 3 — Single Draft `spec` Defect Aggregation (Zero Scattered Bare Issues)**: **Never** open separate bare `bug` issues per batch. On the first confirmed defect, open exactly **1** `Backlog` draft `spec` Issue (`spec(<scope>): ...`) and append every subsequent batch's confirmed defects, repro commands, and screenshots in place to that same draft `spec`.
 4. **Stage 4 — Spec & Ticket Planning (`to-spec` → `to-tickets`)**: Finalize the draft `spec` and split into vertical, non-overlapping fix tickets (`verify-spec`). **Standalone `/qa-accept` stops here** for human review.
-5. **Stage 5 — Autonomous Closure (`autopilot` Tier Q Only)**: Run Adversarial Grill (`Griller ↔ Commander`) before `to-tickets` → execute `implement-spec` parallel fixers with strict file boundaries → unified merge to default branch (bouncing any `main`-drift conflicts back to the owning fixer subagent via `send_message`) → post-merge final verification (reusing a completed subagent where possible) → clean up temporary worktrees/DAGs and advance the QA watermark.
+5. **Stage 5 — Autonomous Closure (`go` Tier Q Only)**: Run Adversarial Grill (`Griller ↔ Commander`) before `to-tickets` → execute `implement-spec` parallel fixers with strict file boundaries → unified merge to default branch (bouncing any `main`-drift conflicts back to the owning fixer subagent via `send_message`) → post-merge final verification (reusing a completed subagent where possible) → clean up temporary worktrees/DAGs and advance the QA watermark.
 
 ## 3. Physical GPU Machine Zero-Damage Safety Redlines
 
@@ -107,7 +107,7 @@ Treat every screenshot and recording capture as a quality gate—**never blind-u
   - **`qa-accept` (this skill)**: Warm-runner acceptance, L1–L4 sweeps, raw capture & transcoding, 6-point Capture-as-QA gate, and automatic defect triage; **never** duplicates persistent gallery layout maintenance. Once captures pass all 6 gates and `--check-file`, delegate persistent gallery updates to **`visual-boards`** (running `sync-visual-board.mjs` with `--qa-checked`).
   - **`visual-boards`**: Persistent gallery layout (single/multi-board, single/dual-platform), pre-publish 6-point visual gate, 5 pure-display rules (full-expanded, zero `<details>`, zero engineering metadata noise), and deterministic in-place sync.
   - **`pr`**: Attaches 1–3 curated bandwidth-friendly `user-attachments` PR visuals to pass `gate.yml`; does not maintain persistent main-branch galleries.
-  - **`autopilot`**: End-to-end orchestration; posts the 4-section Visual Closure Brief and delegates persistent gallery updates to `visual-boards` when UI changes merge or UI parent `spec` issues close (no `<details>` hand-edits).
+  - **`go`**: End-to-end orchestration; posts the 4-section Visual Closure Brief and delegates persistent gallery updates to `visual-boards` when UI changes merge or UI parent `spec` issues close (no `<details>` hand-edits).
 {% else %}
 # QA Accept — 通用四级验收、视觉交付与安全红线
 
@@ -116,7 +116,7 @@ Treat every screenshot and recording capture as a quality gate—**never blind-u
 ## 1. 调用模式与正交职责
 
 - **单独调用 `/qa-accept`（默认手动模式）**：执行「极薄总控 + 串行分片 QA 子代理（3–5 批）+ 唯一 `Backlog` 草稿 Spec 原地归集 + `to-spec` / `to-tickets` 拆单」，随后**停在工单就绪供人工审阅**（不擅自开工修复与合入）。
-- **组合调用 `/autopilot /qa-accept`（或 `/qa-accept --auto`）**：自动激活 **`autopilot` Q 档**全自动闭环——在上述分片巡检归集完成后，自动衔接对抗式 Grill（`Griller ↔ Commander`）、`implement-spec` 并发修复、统一合入默认分支、合后终验与 QA 水位线推进。
+- **组合调用 `/go /qa-accept`（或 `/qa-accept --auto`）**：自动激活 **`go` Q 档**全自动闭环——在上述分片巡检归集完成后，自动衔接对抗式 Grill（`Griller ↔ Commander`）、`implement-spec` 并发修复、统一合入默认分支、合后终验与 QA 水位线推进。
 
 ## 2. 通用 5 段式 QA 编排骨架
 
@@ -124,7 +124,7 @@ Treat every screenshot and recording capture as a quality gate—**never blind-u
 2. **第 2 段 — 串行分片 QA 子代理巡检**：按批次依次拉起全新上下文的 QA 分片子代理覆盖 L1/L2、L3 与 L3.5/L4 目标，每批仅向极薄总控回传结构化缺陷实证与工件指针。
 3. **第 3 段 — 唯一草稿 `spec` 原地归集（禁建零散裸 Issue）**：**严禁**每批建零散裸 `bug` Issue；首次发现缺陷时建立**唯一 1 份 `Backlog` 草稿 `spec` Issue**（`spec(<scope>): ...`），后续每批发现的缺陷、复现命令与截图证据原地追加至该草稿 `spec`。
 4. **第 4 段 — `to-spec` / `to-tickets` 规划拆单**：将草稿 `spec` 定稿并拆分为文件边界无交集的垂直修复工单（通过 `verify-spec`）。**单独调用 `/qa-accept` 止步于此**供人工审阅。
-5. **第 5 段 — 全自动闭环（仅 `autopilot` Q 档）**：在 `to-tickets` 前执行对抗式 Grill（`Griller ↔ Commander`）→ 派发 `implement-spec` 并发修复子代理 → 统一合入默认分支（若 `main` 漂移导致 PR 冲突，主代理通过 `send_message` 回派对应修复子代理变基复验，严禁主代理手解冲突）→ 合后终验（优先复用已完成子代理节约额度）→ 清理临时 worktree/DAG 并推进 QA 水位线。
+5. **第 5 段 — 全自动闭环（仅 `go` Q 档）**：在 `to-tickets` 前执行对抗式 Grill（`Griller ↔ Commander`）→ 派发 `implement-spec` 并发修复子代理 → 统一合入默认分支（若 `main` 漂移导致 PR 冲突，主代理通过 `send_message` 回派对应修复子代理变基复验，严禁主代理手解冲突）→ 合后终验（优先复用已完成子代理节约额度）→ 清理临时 worktree/DAG 并推进 QA 水位线。
 
 ## 3. 物理显卡实机零破坏安全红线
 
@@ -204,6 +204,6 @@ Treat every screenshot and recording capture as a quality gate—**never blind-u
   - **`qa-accept`（本技能）**：负责热机验收、L1–L4 巡检、原始截录与转码、6 项采图即 QA 门禁与自动缺陷分流，**不重复维护**常驻画廊排版；采集通过全部 6 项门禁与 `--check-file` 后，统一委派 **`visual-boards`**（带 `--qa-checked` 调用 `sync-visual-board.mjs`）原地更新画廊。
   - **`visual-boards`**：负责常驻画廊展示维度与排版（单板/多板、单/双平台）、上墙前 6 项一票否决视觉门禁、5 条纯展示铁律（全展开、零 `<details>`、零工程噪声）与确定性原地换图。
   - **`pr`**：仅在 PR 正文或评论放 1–3 个精选省流量 `user-attachments` 视觉证据以通过 `gate.yml`，不维护主干常驻画廊。
-  - **`autopilot`**：负责端到端编排；涉及 UI 改动合入或父 `spec` 关单时发布 4 段式《视觉收口简报》并委派 `visual-boards` 更新画廊（不再手写 `<details>` 折叠面板）。
+  - **`go`**：负责端到端编排；涉及 UI 改动合入或父 `spec` 关单时发布 4 段式《视觉收口简报》并委派 `visual-boards` 更新画廊（不再手写 `<details>` 折叠面板）。
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->

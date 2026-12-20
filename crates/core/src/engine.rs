@@ -1457,6 +1457,16 @@ fn migrate_skills_option(
         for v in skills_arr.iter() {
             if let Some(s) = v.as_str() {
                 match s {
+                    // autopilot 精简更名为 go（若新模板提供 go）
+                    "autopilot" => {
+                        if available_skills.contains("go") {
+                            new_set.insert("go".to_string());
+                        } else if available_skills.contains(s) {
+                            new_set.insert(s.to_string());
+                        } else {
+                            dropped.push(s.to_string());
+                        }
+                    }
                     // commit / branch-sync 合并升级为 git-workflow（若新模板提供 git-workflow）
                     "commit" | "branch-sync" => {
                         if available_skills.contains("git-workflow") {

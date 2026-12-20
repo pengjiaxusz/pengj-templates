@@ -201,5 +201,5 @@ _避免使用_：同步记录、上游版本号缓存
 _避免使用_：引入类型、依赖来源
 
 **DAG 级联清账表（DAG Cascade Reconciliation Table）**：
-由 `discover-dependents.mjs` 扫描当前凭证可访问的全部非归档、非 Fork 活跃仓库（自适应各自真实 `default_branch`）后按拓扑序生成的受影响下游清单；`autopilot` 级联阶段要求表中所有活跃仓全部升级合入或显式记录豁免后方可结案。
+由 `discover-dependents.mjs` 扫描当前凭证可访问的全部非归档、非 Fork 活跃仓库（自适应各自真实 `default_branch`）后按拓扑序生成的受影响下游清单；`go` 级联阶段要求表中所有活跃仓全部升级合入或显式记录豁免后方可结案。
 _避免使用_：下游名单、手工升级表

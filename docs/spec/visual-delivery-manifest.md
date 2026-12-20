@@ -3,7 +3,7 @@
 > 关联主地图：`pengjiaxusz/pengj-templates#323`（已锁定决策 `#326`–`#330`）
 > 关联父 Spec：`pengjiaxusz/pengj-templates#331`、`pengjiaxusz/pengj-templates#358`
 
-本文档定义跨仓无 PC 网页端异步视觉交付与常驻视觉画廊的统一契约，供所有业务仓通过 `visual-delivery` 模板层与 `gate.yml` / `qa-accept` / `visual-boards` / `autopilot` / `pr` 技能协同消费。
+本文档定义跨仓无 PC 网页端异步视觉交付与常驻视觉画廊的统一契约，供所有业务仓通过 `visual-delivery` 模板层与 `gate.yml` / `qa-accept` / `visual-boards` / `go` / `pr` 技能协同消费。
 
 ---
 
@@ -113,6 +113,6 @@
 | **`qa-accept`** | 云端桌面热机/L4 验收、L1–L4 分片巡检、原始截录与转码、6 项采图即 QA 门禁与自动缺陷分流（归集唯一草稿 `spec`）；验收通过后委派 `visual-boards` | 不手拼常驻画廊排版 |
 | **`visual-boards`** | 规定画廊展示维度（单图/多态对照/短视频）、单/双平台排版、上墙前 6 项视觉 QA 门禁、5 条纯展示铁律与 `sync-visual-board.mjs` 确定性原地同步 | 不写工程流水账、不刷画廊评论区、不把残次图充数上墙 |
 | **`pr`** | 在 PR 正文或评论附 1–3 个精选省流量 `user-attachments` 视觉证据以通过服务端 `gate.yml` | 不维护主干常驻画廊 |
-| **`autopilot`** | 端到端编排；涉及 UI 改动合入或父 `spec` 关单时发布 4 段式《视觉收口简报》并委派 `visual-boards` 更新画廊 | 不再手写 `<details>` 折叠块编辑 `[Visual Status]` |
+| **`go`** | 端到端编排；涉及 UI 改动合入或父 `spec` 关单时发布 4 段式《视觉收口简报》并委派 `visual-boards` 更新画廊 | 不再手写 `<details>` 折叠块编辑 `[Visual Status]` |
 
 云端按需网页直连预览由 `pengj-cloud-agent` 统一承载，不纳入业务仓模板。
