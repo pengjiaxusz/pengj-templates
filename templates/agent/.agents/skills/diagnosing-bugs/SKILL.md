@@ -142,6 +142,17 @@ Required before declaring done:
 - [ ] All `[DEBUG-...]` instrumentation removed (`grep` the prefix)
 - [ ] Throwaway prototypes deleted (or moved to a clearly-marked debug location)
 - [ ] The hypothesis that turned out correct is stated in the commit / PR message, so the next debugger learns
+
+## Performance benchmark vetting (for regressions & speedups)
+
+Before reporting or acting on any performance number, verify these checks against real runs:
+
+1. **Limiter**: Name the actual bottleneck from a separate profiling run (CPU, I/O wait, lock, syscall, or load generator) rather than guessing.
+2. **Production tuning**: Compare sides under realistic production settings (release builds, matching flags, warm/cold cache parity); never compare an untuned default against a tuned candidate.
+3. **Physical limits**: Sanity-check the gain against theoretical bounds (bandwidth, CPU cores, Amdahl's law). A speedup past physical limits usually measured a cache hit, no-op, or bug.
+4. **Error count**: Verify outputs are correct and count failures/timeouts; fast rejections can look like fake speedups.
+5. **Repeatability**: Run at least 5 alternating iterations (A, B, A, B…) and report median + range; a gap inside run-to-run noise is inconclusive.
+6. **End-to-end relevance & actual work**: Confirm the timed work actually executed (not lazy/elided/discarded) and state what share of the end-to-end user path it represents.
 {%- else -%}
 # Bug 诊断流程（Diagnosing Bugs）
 
@@ -276,4 +287,15 @@ Required before declaring done:
 - [ ] 所有 `[DEBUG-...]` 插桩日志已清除（用 `grep` 核对前缀）
 - [ ] 一次性原型代码已删除（或移至明确标记的调试位置）
 - [ ] 在 commit / PR 信息中写明最终被证实的根因假设，让下一位排查者有所积累
+
+## 性能基准核查清单（用于性能回归与加速结论）
+
+在汇报或依据任何性能数字做决策之前，先用实测逐项核验：
+
+1. **瓶颈定位**：通过独立采样/profiling（CPU、I/O 等待、锁竞争、系统调用或压测端本身）明确说出真正的限制因素，不要靠猜。
+2. **生产等价配置**：双方都按生产配置运行（release 构建、一致的参数与冷/热缓存条件），避免拿未调优默认配置去比调优版本。
+3. **物理上限校验**：用带宽、核心数和阿姆达尔定律做数量级核算；超出物理上限的“暴涨”通常测到了缓存、空操作或 bug。
+4. **错误率与正确性**：核对输出正确并统计失败/超时次数，快速报错往往会伪装成“很快”。
+5. **可复现性**：至少交替运行 5 轮（A, B, A, B…），报告中位数与波动区间；差距落在噪声范围内即判定为“无显著差异”。
+6. **端到端意义与真实执行**：确认被计时的工作确实在计时区间内发生了（未被惰性跳过或编译器优化掉），并说明它在端到端路径中的占比。
 {%- endif %}

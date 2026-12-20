@@ -2,7 +2,6 @@
 name: code-review
 description: >-
   沿双轴评审自某个固定基准点（commit、分支、tag 或 merge-base）以来的改动：规范轴（是否符合仓库文档化的编码规范）与需求轴（是否匹配源 issue/spec 的要求）。通过并行 sub-agent 分别执行两项评审并列汇报。当用户要求评审分支、PR、未提交/进行中改动或“评审自 X 以来的变更”时使用。
-
 ---
 
 沿双轴对 `HEAD` 与用户指定的固定基准点之间的 diff 进行评审：
@@ -57,9 +56,7 @@ issue tracker 的配置应当已经提供给你；如果没有，请提示用户
 - **中间人（Middle Man）**：一个类或函数绝大部分代码只是把调用原封不动转发给别人。→ 砍掉它，直接调用真正目标。
 - **被拒绝的遗赠（Refused Bequest）**：子类或实现方忽略或覆写了所继承内容的大部分。→ 放弃继承，改用组合。
 
-
 针对 Rust 改动，同步对照 `clippy::all` / `clippy::pedantic` 惯用法、官方 Rust API Guidelines、Microsoft Pragmatic Rust Guidelines 与 Google Rust Style Guide 评审（重点留意多余 `.clone()`、glob import、库代码无理由 `unwrap`/`expect`、可用 `#[expect]` 替代的 `#[allow]` 及缺失 `// SAFETY:` 注释；与项目本地约定如中文编程冲突时以项目为准，且跳过工具链已自动拦截的项）。
-
 
 - **迁移账本与水位线核对（硬规范）**：凡改动触及公开 API、引入新子系统或命中 `.pengj-templates/gate.toml` 中 `[migration].watch_paths`，必须核查是否同步提交了合规的 `docs/migrations/YYYY-MM-DD-<slug>.md` 迁移条目（含完整 `id`/`kind`/`crates`/`adrs`/`summary`/`verification` Frontmatter），或是否存在真实合理的 `[skip-migration: <具体理由>]` 豁免；凡改动推进了 `.pengj-templates/migrations.toml` 中已登记的依赖指针，必须核查对应 `last_migrated_ref` 已推进且完成了 `dependency-migrate` 适配；凡 `.pengj-templates/migrations.toml` 新增 `applied_ids`，必须逐一核验对应 `docs/migrations/<id>.md` 中 `verification` 所规定的行为路径（而非仅确认编译通过）。凡 `docs/migrations/*.md` 包含公开 Rust 函数调用示例，必须确定性核对示例中的参数顺序与参数数量与本次 diff 中的真实函数签名完全一致。
 - **免编译沙盒静态符号核验（硬规范）**：在免编译沙盒（`PENGJ_CLOUD_SANDBOX=1` 或无法本地运行 `cargo check` 的环境）下评审时，签字放行前必须用 `rg`（未安装时回退 `git grep`）逐一核对本次新增的全部结构体字面量字段名，以及新增方法调用的接收者类型与仓库中的真实定义一致。
@@ -100,3 +97,9 @@ issue tracker 的配置应当已经提供给你；如果没有，请提示用户
 
 分别汇报可以防止一条轴的结论掩盖另一条轴的问题。
 
+## 对抗式实证与影响面核查（高风险改动适用）
+
+当评审风险较高或涉及跨模块调用方的 diff 时，额外落实两条纪律：
+
+- **实锤优先于猜测**：凡是指控代码存在 bug 或行为破坏，优先给出可复现的命令、失败测试或明确执行链路；尚未运行验证的担忧必须显式标注为“未验证猜测”，不要混同于确认缺陷。
+- **diff 之外的影响面（Blast radius）**：追查单纯 grep 容易漏掉的耦合点（如序列化/配置契约、清理时序、跨仓或下游调用方），并明确写出“这次改动之所以安全所依赖的那一条核心不变量”及其验证深度（仅看代码行 vs. 已跑测试实证）。

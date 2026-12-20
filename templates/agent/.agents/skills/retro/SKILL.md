@@ -28,7 +28,11 @@ The user has asked for a **retrospective**. You are suggesting improvements to t
 - **No-ops**: look for instructions in steering files that don't modify the agent's behavior. _Use when_ the steering files are large and unwieldy.
 - **Information access**: look for opportunities to increase the agent's access to information. Teeing dev server logs, readonly access to third-party services. _Use when_ a crucial piece of information was not available to the agent.
 
-4. Present these candidates to the user, in order of severity.
+4. Present these candidates to the user, in order of severity, separated into:
+   - **Accepted / actionable proposals** (problem, target file/skill/check, concrete edit proposal),
+   - **Guardrail backlog** (recurring mistakes that belong in a type, lint, or CI check rather than prose — whenever a new check is added, prove it fails on the real past mistake before trusting it),
+   - **Dropped / one-offs** (transient details like SHAs, counts, or single-occurrence noise that will not hold in six months).
+   Wait for user approval before modifying existing skills or steering files.
 
 ## Reference
 
@@ -67,7 +71,11 @@ You have access to several files in the repo:
 - **空操作（No-ops）**：检查引导文件里是否存在根本不改变 Agent 行为的废话指令。_适用时机_：引导文件冗长难维护。
 - **信息可达性（Information access）**：寻找提升 Agent 获取信息能力的机会，例如把开发服务器日志 tee 到文件、开放第三方服务的只读访问等。_适用时机_：某项关键信息当时对 Agent 不可见。
 
-4. 按严重程度从高到低向用户呈现这些改进建议。
+4. 按严重程度从高到低向用户呈现这些改进建议，并明确分为三类：
+   - **可执行改进提案**（问题现象、目标技能/文件、具体改动建议）；
+   - **硬护栏待办**（适合沉淀为类型、lint、测试或 CI 门禁的重复错误——凡新增护栏，务必回放证明它确实能拦住原失败案例）；
+   - **舍弃项**（只适用于单次会话的 SHA、临时计数或一次性噪音）。
+   在修改现有技能或规则文件前，先等待用户确认。
 
 ## 参考
 

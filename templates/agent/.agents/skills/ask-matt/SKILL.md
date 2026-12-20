@@ -95,6 +95,11 @@ Off the main flow entirely.
 - **`/research`**: delegate reading legwork to a **background agent**: it investigates a question against **primary sources**, then leaves a cited Markdown file in the repo. Keep working while it reads. The file it produces is something to take *into* the main flow at `/grill-with-docs`, since research feeds the thinking rather than replacing it.
 - **`/to-questionnaire`** comes in when the thing blocking you isn't in your head or the codebase but in **someone else's**, and it writes them a questionnaire to fill in. It's the inverse of `/grill-me`: instead of interviewing you about the subject, it interviews you about the **send** (who it's going to, what you need back) and aims the questions at the gap. What comes back is material for `/grill-with-docs` or `/to-spec`.
 - **`/wizard`** is for the steps only a **human** can take: provisioning infrastructure, setting up credentials or CI secrets, clicking through an unfamiliar third-party dashboard, running a one-off migration or cutover. It generates an interactive bash script that opens each URL, captures each value, and writes it into `.env` and GitHub secrets, so the procedure stops being something you re-explain to an agent every time. Model-invoked, so the agent reaches for it the moment it hits a wall only you can pass. If the agent could just do it itself, it should; this is for where a human is genuinely in the loop.
+- **`/reframe`**: teaches you the expert vocabulary for what you are building, borrows concepts from 2–3 neighboring fields, and rewrites your description with those terms — ideal before `/sharpen` or `/grill-me` when you lack the domain words.
+- **`/in-your-own-words`**: a lightweight one-turn alignment check before acting — the agent restates your goal, problem, and main ambiguity in its own words.
+- **`/sharpen`**: rewrites a prompt deeper (not bigger) with expert perspective, primary sources, concrete methods, and external verification, without executing the task.
+- **`/how`** and **`/why`**: read-only codebase exploration pair — `/how` traces runtime architecture and answers where new code belongs; `/why` mines git history, PRs, and ADRs for design rationale while separating evidence from inference.
+- **`/unslop`**: strips AI tells, filler phrases, and formulaic rhetoric from docs, READMEs, or PR text while preserving meaning and tone.
 - **`/wait-what`** is the corrective for a message that didn't land. Use it mid-conversation, inside any other skill, and the agent re-pitches what it just said with the context you were missing, in plain English, using the `GLOSSARY.md` vocabulary. It works after the fact; `/grill-with-docs` is the upfront cure, because a shared language agreed early is what stops the jargon arriving at all.
 - **`/teach`**: learn a concept over multiple sessions, using the current directory as a stateful workspace.
 - **`/writing-for-agents`** is the reference for writing documents agents consume: skills, AGENTS.md, pointed-at docs.
@@ -188,6 +193,11 @@ Off the main flow entirely.
 - **`/research`**：把繁重的阅读跑腿活委托给**后台 Agent**：它对照**一手来源**调研问题，并在仓库里留下一份带引用的 Markdown 文件。它读书时你可以继续干别的。它产出的文件适合带入主干流的 `/grill-with-docs`，因为调研服务于思考，而非替代思考。
 - **`/to-questionnaire`**：当卡住你的信息既不在你脑子里也不在代码库里、而是在**别人脑子里**时使用，它会帮你写一份发给对方填写的问卷。它是 `/grill-me` 的逆操作：不追问你主题细节，而是追问**发送本身**（发给谁、需要对方回什么），问题直指信息差。收到的回复可继续喂给 `/grill-with-docs` 或 `/to-spec`。
 - **`/wizard`**：专用于只有**人类**才能完成的步骤：开通基础设施、配置凭据或 CI 密钥、在陌生的第三方控制台点选配置、执行一次性迁移或割接。它会生成一个交互式 bash 脚本，依次打开每个 URL、采集每个值并写入 `.env` 和 GitHub secrets，免得每次都要重新向 Agent 解释一遍操作步骤。它是模型自动触发的，Agent 一旦撞上只有你能越过的墙就会调起它。只要 Agent 自己能做到的就让它自己做；这只留给真正需要人在回路里的环节。
+- **`/reframe`**：补齐你正在做这件事的领域专家术语，从 2–3 个相邻领域借用概念并重写需求——在缺少专业词汇时放在 `/sharpen` 或 `/grill-me` 之前最顺手。
+- **`/in-your-own-words`**：动手前的一轮轻量对齐——让 Agent 用自己的话复述你的目标、问题和最大歧义点。
+- **`/sharpen`**：在不扩大范围的前提下把提示词往深处重写（补充专家视角、一手材料、方法与外部验收标准），只返回改写结果、不直接执行。
+- **`/how`** 与 **`/why`**：只读代码库考古组合——`/how` 追踪运行链路与模块归属（“怎么跑 / 放哪”）；`/why` 从 git 历史、PR 与 ADR 中还原设计动机，并显式区分事实与推断。
+- **`/unslop`**：清理文档、README 或 PR 说明中的 AI 腔、废话与模板套话，同时保留原意和语气。
 - **`/wait-what`**：当某条消息没讲明白时的纠偏工具。在对话中途、任何其他技能内部都可以调用，Agent 会补上你缺失的上下文，用简明技术语言并严格使用 `GLOSSARY.md` 词汇重新讲一遍。它是事后补救；`/grill-with-docs` 才是事前根治，因为早早对齐共同语言就能从源头消灭黑话。
 - **`/teach`**：把当前目录当作有状态的工作区，跨多次会话系统学习一个概念。
 - **`/writing-for-agents`**：编写供 Agent 消费的文档（技能、`AGENTS.md`、指针指向的文档）的权威参考。

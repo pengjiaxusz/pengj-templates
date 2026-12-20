@@ -1,11 +1,14 @@
 ---
 name: six-thinking-hats
 description: >-
+
   基于爱德华·德博诺真正平行思维（Parallel Thinking）的「六顶思考帽顾问团」技能：主 Agent 担任蓝帽主持人，拉起 N 个子 Agent（默认 5 个）作为常驻参会者，每轮全员齐戴同一顶帽子平行思考，并通过 GitHub Issue 会议室实时发布每顶帽子的发言流与阶段小结，终稿裁决后自动关闭会议 Issue。适用于模糊需求澄清、复杂架构博弈、产品体验痛点诊断、工作流优化及需要跳出单一工程视角审视问题的场景。
   Triggers: six-thinking-hats, 六顶思考帽, 平行思维, 顾问团, 多视角评审, 思考帽会议, advisory board, council.
+
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
+
 # 六顶思考帽顾问团（平行思维研讨会）
 
 组建多视角“顾问团”，在面对模糊需求、复杂架构博弈、产品体验痛点、工作流优化或需要跳出单一工程视角审视问题时，通过结构化平行思维把问题彻底梳理清楚，产出高置信度、可直接落地的结论。
@@ -89,4 +92,5 @@ description: >-
 ## 渐进式参考文档
 
 - **可选多维度角色参考池**（重点覆盖不同使用深度与不同行业的真实用户画像，以及技术/产品专家视角）：[references/role-pool.md](references/role-pool.md)
+
 <!-- PENGJ_TEMPLATE_END -->

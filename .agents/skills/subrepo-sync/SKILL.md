@@ -1,11 +1,13 @@
 ---
 name: subrepo-sync
 description: >-
+
   通用的子仓库与子模块依赖同步、确定性迁移账本消费、变动语义聚类分析与宿主适配技能。升级指针后优先联动 dependency-migrate 消费上游 docs/migrations/*.md 分片迁移账本并推进 .pengj-templates/migrations.toml 水位线，无账本时回落按约定式提交与领域子系统聚类分析影响面、指导宿主代码重构与门禁核验。当需要升级 Git Submodule、CMake FetchContent 或独立子仓库依赖、同步子模块最新提交、排查子仓库变动影响面或适配新特性时使用。 Triggers: subrepo-sync, submodule-sync, subrepo, submodule, update-subrepo, upgrade-subrepo, sync-submodule.
 
 ---
 
 <!-- PENGJ_TEMPLATE_START -->
+
 # 子仓库同步与升级 (Subrepo Sync)
 
 用于在宿主项目中受控升级外部依赖子仓库（Git Submodule、CMake FetchContent、独立子仓库等），升级指针后优先联动 `dependency-migrate` 确定性消费上游分片迁移账本（`docs/migrations/*.md`）并推进 `.pengj-templates/migrations.toml` 水位线，无账本时回落按子系统聚类分析未应用提交、指导业务组件重构与门禁回归。
