@@ -67,6 +67,16 @@ on:
         required: false
         type: boolean
         default: false
+      only_if_changed:
+        description: "是否启用变更哨兵门禁（true 时比对最新稳定 SemVer tag 与目标提交，无有效产物变更则零开销跳过发版，供定时自动发版使用）"
+        required: false
+        type: boolean
+        default: false
+      ignore_paths_regex:
+        description: "配合 only_if_changed=true 使用：当所有变更文件均匹配此 Python 正则时跳过发版（留空表示任何提交均触发）"
+        required: false
+        type: string
+        default: '^(docs/|\.agents/|\.claude/|\.github/ISSUE_TEMPLATE/|.*\.md$)'
       package_name:
         description: "主二进制所属 Cargo 包名（传给 cargo build --release -p）"
         required: true
@@ -240,6 +250,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
+      should_release: ${{ steps.resolve.outputs.should_release }}
       tag_name: ${{ steps.resolve.outputs.tag_name }}
       version: ${{ steps.resolve.outputs.version }}
       checkout_ref: ${{ steps.resolve.outputs.checkout_ref }}
@@ -259,6 +270,8 @@ jobs:
           FORCE_PRERELEASE: ${{ inputs.prerelease }}
           INPUT_DRAFT: ${{ inputs.draft }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          ONLY_IF_CHANGED: ${{ inputs.only_if_changed }}
+          IGNORE_PATHS_REGEX: ${{ inputs.ignore_paths_regex }}
           BINARY_NAME: ${{ inputs.binary_name }}
           INPUT_ARCHIVE_PREFIX: ${{ inputs.archive_prefix }}
           INPUT_STAGE_DIR: ${{ inputs.stage_dir_name }}
@@ -348,6 +361,77 @@ jobs:
           # 非 dry_run 一律先建 --draft Release（不提前创建远端 Git Tag / 不公开空壳），后续作业统一检出目标分支或当前提交
           CHECKOUT_REF="${INPUT_TARGET_REF:-$DEFAULT_SHA}"
 
+          SHOULD_RELEASE="true"
+          if [ "$ONLY_IF_CHANGED" = "true" ]; then
+            SHOULD_RELEASE="$(CHECKOUT_REF="$CHECKOUT_REF" python3 - << 'PYEOF'
+          import json, os, re, subprocess, sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          checkout_ref = os.environ["CHECKOUT_REF"].strip()
+          ignore_re_raw = (os.environ.get("IGNORE_PATHS_REGEX") or "").strip()
+          ignore_re = re.compile(ignore_re_raw) if ignore_re_raw else None
+          semver_re = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+
+          def gh_json(endpoint):
+              res = subprocess.run(["gh", "api", endpoint], capture_output=True, text=True)
+              if res.returncode != 0 or not res.stdout.strip():
+                  return None
+              return json.loads(res.stdout)
+
+          tags = []
+          refs = gh_json(f"repos/{repo}/git/matching-refs/tags/v")
+          if isinstance(refs, list):
+              for item in refs:
+                  ref = str((item or {}).get("ref") or "")
+                  if ref.startswith("refs/tags/"):
+                      name = ref[len("refs/tags/"):]
+                      m = semver_re.match(name)
+                      if m:
+                          tags.append(((int(m.group(1)), int(m.group(2)), int(m.group(3))), name))
+
+          if not tags:
+              print("[sentinel] 未发现历史稳定 SemVer tag，允许首次自动发版。", file=sys.stderr)
+              print("true")
+              sys.exit(0)
+
+          _, latest_tag = max(tags, key=lambda x: x[0])
+          cmp = gh_json(f"repos/{repo}/compare/{latest_tag}...{checkout_ref}")
+          if not isinstance(cmp, dict):
+              print(f"[sentinel] 无法比对 {latest_tag}...{checkout_ref}，保守放行发版。", file=sys.stderr)
+              print("true")
+              sys.exit(0)
+
+          ahead_by = int(cmp.get("ahead_by") or 0)
+          status = str(cmp.get("status") or "")
+          if ahead_by <= 0 or status in ("identical", "behind"):
+              print(f"[sentinel] 目标提交相对最新标签 {latest_tag} 无新增提交 (status={status}, ahead_by={ahead_by})，跳过自动发版。", file=sys.stderr)
+              print("false")
+              sys.exit(0)
+
+          files = cmp.get("files") or []
+          if ignore_re and 0 < len(files) < 300:
+              relevant = [f.get("filename", "") for f in files if not ignore_re.match(str(f.get("filename") or ""))]
+              if not relevant:
+                  print(f"[sentinel] 相对 {latest_tag} 新增 {ahead_by} 个提交（{len(files)} 个文件），但全部命中忽略路径正则，跳过自动发版。", file=sys.stderr)
+                  print("false")
+                  sys.exit(0)
+              print(f"[sentinel] 相对 {latest_tag} 检测到 {ahead_by} 个新提交、{len(relevant)} 个有效产物变更文件（如 {relevant[0]}），放行自动发版。", file=sys.stderr)
+          else:
+              print(f"[sentinel] 相对 {latest_tag} 检测到 {ahead_by} 个新提交（{len(files)} 个变更文件），放行自动发版。", file=sys.stderr)
+          print("true")
+          PYEOF
+          )"
+          fi
+
+          echo "should_release=$SHOULD_RELEASE" >> "$GITHUB_OUTPUT"
+          if [ "$SHOULD_RELEASE" != "true" ]; then
+            {
+              echo "### 自动发版变更哨兵：无需发版"
+              echo ""
+              echo "目标提交 \`$CHECKOUT_REF\` 相对最新稳定标签无有效产物变更，已零开销跳过本次发版。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
           echo "tag_name=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "checkout_ref=$CHECKOUT_REF" >> "$GITHUB_OUTPUT"
@@ -357,7 +441,7 @@ jobs:
           echo "发版决策: tag_name=$TAG version=$VER checkout_ref=$CHECKOUT_REF is_prerelease=$IS_PRE is_draft=$IS_DRAFT is_dry_run=$IS_DRY"
 
       - name: 确保目标 Release 与 Tag 已存在
-        if: ${{ !inputs.dry_run }}
+        if: ${{ steps.resolve.outputs.should_release == 'true' && !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.resolve.outputs.tag_name }}
@@ -378,6 +462,7 @@ jobs:
   build-release:
     name: build-release (${{ matrix.id }})
     needs: prepare-release
+    if: ${{ needs.prepare-release.outputs.should_release == 'true' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(inputs.matrix_json) }}
@@ -920,6 +1005,7 @@ jobs:
   finalize-release:
     name: finalize-release
     needs: [prepare-release, build-release]
+    if: ${{ needs.prepare-release.outputs.should_release == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
