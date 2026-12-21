@@ -47,6 +47,11 @@ on:
         required: false
         type: boolean
         default: false
+      target_repo:
+        description: "可选：目标代码与看板仓库（owner/repo），留空默认当前仓库（用于独立 ci-worker 跨仓采集）"
+        required: false
+        type: string
+        default: ""
       release_repo:
         description: "可选 Release 资产来源仓库（私有仓可指定独立/公开仓，留空取当前仓库）"
         required: false
@@ -191,6 +196,8 @@ jobs:
       - name: Checkout manifest metadata
         uses: actions/checkout@v7
         with:
+          repository: ${{ inputs.target_repo || github.repository }}
+          token: ${{ secrets.attach_token || secrets.release_token || github.token }}
           sparse-checkout: |
             .github
             .agents/skills/visual-boards
@@ -202,7 +209,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.release_token || github.token }}
-          CURRENT_REPO: ${{ github.repository }}
+          CURRENT_REPO: ${{ inputs.target_repo || github.repository }}
           CURRENT_SHA: ${{ github.sha }}
           MANIFEST_PATH: ${{ inputs.manifest_path }}
           TRIGGER_MODE: ${{ inputs.trigger_mode }}
@@ -506,6 +513,8 @@ jobs:
       - name: Checkout target repository
         uses: actions/checkout@v7
         with:
+          repository: ${{ inputs.target_repo || github.repository }}
+          token: ${{ secrets.attach_token || secrets.release_token || github.token }}
           path: target
           submodules: ${{ inputs.submodules }}
           persist-credentials: false
@@ -987,6 +996,8 @@ jobs:
       - name: Checkout repository metadata and sync script
         uses: actions/checkout@v7
         with:
+          repository: ${{ inputs.target_repo || github.repository }}
+          token: ${{ secrets.attach_token || secrets.release_token || github.token }}
           sparse-checkout: |
             .github
             .agents/skills/visual-boards
@@ -1026,7 +1037,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.attach_token || github.token }}
-          TARGET_REPO: ${{ github.repository }}
+          TARGET_REPO: ${{ inputs.target_repo || github.repository }}
           MANIFEST_PATH: ${{ inputs.manifest_path }}
           SYNC_SCRIPT: ${{ inputs.sync_script }}
           PLATFORMS_CSV: ${{ needs.plan.outputs.platforms_csv }}
@@ -1230,6 +1241,7 @@ jobs:
           sync_script = os.environ["SYNC_SCRIPT"]
           if os.path.isfile(sync_script):
               payload_path = pathlib.Path(".visual-shards/publish-report.json")
+              payload_path.parent.mkdir(parents=True, exist_ok=True)
               payload_path.write_text(
                   json.dumps({
                       "repo": repo,
