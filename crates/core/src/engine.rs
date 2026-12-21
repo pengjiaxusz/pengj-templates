@@ -6890,6 +6890,7 @@ body
             "ci-worker",
             "delta-release",
             "visual-delivery",
+            "unbound-ui",
         ]
         .iter()
         .map(|s| (*s).to_string())
