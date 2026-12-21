@@ -61,12 +61,26 @@ function makeGifBuffer(sizeBytes) {
   return buf;
 }
 
-function setupFakeBin(dir, { ghRepo = "acme/demo-app", ghRepoFails = false, gitOrigin = "", initialBody = "" } = {}) {
+function setupFakeBin(
+  dir,
+  {
+    ghRepo = "acme/demo-app",
+    ghRepoFails = false,
+    gitOrigin = "",
+    initialBody = "",
+    issues = [],
+    nextIssueNumber = 500,
+  } = {},
+) {
   const binDir = join(dir, "bin");
   const statePath = join(dir, "gh-state.json");
   const bodyPath = join(dir, "issue-body.md");
   writeFileSync(bodyPath, initialBody, "utf8");
-  writeFileSync(statePath, JSON.stringify({ calls: [], editedBody: null }), "utf8");
+  writeFileSync(
+    statePath,
+    JSON.stringify({ calls: [], editedBody: null, editedByNumber: {}, created: [], issues, nextIssueNumber }),
+    "utf8",
+  );
 
   const ghScript = `#!/usr/bin/env node
 const { readFileSync, writeFileSync } = require("node:fs");
@@ -84,15 +98,57 @@ if (args[0] === "repo" && args[1] === "view") {
   process.stdout.write(${JSON.stringify(ghRepo)} + "\\n");
   process.exit(0);
 }
-if (args[0] === "issue" && args[1] === "view") {
+if (args[0] === "label" && args[1] === "create") {
   writeFileSync(statePath, JSON.stringify(state), "utf8");
-  process.stdout.write(readFileSync(bodyPath, "utf8"));
+  process.exit(0);
+}
+if (args[0] === "issue" && args[1] === "list") {
+  const labelIdx = args.indexOf("--label");
+  const label = labelIdx !== -1 ? args[labelIdx + 1] : "";
+  const filtered = label
+    ? state.issues.filter((i) => !i.labels || i.labels.includes(label))
+    : state.issues;
+  writeFileSync(statePath, JSON.stringify(state), "utf8");
+  process.stdout.write(JSON.stringify(filtered) + "\\n");
+  process.exit(0);
+}
+if (args[0] === "issue" && args[1] === "create") {
+  const titleIdx = args.indexOf("--title");
+  const labelIdx = args.indexOf("--label");
+  const bodyIdx = args.indexOf("--body");
+  const num = state.nextIssueNumber++;
+  const url = "https://github.com/" + ${JSON.stringify(ghRepo)} + "/issues/" + num;
+  const created = {
+    number: num,
+    title: titleIdx !== -1 ? args[titleIdx + 1] : "",
+    labels: labelIdx !== -1 ? [args[labelIdx + 1]] : [],
+    body: bodyIdx !== -1 ? args[bodyIdx + 1] : "",
+    url,
+    state: "OPEN",
+  };
+  state.created.push(created);
+  state.issues.push(created);
+  writeFileSync(statePath, JSON.stringify(state), "utf8");
+  process.stdout.write(url + "\\n");
+  process.exit(0);
+}
+if (args[0] === "issue" && args[1] === "view") {
+  const num = Number(args[2]);
+  const existing = state.issues.find((i) => i.number === num);
+  writeFileSync(statePath, JSON.stringify(state), "utf8");
+  process.stdout.write(existing ? existing.body : readFileSync(bodyPath, "utf8"));
   process.exit(0);
 }
 if (args[0] === "issue" && args[1] === "edit") {
+  const num = Number(args[2]);
   const bodyIdx = args.indexOf("--body");
   if (bodyIdx !== -1 && args[bodyIdx + 1] !== undefined) {
     state.editedBody = args[bodyIdx + 1];
+    state.editedByNumber[String(num)] = state.editedBody;
+    const existing = state.issues.find((i) => i.number === num);
+    if (existing) {
+      existing.body = state.editedBody;
+    }
     writeFileSync(bodyPath, state.editedBody, "utf8");
   }
   writeFileSync(statePath, JSON.stringify(state), "utf8");
@@ -176,31 +232,15 @@ test("--check-file blocks PNG, WebM, GIF, empty files, and oversized media", () 
   });
 });
 
-test("--qa-checked is required for writes and exempted for --dry-run", () => {
+test("live mode allows writes without --qa-checked while keeping --qa-checked and --dry-run compatible", () => {
   withTempDir((dir) => {
     const manifest = join(dir, "visual-manifest.toml");
     writeFileSync(
       manifest,
-      `schema_version = 1\n[visual_status]\nissue_title = "[Visual Status]"\nissue_number = 42\nmode = "single-board"\n`,
+      `schema_version = 2\n[visual_status]\nissue_title = "[Visual Status]"\nissue_number = 42\nmode = "single-board"\n`,
       "utf8",
     );
     const { env, readState } = setupFakeBin(dir, { initialBody: "# Visual Status\n" });
-
-    const blocked = runCli(
-      [
-        "--manifest",
-        manifest,
-        "--scene",
-        "main-overview",
-        "--title",
-        "Main Workspace",
-        "--image",
-        `Default View|Startup workspace layout.|${URL_A}`,
-      ],
-      { env },
-    );
-    assert.notEqual(blocked.status, 0);
-    assert.match(blocked.stderr, /--qa-checked/);
 
     const dry = runCli(
       [
@@ -220,11 +260,11 @@ test("--qa-checked is required for writes and exempted for --dry-run", () => {
     assert.match(dry.stdout, /#42/);
     assert.equal(readState().calls.length, 0);
 
-    const write = runCli(
+    const liveWrite = runCli(
       [
         "--manifest",
         manifest,
-        "--qa-checked",
+        "--live",
         "--scene",
         "main-overview",
         "--title",
@@ -234,11 +274,29 @@ test("--qa-checked is required for writes and exempted for --dry-run", () => {
       ],
       { env },
     );
-    assert.equal(write.status, 0, write.stderr);
+    assert.equal(liveWrite.status, 0, liveWrite.stderr);
+    const liveState = readState();
+    assert.ok(liveState.calls.some((c) => c[0] === "issue" && c[1] === "edit" && c[2] === "42"));
+    assert.match(liveState.editedBody, /<!-- SCENE_START:main-overview -->/);
+
+    const qaWrite = runCli(
+      [
+        "--manifest",
+        manifest,
+        "--qa-checked",
+        "--scene",
+        "main-overview",
+        "--title",
+        "Main Workspace",
+        "--image",
+        `Default View|Startup workspace layout.|${URL_B}`,
+      ],
+      { env },
+    );
+    assert.equal(qaWrite.status, 0, qaWrite.stderr);
     const state = readState();
-    assert.ok(state.calls.some((c) => c[0] === "issue" && c[1] === "edit" && c[2] === "42"));
-    assert.match(state.editedBody, /<!-- SCENE_START:main-overview -->/);
     assert.match(state.editedBody, /\*\*Default View\*\*: Startup workspace layout\./);
+    assert.match(state.editedBody, new RegExp(URL_B));
   });
 });
 
@@ -637,4 +695,277 @@ test("parsePlatforms rejects platform labels with pure-display noise", () => {
     assert.notEqual(res.status, 0, `${label} should be rejected`);
     assert.match(res.stderr, pattern, `${label} stderr mismatch: ${res.stderr}`);
   }
+});
+
+test("sync-visual-board.mjs source is 100% pure ASCII", () => {
+  const buf = readFileSync(SCRIPT_PATH);
+  for (let i = 0; i < buf.length; i += 1) {
+    assert.ok(buf[i] < 128, `Non-ASCII byte 0x${buf[i].toString(16)} at offset ${i}`);
+  }
+});
+
+test("supports adaptive N-platform layout (1 single, 2-3 table, 4+ stacked) and stacked videos", () => {
+  // 1 platform -> single image, no table
+  const one = runCli([
+    "--issue",
+    "10",
+    "--dry-run",
+    "--platforms",
+    "macOS",
+    "--scene",
+    "s1",
+    "--title",
+    "Single Platform",
+    "--image-multi",
+    `Home|Clean startup view.|${URL_A}`,
+  ]);
+  assert.equal(one.status, 0, one.stderr);
+  assert.match(one.stdout, /\*\*Home \(macOS\)\*\*: Clean startup view\./);
+  assert.match(one.stdout, new RegExp(`!\\[Home \\(macOS\\)\\]\\(${URL_A}\\)`));
+  assert.doesNotMatch(one.stdout, /\| :---: \|/);
+
+  // 3 platforms -> 3-column side-by-side table
+  const three = runCli([
+    "--issue",
+    "10",
+    "--dry-run",
+    "--platforms",
+    "Windows,Linux,macOS",
+    "--scene",
+    "s3",
+    "--title",
+    "Three Platforms",
+    "--image-multi",
+    `Workspace|Side-by-side across three OSes.|${URL_A}|${URL_B}|${URL_C}`,
+  ]);
+  assert.equal(three.status, 0, three.stderr);
+  assert.match(three.stdout, /\| Windows \| Linux \| macOS \|/);
+  assert.match(three.stdout, /\| :---: \| :---: \| :---: \|/);
+
+  // 4 platforms -> vertically stacked images + stacked videos
+  const four = runCli([
+    "--issue",
+    "10",
+    "--dry-run",
+    "--platforms",
+    "Windows,Linux,macOS,Android",
+    "--scene",
+    "s4",
+    "--title",
+    "Four Platforms",
+    "--image-multi",
+    `Dashboard|Stacked across four platforms.|${URL_A}|${URL_B}|${URL_C}|${URL_D}`,
+    "--video-multi",
+    `Scroll Flow|Smooth scrolling.|${URL_E}|${URL_F}`,
+  ]);
+  assert.equal(four.status, 0, four.stderr);
+  assert.doesNotMatch(four.stdout, /\| Windows \| Linux \| macOS \| Android \|/);
+  assert.match(four.stdout, /\*\*Windows\*\*\n\n!\[Dashboard - Windows\]/);
+  assert.match(four.stdout, /\*\*Android\*\*\n\n!\[Dashboard - Android\]/);
+  assert.match(four.stdout, /\*\*Scroll Flow \(Windows\)\*\*: Smooth scrolling\.\n\nhttps:\/\/github\.com\/user-attachments\/assets\/55555555/);
+  assert.match(four.stdout, /\*\*Scroll Flow \(Linux\)\*\*: Smooth scrolling\.\n\nhttps:\/\/github\.com\/user-attachments\/assets\/66666666/);
+});
+
+test("anchor self-discovery finds existing board or auto-creates new issue without editing manifest", () => {
+  withTempDir((dir) => {
+    const manifestContent = `schema_version = 2
+platforms = ["windows", "linux", "macos"]
+
+[capture]
+artifact_source = "release"
+coverage_check_cmd = "node scripts/check-coverage.mjs"
+
+[visual_status]
+issue_title = "[Visual Status]"
+mode = "hub-and-boards"
+label = "visual-board"
+regression_issue_title = "[Visual Regression]"
+regression_label = "visual-regression"
+
+[[visual_boards]]
+id = "shell"
+name = "Shell Workspace"
+watch_paths = ["crates/shell/**"]
+
+[[visual_boards]]
+id = "editor"
+name = "Editor"
+watch_paths = ["crates/editor/**"]
+
+[[surfaces]]
+id = "main-shell"
+board = "shell"
+name = "Main Shell"
+`;
+    const manifest = join(dir, "visual-manifest.toml");
+    writeFileSync(manifest, manifestContent, "utf8");
+
+    const { env, readState } = setupFakeBin(dir, {
+      issues: [
+        {
+          number: 301,
+          title: "[Visual Status] Shell Workspace",
+          labels: ["visual-board"],
+          body: "<!-- visual-board-id: shell -->\n\n# Shell Workspace\n",
+          url: "https://github.com/acme/demo-app/issues/301",
+          state: "OPEN",
+        },
+      ],
+      nextIssueNumber: 400,
+    });
+
+    // Existing board discovered by anchor
+    const resExisting = runCli(
+      [
+        "--manifest",
+        manifest,
+        "--board",
+        "shell",
+        "--scene",
+        "main-shell",
+        "--title",
+        "Main Shell",
+        "--image",
+        `Startup|Ready.|${URL_A}`,
+      ],
+      { env },
+    );
+    assert.equal(resExisting.status, 0, resExisting.stderr);
+    const state1 = readState();
+    assert.equal(state1.created.length, 0);
+    assert.match(state1.editedByNumber["301"], /<!-- visual-board-id: shell -->/);
+    assert.match(state1.editedByNumber["301"], new RegExp(URL_A));
+
+    // Missing board auto-created with hidden anchor
+    const resCreate = runCli(
+      [
+        "--manifest",
+        manifest,
+        "--board",
+        "editor",
+        "--scene",
+        "editor-main",
+        "--title",
+        "Editor View",
+        "--image",
+        `Code|Syntax highlighted.|${URL_B}`,
+      ],
+      { env },
+    );
+    assert.equal(resCreate.status, 0, resCreate.stderr);
+    const state2 = readState();
+    assert.equal(state2.created.length, 1);
+    assert.equal(state2.created[0].number, 400);
+    assert.match(state2.editedByNumber["400"], /<!-- visual-board-id: editor -->/);
+    assert.equal(readFileSync(manifest, "utf8"), manifestContent, "manifest file must never be mutated");
+  });
+});
+
+test("supports anomaly alerting, clearing on ok, hub anomaly summary, and regression tracker payload", () => {
+  withTempDir((dir) => {
+    const manifest = join(dir, "visual-manifest.toml");
+    writeFileSync(
+      manifest,
+      `schema_version = 2
+platforms = ["windows", "linux"]
+
+[visual_status]
+issue_title = "[Visual Status]"
+issue_number = 200
+mode = "hub-and-boards"
+label = "visual-board"
+regression_issue_title = "[Visual Regression]"
+regression_label = "visual-regression"
+
+[[visual_boards]]
+id = "compare"
+name = "Image Compare"
+`,
+      "utf8",
+    );
+
+    const { env, readState } = setupFakeBin(dir, {
+      issues: [
+        {
+          number: 200,
+          title: "[Visual Status]",
+          labels: ["visual-board"],
+          body: "<!-- visual-hub -->\n\n# [Visual Status]\n",
+          url: "https://github.com/acme/demo-app/issues/200",
+          state: "OPEN",
+        },
+        {
+          number: 201,
+          title: "[Visual Status] Image Compare",
+          labels: ["visual-board"],
+          body: [
+            "<!-- visual-board-id: compare -->",
+            "",
+            "<!-- SCENE_START:cmp -->",
+            "## Image Compare",
+            "",
+            "**Diff View**: Side-by-side compare panel.",
+            "",
+            `![Diff View](${URL_A})`,
+            "<!-- SCENE_END:cmp -->",
+            "",
+          ].join("\n"),
+          url: "https://github.com/acme/demo-app/issues/201",
+          state: "OPEN",
+        },
+      ],
+      nextIssueNumber: 600,
+    });
+
+    // Replace with anomaly + sync hub + sync regression tracker
+    const resAnomaly = runCli(
+      [
+        "--manifest",
+        manifest,
+        "--board",
+        "compare",
+        "--status",
+        "anomaly",
+        "--anomaly-reason",
+        "Stuck waiting for first frame",
+        "--replace-image",
+        `Diff View||${URL_B}`,
+        "--sync-hub",
+        "--sync-regression-issue",
+      ],
+      { env },
+    );
+    assert.equal(resAnomaly.status, 0, resAnomaly.stderr);
+    const state1 = readState();
+    assert.match(state1.editedByNumber["201"], /<!-- visual-anomaly: diff-view \| Stuck waiting for first frame -->/);
+    assert.match(state1.editedByNumber["201"], /Stuck waiting for first frame/);
+    assert.match(state1.editedByNumber["200"], /https:\/\/github\.com\/acme\/demo-app\/issues\/201/);
+    assert.match(state1.editedByNumber["200"], /Total anomalies: 1/);
+    assert.equal(state1.created.length, 1);
+    assert.equal(state1.created[0].number, 600);
+    assert.match(state1.created[0].body, /<!-- visual-regression-tracker -->/);
+    assert.match(state1.created[0].body, /Stuck waiting for first frame/);
+
+    // Clear anomaly with --status ok and re-sync hub + regression tracker
+    const resClear = runCli(
+      [
+        "--manifest",
+        manifest,
+        "--board",
+        "compare",
+        "--status",
+        "ok",
+        "--replace-image",
+        `Diff View||${URL_C}`,
+        "--sync-hub",
+        "--sync-regression-issue",
+      ],
+      { env },
+    );
+    assert.equal(resClear.status, 0, resClear.stderr);
+    const state2 = readState();
+    assert.doesNotMatch(state2.editedByNumber["201"], /visual-anomaly:/);
+    assert.match(state2.editedByNumber["200"], /Total anomalies: 0/);
+    assert.match(state2.editedByNumber["600"], /No active visual anomalies detected\./);
+  });
 });
