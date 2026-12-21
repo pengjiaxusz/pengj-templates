@@ -1130,25 +1130,32 @@ jobs:
           manifest_path = os.environ["MANIFEST_PATH"]
           uploaded_map = {}
           board_issue_cache = {}
-          if attach_ready:
-              for r in reports:
-                  shard_dir = pathlib.Path(r["_dir"])
-                  board_id = r.get("board_id") or "default"
-                  board_name = r.get("board_name") or board_id
-                  media_list = r.get("media", []) or []
-                  if not media_list:
-                      continue
+          fallback_queue = []
+          attach_blocked = not attach_ready
+          if not attach_ready:
+              print("::notice::gh CLI version is below --attach threshold; will use rolling release visual-gallery-media fallback.")
+
+          for r in reports:
+              shard_dir = pathlib.Path(r["_dir"])
+              board_id = r.get("board_id") or "default"
+              board_name = r.get("board_name") or board_id
+              media_list = r.get("media", []) or []
+              if not media_list:
+                  continue
+              issue_num = None
+              if not attach_blocked:
                   if board_id not in board_issue_cache:
                       board_issue_cache[board_id] = ensure_board_issue_number(board_id, board_name, repo, manifest_path)
                   issue_num = board_issue_cache[board_id]
                   if not issue_num:
-                      print(f"::warning::Unable to resolve/create board issue for {board_id}; skipping gh --attach upload.")
+                      print(f"::warning::Unable to resolve/create board issue for {board_id}; falling back to rolling release upload.")
+              for m in media_list:
+                  f_path = shard_dir / m["file"]
+                  if not f_path.is_file():
                       continue
-                  for m in media_list:
-                      f_path = shard_dir / m["file"]
-                      if not f_path.is_file():
-                          continue
-                      key = f"{r['platform']}/{board_id}/{m['file']}"
+                  key = f"{r['platform']}/{board_id}/{m['file']}"
+                  uploaded = False
+                  if not attach_blocked and issue_num:
                       with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as tf:
                           tf.write(f"<!-- visual-upload-tmp: {key} -->\n")
                           tmp_body_path = tf.name
@@ -1166,13 +1173,59 @@ jobs:
                               candidates = ASSET_URL_RE.findall(view_res.stdout or "")
                           if candidates:
                               uploaded_map[key] = candidates[-1]
+                              uploaded = True
                               print(f"Uploaded {key} -> {candidates[-1]}")
                           else:
-                              print(f"::warning::gh --attach returned no user-attachments URL for {key} (rc={res.returncode}): {(res.stderr or '').strip()}")
+                              err_msg = (res.stderr or "").strip()
+                              if "requires write access" in err_msg.lower() or "forbidden" in err_msg.lower():
+                                  print(f"::notice::gh --attach rejected by token ({err_msg}); switching to rolling release visual-gallery-media fallback.")
+                                  attach_blocked = True
+                              else:
+                                  print(f"::warning::gh --attach returned no user-attachments URL for {key} (rc={res.returncode}): {err_msg}")
                       finally:
                           pathlib.Path(tmp_body_path).unlink(missing_ok=True)
-          else:
-              print("::warning::gh CLI version is below --attach threshold; skipping native attachment upload.")
+                  if not uploaded:
+                      safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{r['platform']}__{board_id}__{m['file']}").strip("-")
+                      fallback_queue.append((key, f_path, safe_name))
+
+          if fallback_queue:
+              import shutil
+              media_tag = "visual-gallery-media"
+              view_rel = subprocess.run(
+                  ["gh", "release", "view", media_tag, "-R", repo],
+                  text=True, capture_output=True,
+              )
+              if view_rel.returncode != 0:
+                  create_rel = subprocess.run(
+                      [
+                          "gh", "release", "create", media_tag, "-R", repo,
+                          "--title", "Visual Gallery Media (CI Rolling Cache)",
+                          "--notes", "Automated rolling media assets for Live Visual Board issues. Do not delete.",
+                          "--prerelease", "--latest=false",
+                      ],
+                      text=True, capture_output=True,
+                  )
+                  if create_rel.returncode != 0:
+                      print(f"::warning::Unable to create rolling media release {media_tag}: {(create_rel.stderr or '').strip()}")
+              with tempfile.TemporaryDirectory(prefix="visual-gallery-media-") as tmpdir:
+                  upload_paths = []
+                  pending = []
+                  for key, f_path, safe_name in fallback_queue:
+                      dst = pathlib.Path(tmpdir) / safe_name
+                      shutil.copy2(f_path, dst)
+                      upload_paths.append(str(dst))
+                      pending.append((key, safe_name))
+                  up_res = subprocess.run(
+                      ["gh", "release", "upload", media_tag, *upload_paths, "-R", repo, "--clobber"],
+                      text=True, capture_output=True,
+                  )
+                  if up_res.returncode == 0:
+                      for key, safe_name in pending:
+                          url = f"https://github.com/{repo}/releases/download/{media_tag}/{safe_name}"
+                          uploaded_map[key] = url
+                          print(f"Uploaded (rolling release) {key} -> {url}")
+                  else:
+                      print(f"::warning::Rolling release media upload failed (rc={up_res.returncode}): {(up_res.stderr or '').strip()}")
 
           sync_script = os.environ["SYNC_SCRIPT"]
           if os.path.isfile(sync_script):
@@ -1216,5 +1269,5 @@ jobs:
               if res.returncode == 0:
                   print(f"Updated watermark variable {var_name}={watermark}")
               else:
-                  print(f"::warning::Unable to update watermark variable {var_name}: {res.stderr.strip()}")
+                  print(f"::notice::Unable to update watermark variable {var_name} (requires actions variables write scope): {res.stderr.strip()}")
           PY
