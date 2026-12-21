@@ -240,7 +240,7 @@ jobs:
 
           DEFAULT_RUNNERS = {
               "windows": "windows-2025",
-              "linux": "ubuntu-24.04",
+              "linux": "ubuntu-latest",
               "macos": "macos-15",
               "android": "ubuntu-24.04",
           }
@@ -452,7 +452,7 @@ jobs:
               runs_on = (
                   runner_overrides.get(plat)
                   or capture_cfg.get("runners", {}).get(plat)
-                  or DEFAULT_RUNNERS.get(plat, "ubuntu-24.04")
+                  or DEFAULT_RUNNERS.get(plat, "ubuntu-latest")
               )
               asset_pattern = (
                   asset_overrides.get(plat)
@@ -1141,6 +1141,7 @@ jobs:
           manifest_path = os.environ["MANIFEST_PATH"]
           uploaded_map = {}
           board_issue_cache = {}
+          saved_issue_bodies = {}
           fallback_queue = []
           attach_blocked = not attach_ready
           if not attach_ready:
@@ -1167,6 +1168,13 @@ jobs:
                   key = f"{r['platform']}/{board_id}/{m['file']}"
                   uploaded = False
                   if not attach_blocked and issue_num:
+                      if issue_num not in saved_issue_bodies:
+                          orig_res = subprocess.run(
+                              ["gh", "issue", "view", str(issue_num), "-R", repo, "--json", "body", "-q", ".body"],
+                              text=True, capture_output=True,
+                          )
+                          if orig_res.returncode == 0:
+                              saved_issue_bodies[issue_num] = orig_res.stdout
                       with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as tf:
                           tf.write(f"<!-- visual-upload-tmp: {key} -->\n")
                           tmp_body_path = tf.name
@@ -1198,6 +1206,18 @@ jobs:
                   if not uploaded:
                       safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{r['platform']}__{board_id}__{m['file']}").strip("-")
                       fallback_queue.append((key, f_path, safe_name))
+
+          for issue_num, orig_body in saved_issue_bodies.items():
+              with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as tf:
+                  tf.write(orig_body)
+                  restore_path = tf.name
+              try:
+                  subprocess.run(
+                      ["gh", "issue", "edit", str(issue_num), "-R", repo, "--body-file", restore_path],
+                      text=True, capture_output=True,
+                  )
+              finally:
+                  pathlib.Path(restore_path).unlink(missing_ok=True)
 
           if fallback_queue:
               import shutil
