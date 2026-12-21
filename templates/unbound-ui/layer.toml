@@ -1,0 +1,6 @@
+name = "Unbound UI"
+description = "unbound-ui 框架专用可选层：提供从通用 agent 层拆出的 unbound-ui 设计规范（unbound-ui-design）与适配实况视觉采集 CI 的静默安装及语义树采图驱动（unbound-ui-visual）"
+depends = ["common", "visual-delivery"]
+
+# 联动声明：仅在启用 unbound-ui 层时注入框架专属设计与采图技能，未启用项目零注入
+skills = ["unbound-ui-design", "unbound-ui-visual"]

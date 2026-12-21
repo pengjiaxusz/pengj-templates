@@ -1,66 +1,71 @@
 # PENGJ_TEMPLATE_START
 {% if options["repo_lang"] | default("zh") == "en" -%}
-# .github/visual-manifest.toml — Declarative Visual Delivery & Acceptance Contract
+# .github/visual-manifest.toml -- Declarative Visual Delivery Contract (v2)
 #
 # This file is the single source of truth for:
-# 1. Server-side visual gate (`gate.yml`): when a PR changes any file matching
-#    `ui_paths`, `gate` requires at least one GitHub native `user-attachments`
-#    media link in the PR body or comments (unless explicitly exempted via
-#    `[skip-visual: <reason>]` for pure non-visual refactors).
-# 2. Cloud Desktop Live DevBox (`qa-accept`) capture & recording: declares the
-#    default OS (`windows` = Windows 2025 VDD 1080p, `linux` = Ubuntu Xvfb :99),
-#    launch command, debug overlay policy, and `[[scenes]]` matrix.
-# 3. Pure-display visual galleries (`visual-boards`): supports both `single-board`
-#    (one pinned `[Visual Status]` issue) and `hub-and-boards` (1 minimal directory
-#    issue + N persistent module gallery issues via `[[visual_boards]]`). All
-#    gallery issues stay fully expanded with zero engineering metadata noise and
-#    are updated in place via `scripts/sync-visual-board.mjs`.
+# 1. Server-side visual gate (`gate.yml` / `gate check-visual`): enforces
+#    non-empty executable scripts for every declared surface state/flow, runs
+#    the optional `[capture].coverage_check_cmd` reconciliation hook, and checks
+#    PR `ui_paths` evidence (GitHub native `user-attachments`, `[skip-visual: <reason>]`,
+#    or `[visual-scenes-unchanged: <reason>]`).
+# 2. Live Visual Capture CI (`visual-capture-reusable.yml`): consumes prebuilt
+#    artifacts without compiling from source across the explicit `platforms`
+#    matrix (platform x board).
+# 3. Live Visual Boards (`visual-boards`): 3-tier declaration structure
+#    `[[visual_boards]]` -> `[[surfaces]]` -> `states` / `flows`. Board issues
+#    are discovered or auto-created idempotently via the hidden body anchor
+#    `<!-- visual-board-id: <board_id> -->` and the `visual-board` label
+#    (never written back to this repository). Broken captures overwrite in place
+#    with visible anomaly alerts instead of being hidden behind stale images.
 #
 # Low-bandwidth media rules:
 # - Upload exclusively via `gh >= v2.107.0 --attach` (GitHub native user-attachments;
 #   for private repos, upload directly to the target private repo).
 # - Static images: WebP (`q=82-85`, target `< 300 KB`, hard cap `1 MiB`); gallery
-#   sync (`--check-file`) hard-blocks PNG (PR diagnostic overlays may attach PNG
-#   only when lossless pixel-level inspection is explicitly required).
+#   sync (`--check-file`) hard-blocks PNG.
 # - Short videos: high-compression H.264 MP4 (`libx264`, `yuv420p`, `CRF 28`,
 #   `15-20fps`, `-movflags +faststart`, `-an` when silent, `<= 20s`, target
 #   `< 1.5 MiB`, hard cap `4 MiB`), bare URL on its own line (never inside
 #   Markdown tables; gallery sync hard-blocks WebM and GIF).
-# - Capture-as-QA: sanitize screen before capture, visually pass all 6 veto gates
-#   with `--qa-checked`, and update issue bodies in place without comment spam.
+# - Adaptive N-platform layout: 1 platform renders a single image, 2-3 platforms
+#   render a side-by-side table, and 4+ platforms / videos stack vertically.
 #
 # Full schema reference: docs/spec/visual-delivery-manifest.md (in pengj-templates).
 # The header above is refreshed by `pengj-templates-cli update`; values below belong to this project.
 {% else -%}
-# .github/visual-manifest.toml —— 声明式视觉交付与交互验收契约
+# .github/visual-manifest.toml —— 声明式视觉交付契约（v2）
 #
 # 本文件是以下三条链路的单一事实源：
-# 1. 服务端视觉门禁（`gate.yml`）：当 PR 改动命中 `ui_paths` 任一路径时，强制校验
-#    PR 正文或评论中存在至少 1 个 GitHub 原生 `user-attachments` 媒体链接；纯重构等
-#    无视觉变化改动可在 PR 正文或评论显式声明 `[skip-visual: <理由>]` 豁免。
-# 2. 云端桌面热机（软光栅实机 / Live DevBox，`qa-accept`）截录采集：声明默认系统
-#    （`windows` = Windows 2025 VDD 1080p 副屏，`linux` = Ubuntu Xvfb :99）、启动命令、
-#    调试叠加层开关与 `[[scenes]]` 核心场景矩阵。
-# 3. 纯展示视觉画廊（`visual-boards`）：同时支持 `single-board`（单置顶 `[Visual Status]`
-#    Issue）与 `hub-and-boards`（1 个极简目录 Issue + `[[visual_boards]]` 声明的 N 个常驻
-#    模块画廊 Issue）；画廊正文全展开、零折叠、零工程元信息噪声，由 `sync-visual-board.mjs`
-#    原地更新。
+# 1. 服务端视觉门禁（`gate.yml` / `gate check-visual`）：硬拦截任何空壳脚本条目，
+#    按需运行 `[capture].coverage_check_cmd` 界面覆盖对账钩子，并在 PR 改动命中
+#    `ui_paths` 时校验原生 `user-attachments` 证据（或 `[skip-visual: <理由>]` /
+#    `[visual-scenes-unchanged: <理由>]` 显式声明）。
+# 2. 免编译实况视觉采集 CI（`visual-capture-reusable.yml`）：永不从零编译，按显式
+#    `platforms` 列表与模块组成 `platform × board` 二维矩阵消费预编译产物并实拍上墙。
+# 3. 主干实况视觉画廊（`visual-boards`）：采用三级声明结构 `[[visual_boards]]` →
+#    `[[surfaces]]` → `states` / `flows`；模块画廊 Issue 通过正文顶部隐藏锚点
+#    `<!-- visual-board-id: <board_id> -->` 与 `visual-board` 标签幂等自发现或自动建单
+#    （绝不反向写回仓库文件）；异常画面如实覆盖上墙并原地标记告警，汇总至总览目录与
+#    仓库唯一「视觉回归追踪 Issue」。
 #
 # 省流量媒体红线：
 # - 统一通过 `gh >= v2.107.0 --attach` 直传目标仓原生 `user-attachments`（私有仓严禁上传至公开代理仓）。
 # - 静态图：统一 WebP（`q=82–85`，单张目标 `< 300 KB`、硬上限 `1 MiB`）；画廊预检 `--check-file`
-#   硬拦截 PNG（仅 PR 诊断图在明确要求无损像素级比对时可特例附 PNG）。
+#   硬拦截 PNG。
 # - 短视频：统一高压缩 H.264 MP4（`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart`，
 #   无声加 `-an`，`<= 20s`、目标 `< 1.5 MiB`、硬上限 `4 MiB`），裸链接独占一行（严禁进 Markdown 表格；
 #   画廊预检硬拦截 WebM 与 GIF）。
-# - 采图即 QA：采集前强制脱敏，逐张通过 6 项一票否决视觉门禁并传入 `--qa-checked` 原地更新，严禁刷评论区。
+# - 自适应多平台排版：1 平台单图、2–3 平台并排对比表、4+ 平台与短视频纵向堆叠。
 #
 # 完整 Schema 说明见 pengj-templates 的 `docs/spec/visual-delivery-manifest.md`。
 # 顶部受管说明块随 `pengj-templates-cli update` 刷新；下方配置值归本项目所有（已列入 update_ignore）。
 {% endif -%}
 # PENGJ_TEMPLATE_END
 
-schema_version = 1
+schema_version = 2
+
+# {% if options["repo_lang"] | default("zh") == "en" %}Explicit target platform list (not restricted to dual-platform; extensible to macos, android, web, etc.).{% else %}显式目标平台列表（不写死双平台，可按需扩展 macos、android、web 等）。{% endif %}
+platforms = ["windows", "linux"]
 
 # {% if options["repo_lang"] | default("zh") == "en" %}Paths that trigger the server-side PR visual evidence gate (POSIX globs; `**` matches nested directories).{% else %}触发服务端 PR 视觉证据门禁的路径模式（POSIX glob，支持 `**` 跨目录匹配）。{% endif %}
 ui_paths = [
@@ -69,12 +74,22 @@ ui_paths = [
   "assets/**",
 ]
 
+[capture]
+# {% if options["repo_lang"] | default("zh") == "en" %}Prebuilt artifact source consumed by visual-capture-reusable.yml ("release" or "workflow-artifact").{% else %}免编译实况采集 CI 消费的预编译产物来源（"release" 或 "workflow-artifact"）。{% endif %}
+artifact_source = "release"
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional artifact asset filename glob pattern (leave empty to match release defaults).{% else %}可选产物文件名匹配模式（留空时按默认命名匹配）。{% endif %}
+artifact_pattern = ""
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional capture driver script/command entry (framework-agnostic).{% else %}可选采图驱动入口脚本或命令（框架无关，由项目按输入/输出契约自备）。{% endif %}
+driver = ""
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional surface coverage reconciliation hook run by gate check-visual (relative repo path or command).{% else %}可选界面覆盖对账钩子（由 gate check-visual 执行，校验新增页面是否均已登记到画廊）。{% endif %}
+coverage_check_cmd = ""
+# {% if options["repo_lang"] | default("zh") == "en" %}Settle wait timeout (ms) for software rasterization convergence before capture.{% else %}软光栅首帧/重绘收敛等待上限（毫秒）。{% endif %}
+settle_timeout_ms = 8000
+
 [defaults]
-# {% if options["repo_lang"] | default("zh") == "en" %}Default Cloud Desktop Live DevBox OS: "windows" (Windows 2025 + VDD 1080p) or "linux" (Ubuntu 24.04 Xvfb :99).{% else %}默认云端桌面热机系统："windows"（Windows 2025 + VDD 1080p 副屏）或 "linux"（Ubuntu 24.04 Xvfb :99）。{% endif %}
-os = "windows"
 viewport = "1920x1080"
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional local launch command for interactive DevBox acceptance (CI capture uses prebuilt artifacts).{% else %}可选本地/热机交互验收启动命令（免编译 CI 采集直接消费预编译安装包）。{% endif %}
 launch_cmd = "cargo run --bin {{ project_slug }}"
-# {% if options["repo_lang"] | default("zh") == "en" %}Settle wait timeout (ms) for Lavapipe software rasterization convergence before capture.{% else %}Lavapipe 软光栅首帧/重绘收敛等待上限（毫秒）。{% endif %}
 settle_timeout_ms = 8000
 
 [overlay]
@@ -86,28 +101,37 @@ app_debug_env = ""
 [visual_status]
 # {% if options["repo_lang"] | default("zh") == "en" %}Pinned visual gallery overview issue title prefix.{% else %}仓库置顶视觉总览 Issue 标题前缀。{% endif %}
 issue_title = "[Visual Status]"
-# {% if options["repo_lang"] | default("zh") == "en" %}Optional issue number for single-board mode (or the hub directory issue in hub-and-boards mode).{% else %}可选 Issue 编号：单板模式下为画廊 Issue 编号，多板模式下为极简目录 Issue 编号。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional issue number override (omit to use anchor-based auto-discovery).{% else %}可选 Issue 编号覆盖（建议留空，由隐藏锚点自动发现）。{% endif %}
 # issue_number = 0
 # {% if options["repo_lang"] | default("zh") == "en" %}Gallery mode: "single-board" or "hub-and-boards" (defaults to "hub-and-boards" when [[visual_boards]] is declared).{% else %}画廊模式："single-board"（单板）或 "hub-and-boards"（目录+多画廊；缺省按是否配置 [[visual_boards]] 自动推断）。{% endif %}
-mode = "single-board"
+mode = "hub-and-boards"
 # {% if options["repo_lang"] | default("zh") == "en" %}Label applied to persistent gallery issues.{% else %}常驻视觉画廊 Issue 使用的标签名。{% endif %}
 label = "visual-board"
+# {% if options["repo_lang"] | default("zh") == "en" %}Title of the single repository-level visual regression tracker issue.{% else %}仓库唯一视觉回归追踪 Issue 标题。{% endif %}
+regression_issue_title = "[Visual Regression]"
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional regression tracker issue number override (omit to auto-discover via <!-- visual-regression-tracker -->).{% else %}可选回归追踪 Issue 编号覆盖（建议留空，由 <!-- visual-regression-tracker --> 锚点自动发现）。{% endif %}
+# regression_issue_number = 0
+# {% if options["repo_lang"] | default("zh") == "en" %}Label applied to the visual regression tracker issue.{% else %}视觉回归追踪 Issue 使用的标签名。{% endif %}
+regression_label = "visual-regression"
 
-# {% if options["repo_lang"] | default("zh") == "en" %}Optional multi-board declarations for "hub-and-boards" mode (uncomment and set issue_number per module board).{% else %}可选多板声明（启用 "hub-and-boards" 模式时取消注释并按模块填写 issue_number）。{% endif %}
-# [[visual_boards]]
-# id = "core-workspace"
-# name = "{% if options["repo_lang"] | default("zh") == "en" %}Core Workspace{% else %}核心工作区{% endif %}"
+# {% if options["repo_lang"] | default("zh") == "en" %}Tier 1: Module gallery boards (issue_number is optional; CI auto-discovers/creates via <!-- visual-board-id: <id> -->).{% else %}第一级：模块画廊声明（issue_number 可选；CI 通过 <!-- visual-board-id: <id> --> 锚点幂等自发现或自动建单）。{% endif %}
+[[visual_boards]]
+id = "core-workspace"
+name = "{% if options["repo_lang"] | default("zh") == "en" %}Core Workspace{% else %}核心工作区{% endif %}"
+watch_paths = ["src/ui/**", "crates/*-ui/**"]
 # issue_number = 0
 
-# {% if options["repo_lang"] | default("zh") == "en" %}Declarative visual scenes consumed by `qa-accept` and `visual-boards`.{% else %}供 `qa-accept` 采集与 `visual-boards` 更新消费的声明式视觉场景矩阵。{% endif %}
-[[scenes]]
+# {% if options["repo_lang"] | default("zh") == "en" %}Tier 2 & 3: Surfaces -> multi-state WebP screenshots (`states`) and interaction H.264 MP4 recordings (`flows`). Every entry must bind a non-empty executable script.{% else %}第二/三级：界面 -> 多状态 WebP 截图（`states`）与交互 H.264 MP4 录屏（`flows`）。每个条目必须绑定非空可执行脚本，硬禁空壳。{% endif %}
+[[surfaces]]
 id = "main-overview"
-module = "Core Workspace"
-# {% if options["repo_lang"] | default("zh") == "en" %}Optional board ID mapping for "hub-and-boards" mode.{% else %}可选画廊映射 ID（"hub-and-boards" 模式下对应 [[visual_boards]].id）。{% endif %}
-# board = "core-workspace"
+board = "core-workspace"
+name = "{% if options["repo_lang"] | default("zh") == "en" %}Main Overview{% else %}主界面总览{% endif %}"
 description = "{% if options["repo_lang"] | default("zh") == "en" %}Default startup layout at 1080p{% else %}1080p 默认启动主界面终态{% endif %}"
-# {% if options["repo_lang"] | default("zh") == "en" %}Recommended values: "webp" or "mp4" (legacy "png" remains accepted for backward compatibility).{% else %}推荐取值："webp" 或 "mp4"（旧值 "png" 仍兼容解析但已不推荐）。{% endif %}
-media = "webp"
 viewport = "1920x1080"
 overlay = false
-script = ""
+states = [
+  { id = "default", description = "{% if options["repo_lang"] | default("zh") == "en" %}Default startup view{% else %}默认启动主视图{% endif %}", media = "webp", script = "scripts/visual/capture-main-overview.mjs" },
+]
+flows = [
+  # { id = "primary-interaction", description = "{% if options["repo_lang"] | default("zh") == "en" %}Primary interaction flow{% else %}核心交互操作录屏{% endif %}", media = "mp4", script = "scripts/visual/record-primary-interaction.mjs" },
+]

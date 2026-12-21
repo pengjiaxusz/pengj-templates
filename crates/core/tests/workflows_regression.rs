@@ -344,10 +344,14 @@ fn visual_delivery_template_renders_cleanly_in_both_languages() {
         let proj = tmp.join(name);
         let manifest = std::fs::read_to_string(proj.join(".github/visual-manifest.toml"))
             .expect("应生成 .github/visual-manifest.toml");
+        assert!(manifest.contains("schema_version = 2"));
+        assert!(manifest.contains("platforms = ["));
         assert!(manifest.contains("ui_paths"));
-        assert!(manifest.contains("[[scenes]]"));
-        assert!(manifest.contains(r#"os = "windows""#));
-        assert!(manifest.contains(r#"mode = "single-board""#));
+        assert!(manifest.contains("[capture]"));
+        assert!(manifest.contains("coverage_check_cmd"));
+        assert!(manifest.contains("[[visual_boards]]"));
+        assert!(manifest.contains("[[surfaces]]"));
+        assert!(manifest.contains(r#"mode = "hub-and-boards""#));
         assert!(manifest.contains(r#"media = "webp""#));
         assert!(
             !manifest.contains("<details>"),
@@ -375,6 +379,7 @@ fn visual_delivery_template_renders_cleanly_in_both_languages() {
         assert!(vb_skill.contains("name: visual-boards"));
         assert!(vb_skill.contains("sync-visual-board.mjs"));
         assert!(vb_skill.contains("--qa-checked"));
+        assert!(vb_skill.contains("visual-board-id"));
 
         let vb_script = std::fs::read_to_string(
             proj.join(".agents/skills/visual-boards/scripts/sync-visual-board.mjs"),
@@ -382,6 +387,10 @@ fn visual_delivery_template_renders_cleanly_in_both_languages() {
         .expect("应生成 visual-boards 同步脚本 sync-visual-board.mjs");
         assert!(vb_script.contains("--check-file"));
         assert!(vb_script.contains("--qa-checked"));
+        assert!(vb_script.contains("--live"));
+        assert!(vb_script.contains("--anomaly-reason"));
+        assert!(vb_script.contains("--sync-regression-issue"));
+        assert!(vb_script.contains("visual-board-id"));
         assert!(
             vb_script.is_ascii(),
             "{name} sync-visual-board.mjs 源码必须为 100% 纯 ASCII"
@@ -467,10 +476,9 @@ fn migration_system_templates_render_and_pass_bilingual_audit() {
             "{name} migration-ledger.mjs 必须为 100% 纯 ASCII"
         );
 
-        let discover_script = std::fs::read_to_string(
-            proj.join(".agents/skills/go/scripts/discover-dependents.mjs"),
-        )
-        .expect("应生成 discover-dependents.mjs");
+        let discover_script =
+            std::fs::read_to_string(proj.join(".agents/skills/go/scripts/discover-dependents.mjs"))
+                .expect("应生成 discover-dependents.mjs");
         assert!(
             discover_script.is_ascii(),
             "{name} discover-dependents.mjs 必须为 100% 纯 ASCII"
@@ -482,9 +490,8 @@ fn migration_system_templates_render_and_pass_bilingual_audit() {
         assert!(subrepo_skill.contains("dependency-migrate"));
         assert!(subrepo_skill.contains(".pengj-templates/migrations.toml"));
 
-        let autopilot_skill =
-            std::fs::read_to_string(proj.join(".agents/skills/go/SKILL.md"))
-                .expect("应生成 go 技能");
+        let autopilot_skill = std::fs::read_to_string(proj.join(".agents/skills/go/SKILL.md"))
+            .expect("应生成 go 技能");
         assert!(autopilot_skill.contains("discover-dependents.mjs --upstream"));
 
         let topology_ref = std::fs::read_to_string(

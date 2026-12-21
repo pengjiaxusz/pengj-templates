@@ -8,7 +8,7 @@
 use crate::config::Mode;
 use crate::{
     adr, cargo_lock, ci_lang, commit, config, fmt, git, hooks, lang_guard, migration, prepush,
-    release_workflow, test_layout, ui_copy_leak,
+    release_workflow, test_layout, ui_copy_leak, visual,
 };
 
 /// The help text, shown by `pengj-templates-cli gate --help`.
@@ -30,6 +30,7 @@ USAGE
   pengj-templates-cli gate check-test-layout            verify configured crate tests/ have no scattered top-level files
   pengj-templates-cli gate check-migration [FLAGS]      verify upstream migration docs and downstream watermarks
   pengj-templates-cli gate check-ui-copy                verify user-facing UI copy does not leak internal dev info
+  pengj-templates-cli gate check-visual [FLAGS]         verify visual manifest scripts, coverage hook and PR ui_paths linkage
   pengj-templates-cli gate selftest                     run the built-in rule self-test
 
 FLAGS
@@ -245,6 +246,12 @@ fn audit_command(args: &[String]) -> Result<u8, String> {
                 return Ok(ui_copy_code);
             }
         }
+        if !config.is_disabled("visual") {
+            let visual_code = visual::check_static(&cwd, &config)?;
+            if visual_code != 0 {
+                return Ok(visual_code);
+            }
+        }
     }
     Ok(lang_code)
 }
@@ -292,6 +299,12 @@ fn hook_pre_commit() -> Result<u8, String> {
     let layout_code = test_layout::check(&cwd, &config)?;
     if layout_code != 0 {
         return Ok(layout_code);
+    }
+    if !config.is_disabled("visual") {
+        let visual_code = visual::check_static(&cwd, &config)?;
+        if visual_code != 0 {
+            return Ok(visual_code);
+        }
     }
     if !config.is_disabled("cargo-lock") {
         let staged_all = git::staged_all_files()?;
@@ -352,6 +365,12 @@ fn hook_pre_push() -> Result<u8, String> {
     let layout_code = test_layout::check(&cwd, &config)?;
     if layout_code != 0 {
         return Ok(layout_code);
+    }
+    if !config.is_disabled("visual") {
+        let visual_code = visual::check_static(&cwd, &config)?;
+        if visual_code != 0 {
+            return Ok(visual_code);
+        }
     }
     if !config.is_disabled("migration") {
         let migration_code = migration::check_for_push_refs(&cwd, &config, &refs)?;
@@ -690,6 +709,59 @@ fn check_ui_copy_command(rest: &[String]) -> Result<u8, String> {
     Ok(code)
 }
 
+fn check_visual_command(rest: &[String]) -> Result<u8, String> {
+    let mut base: Option<String> = None;
+    let mut head: Option<String> = None;
+    let mut pr_body: Option<String> = None;
+    let mut index = 0;
+    while index < rest.len() {
+        let flag = rest[index].as_str();
+        let value = rest.get(index + 1).ok_or_else(|| {
+            format!(
+                "{flag} needs a value; expected --base REF, --head REF, --pr-body TEXT or --pr-body-file FILE"
+            )
+        })?;
+        match flag {
+            "--base" => base = Some(value.clone()),
+            "--head" => head = Some(value.clone()),
+            "--pr-body" => pr_body = Some(value.clone()),
+            "--pr-body-file" => {
+                let text = std::fs::read_to_string(value)
+                    .map_err(|err| format!("cannot read --pr-body-file `{value}`: {err}"))?;
+                pr_body = Some(text);
+            }
+            other => {
+                return Err(format!(
+                    "unknown flag for check-visual: {other}; expected --base, --head, --pr-body or --pr-body-file"
+                ));
+            }
+        }
+        index += 2;
+    }
+
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, _) = config::load(&cwd)?;
+    if config.is_disabled("visual") {
+        println!("[gate] visual check is disabled in .pengj-templates/gate.toml; nothing to check");
+        return Ok(0);
+    }
+    let options = visual::CheckOptions {
+        base,
+        head,
+        pr_body,
+    };
+    let report = visual::evaluate_in(&cwd, &config, &options)?;
+    if report.skipped {
+        println!("[gate] visual check skipped (no .github/visual-manifest.toml)");
+        return Ok(0);
+    }
+    let code = visual::report_and_exit_code(&report);
+    if code == 0 {
+        println!("[gate] visual anti-omission check passed");
+    }
+    Ok(code)
+}
+
 /// Run the gate with the given arguments and return the process exit code.
 ///
 /// `pengj-templates-cli gate ...` is the only public entry point, so there is
@@ -714,6 +786,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         "check-test-layout" => check_test_layout_command(rest),
         "check-migration" => check_migration_command(rest),
         "check-ui-copy" => check_ui_copy_command(rest),
+        "check-visual" => check_visual_command(rest),
         "fmt" => {
             let files = if rest.is_empty() {
                 git::staged_rust_files()?

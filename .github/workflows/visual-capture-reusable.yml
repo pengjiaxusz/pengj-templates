@@ -1,0 +1,1220 @@
+name: visual-capture-reusable
+
+# 可复用工作流：免编译、可扩展多平台的实况视觉采集流水线（ADR 0016）。
+# - 永不从零编译：直接下载已有 Release 资产或预编译产物并校验 SHA256SUMS.txt，
+#   支持私有仓指定独立/公开 release_repo（如 DuntingProject/dunting-releases）。
+# - 多平台 × 模块画廊二维矩阵：从 .github/visual-manifest.toml 动态解析 platforms
+#   （支持 windows、linux、macos、android 扩展槽位）与 [[visual_boards]]。
+# - 三轨触发：release（正式/预发布全量）、manual（手动全量或单模块重采）、
+#   watermark（水位线 SHA 比对零开销早退）。
+# - 真实桌面抓屏/录屏：复用 pengjiaxusz/ci-worker 桌面初始化脚本与 Windows 缓存，
+#   不安装编译工具链与长驻桥接进程。
+# - 机器异常检测与如实上墙：转码 WebP / H.264 MP4，检测白屏/黑屏/纯色占比、
+#   卡加载占位文案与崩溃退出码；单模块失败 fail-fast: false 隔离不中断其他模块。
+# - 实况画廊同步：通过 gh >= v2.107.0 --attach 直传目标仓 user-attachments，
+#   调用 sync-visual-board.mjs 原地刷新模块画廊、总览目录与唯一视觉回归追踪 Issue。
+
+on:
+  workflow_call:
+    inputs:
+      manifest_path:
+        description: "视觉声明清单路径（默认 .github/visual-manifest.toml）"
+        required: false
+        type: string
+        default: ".github/visual-manifest.toml"
+      trigger_mode:
+        description: "触发轨道：release | manual | watermark"
+        required: false
+        type: string
+        default: "manual"
+      target_boards:
+        description: "目标模块画廊 ID（逗号分隔，all 或留空表示按模式/增量规则决定）"
+        required: false
+        type: string
+        default: ""
+      platforms:
+        description: "可选平台列表覆盖（逗号分隔，如 windows,linux；留空从清单读取）"
+        required: false
+        type: string
+        default: ""
+      changed_files:
+        description: "可选变更文件列表（换行或空格分隔，用于按 watch_paths 增量过滤）"
+        required: false
+        type: string
+        default: ""
+      force_full:
+        description: "是否强制跳过水位线早退与增量过滤，执行全量矩阵"
+        required: false
+        type: boolean
+        default: false
+      release_repo:
+        description: "可选 Release 资产来源仓库（私有仓可指定独立/公开仓，留空取当前仓库）"
+        required: false
+        type: string
+        default: ""
+      release_tag:
+        description: "目标 Release 标签（默认 latest）"
+        required: false
+        type: string
+        default: "latest"
+      asset_patterns_json:
+        description: "可选按平台覆盖资产匹配通配符的 JSON 映射"
+        required: false
+        type: string
+        default: "{}"
+      artifact_name:
+        description: "可选：改从 workflow artifact 下载预编译包时的产物名称"
+        required: false
+        type: string
+        default: ""
+      artifact_run_id:
+        description: "可选：workflow artifact 所属 run ID（配合 artifact_name 使用）"
+        required: false
+        type: string
+        default: ""
+      install_mode:
+        description: "静默安装模式：auto | unbound-silent | deb | archive | custom"
+        required: false
+        type: string
+        default: "auto"
+      install_cmd_windows:
+        description: "可选：Windows 自定义静默安装命令"
+        required: false
+        type: string
+        default: ""
+      install_cmd_linux:
+        description: "可选：Linux 自定义静默安装命令"
+        required: false
+        type: string
+        default: ""
+      install_cmd_macos:
+        description: "可选：macOS 自定义静默安装命令"
+        required: false
+        type: string
+        default: ""
+      install_cmd_android:
+        description: "可选：Android 自定义静默安装命令"
+        required: false
+        type: string
+        default: ""
+      capture_cmd_windows:
+        description: "可选：Windows 采图驱动入口命令（优先级低于清单内模块级覆盖）"
+        required: false
+        type: string
+        default: ""
+      capture_cmd_linux:
+        description: "可选：Linux 采图驱动入口命令（优先级低于清单内模块级覆盖）"
+        required: false
+        type: string
+        default: ""
+      capture_cmd_macos:
+        description: "可选：macOS 采图驱动入口命令（优先级低于清单内模块级覆盖）"
+        required: false
+        type: string
+        default: ""
+      capture_cmd_android:
+        description: "可选：Android 采图驱动入口命令（优先级低于清单内模块级覆盖）"
+        required: false
+        type: string
+        default: ""
+      watermark_var:
+        description: "记录上次成功采图水位线的仓库变量名"
+        required: false
+        type: string
+        default: "VISUAL_CAPTURE_WATERMARK"
+      sync_script:
+        description: "画廊同步脚本路径"
+        required: false
+        type: string
+        default: ".agents/skills/visual-boards/scripts/sync-visual-board.mjs"
+      enable_lavapipe:
+        description: "桌面初始化时是否启用 Mesa Lavapipe 软件 Vulkan 1.3 ICD"
+        required: false
+        type: boolean
+        default: true
+      enable_vdd:
+        description: "Windows 桌面是否启用 Virtual Display Driver 扩展 1080p 副屏"
+        required: false
+        type: boolean
+        default: true
+      regression_issue_title:
+        description: "仓库唯一视觉回归追踪 Issue 标题前缀"
+        required: false
+        type: string
+        default: "[Visual Regression]"
+      min_gh_version:
+        description: "要求支持 --attach 直传的最低 gh CLI 版本"
+        required: false
+        type: string
+        default: "2.107.0"
+      runner_overrides_json:
+        description: "可选按平台覆盖 Runner 标签的 JSON 映射"
+        required: false
+        type: string
+        default: "{}"
+      submodules:
+        description: "是否检出 Git 子模块（false | true | recursive）"
+        required: false
+        type: string
+        default: "false"
+    secrets:
+      release_token:
+        description: "可选：读取独立或私有 release_repo 资产的令牌"
+        required: false
+      attach_token:
+        description: "可选：执行 --attach 直传、更新 Issue 与写入水位线变量的令牌"
+        required: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  plan:
+    name: Resolve Visual Capture Matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.resolve.outputs.should_run }}
+      matrix_json: ${{ steps.resolve.outputs.matrix_json }}
+      platforms_csv: ${{ steps.resolve.outputs.platforms_csv }}
+      target_release_repo: ${{ steps.resolve.outputs.target_release_repo }}
+      target_release_tag: ${{ steps.resolve.outputs.target_release_tag }}
+      target_sha: ${{ steps.resolve.outputs.target_sha }}
+      target_watermark: ${{ steps.resolve.outputs.target_watermark }}
+      skip_reason: ${{ steps.resolve.outputs.skip_reason }}
+    steps:
+      - name: Checkout manifest metadata
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github
+            .agents/skills/visual-boards
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Resolve release watermark and 2D capture matrix
+        id: resolve
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.release_token || github.token }}
+          CURRENT_REPO: ${{ github.repository }}
+          CURRENT_SHA: ${{ github.sha }}
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
+          TRIGGER_MODE: ${{ inputs.trigger_mode }}
+          TARGET_BOARDS: ${{ inputs.target_boards }}
+          PLATFORMS_OVERRIDE: ${{ inputs.platforms }}
+          CHANGED_FILES: ${{ inputs.changed_files }}
+          FORCE_FULL: ${{ inputs.force_full }}
+          RELEASE_REPO_IN: ${{ inputs.release_repo }}
+          RELEASE_TAG_IN: ${{ inputs.release_tag }}
+          ASSET_PATTERNS_JSON: ${{ inputs.asset_patterns_json }}
+          RUNNER_OVERRIDES_JSON: ${{ inputs.runner_overrides_json }}
+          INSTALL_MODE: ${{ inputs.install_mode }}
+          WATERMARK_VAR: ${{ inputs.watermark_var }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+          CURRENT_WATERMARK: ${{ vars[inputs.watermark_var] }}
+          CAPTURE_CMD_WINDOWS: ${{ inputs.capture_cmd_windows }}
+          CAPTURE_CMD_LINUX: ${{ inputs.capture_cmd_linux }}
+          CAPTURE_CMD_MACOS: ${{ inputs.capture_cmd_macos }}
+          CAPTURE_CMD_ANDROID: ${{ inputs.capture_cmd_android }}
+        run: |
+          python3 - << 'PY'
+          import fnmatch
+          import json
+          import os
+          import subprocess
+          import sys
+          import tomllib
+
+          DEFAULT_RUNNERS = {
+              "windows": "windows-2025",
+              "linux": "ubuntu-24.04",
+              "macos": "macos-15",
+              "android": "ubuntu-24.04",
+          }
+
+          DEFAULT_ASSET_PATTERNS = {
+              "windows": "*windows*.exe *win*.exe *setup*.exe *windows*.zip *win*.zip",
+              "linux": "*.deb *linux*.tar.gz *linux*.zip *linux*.AppImage",
+              "macos": "*.dmg *macos*.tar.gz *darwin*.tar.gz *macos*.zip",
+              "android": "*.apk *.aab",
+          }
+
+          DEFAULT_GLOBAL_WATCH_PATHS = [
+              "crates/*-ui/**",
+              "src/ui/theme/**",
+              "src/ui/layout/**",
+              "assets/**",
+              ".github/visual-manifest.toml",
+          ]
+
+          def write_output(mapping):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                  for key, val in mapping.items():
+                      text = str(val)
+                      if "\n" in text:
+                          fh.write(f"{key}<<EOF\n{text}\nEOF\n")
+                      else:
+                          fh.write(f"{key}={text}\n")
+
+          def match_any(path_str, patterns):
+              norm = path_str.replace("\\", "/").lstrip("./")
+              for pat in patterns:
+                  p = str(pat).replace("\\", "/").lstrip("./")
+                  if not p:
+                      continue
+                  if fnmatch.fnmatch(norm, p):
+                      return True
+                  if p.endswith("/**") and norm.startswith(p[:-2]):
+                      return True
+              return False
+
+          trigger_mode = (os.environ.get("TRIGGER_MODE") or "manual").strip().lower()
+          if trigger_mode not in ("release", "manual", "watermark"):
+              raise SystemExit(f"Unsupported trigger_mode: {trigger_mode!r}")
+
+          force_full = (os.environ.get("FORCE_FULL") or "false").strip().lower() == "true"
+          manifest_path = os.environ.get("MANIFEST_PATH") or ".github/visual-manifest.toml"
+          if not os.path.isfile(manifest_path):
+              raise SystemExit(f"Visual manifest not found: {manifest_path}")
+
+          with open(manifest_path, "rb") as fh:
+              manifest = tomllib.load(fh)
+
+          release_repo = (
+              os.environ.get("RELEASE_REPO_IN", "").strip()
+              or manifest.get("release", {}).get("repo", "")
+              or os.environ["CURRENT_REPO"]
+          )
+          release_tag = (os.environ.get("RELEASE_TAG_IN") or "latest").strip()
+          artifact_name = os.environ.get("ARTIFACT_NAME", "").strip()
+          target_sha = os.environ["CURRENT_SHA"]
+          resolved_tag = release_tag
+
+          if not artifact_name:
+              cmd = ["gh", "release", "view", "--repo", release_repo, "--json", "tagName,targetCommitish"]
+              if release_tag and release_tag != "latest":
+                  cmd.insert(3, release_tag)
+              proc = subprocess.run(cmd, text=True, capture_output=True)
+              if proc.returncode == 0 and proc.stdout.strip():
+                  info = json.loads(proc.stdout)
+                  resolved_tag = info.get("tagName") or release_tag
+                  commitish = info.get("targetCommitish") or ""
+                  if len(commitish) >= 7:
+                      target_sha = commitish
+              else:
+                  print(
+                      f"::warning::Unable to resolve release metadata for {release_repo}@{release_tag}: "
+                      f"{proc.stderr.strip() or proc.stdout.strip()}"
+                  )
+
+          target_watermark = f"{resolved_tag}@{target_sha[:12]}"
+          current_watermark = os.environ.get("CURRENT_WATERMARK", "").strip()
+
+          if trigger_mode == "watermark" and not force_full and current_watermark == target_watermark:
+              print(f"Watermark unchanged ({target_watermark}); skipping visual capture.")
+              write_output({
+                  "should_run": "false",
+                  "matrix_json": '{"include":[]}',
+                  "platforms_csv": "",
+                  "target_release_repo": release_repo,
+                  "target_release_tag": resolved_tag,
+                  "target_sha": target_sha,
+                  "target_watermark": target_watermark,
+                  "skip_reason": f"watermark-unchanged:{target_watermark}",
+              })
+              sys.exit(0)
+
+          # Resolve platforms (extensible slots: windows, linux, macos, android)
+          raw_platforms_override = os.environ.get("PLATFORMS_OVERRIDE", "").strip()
+          if raw_platforms_override:
+              platforms = [p.strip().lower() for p in raw_platforms_override.split(",") if p.strip()]
+          elif isinstance(manifest.get("platforms"), list) and manifest["platforms"]:
+              platforms = [str(p).strip().lower() for p in manifest["platforms"] if str(p).strip()]
+          elif isinstance(manifest.get("defaults", {}).get("platforms"), list) and manifest["defaults"]["platforms"]:
+              platforms = [str(p).strip().lower() for p in manifest["defaults"]["platforms"] if str(p).strip()]
+          else:
+              default_os = str(manifest.get("defaults", {}).get("os", "windows")).strip().lower()
+              platforms = [default_os] if default_os else ["windows", "linux"]
+
+          # Deduplicate while preserving order
+          seen_p = set()
+          platforms = [p for p in platforms if not (p in seen_p or seen_p.add(p))]
+
+          runner_overrides = json.loads(os.environ.get("RUNNER_OVERRIDES_JSON") or "{}")
+          asset_overrides = json.loads(os.environ.get("ASSET_PATTERNS_JSON") or "{}")
+          capture_cfg = manifest.get("capture", {}) if isinstance(manifest.get("capture"), dict) else {}
+          release_cfg = manifest.get("release", {}) if isinstance(manifest.get("release"), dict) else {}
+
+          # Resolve boards from [[visual_boards]] (3-tier) or fallback from [[scenes]]
+          boards = []
+          raw_boards = manifest.get("visual_boards")
+          if isinstance(raw_boards, list) and raw_boards:
+              for b in raw_boards:
+                  if not isinstance(b, dict):
+                      continue
+                  bid = str(b.get("id", "")).strip()
+                  if not bid:
+                      continue
+                  boards.append({
+                      "id": bid,
+                      "name": str(b.get("name", bid)).strip() or bid,
+                      "watch_paths": list(b.get("watch_paths", []) or []),
+                      "capture_cmd": str(b.get("capture_cmd", "")).strip(),
+                      "capture_cmds": b.get("capture_cmds", {}) if isinstance(b.get("capture_cmds"), dict) else {},
+                  })
+          else:
+              grouped = {}
+              for sc in manifest.get("scenes", []) or []:
+                  if not isinstance(sc, dict):
+                      continue
+                  bid = str(sc.get("board") or "default").strip()
+                  entry = grouped.setdefault(bid, {
+                      "id": bid,
+                      "name": str(sc.get("module") or bid).strip(),
+                      "watch_paths": [],
+                      "capture_cmd": str(sc.get("script", "")).strip(),
+                      "capture_cmds": {},
+                  })
+                  if not entry["capture_cmd"] and sc.get("script"):
+                      entry["capture_cmd"] = str(sc["script"]).strip()
+              boards = list(grouped.values()) or [{
+                  "id": "default",
+                  "name": "Default",
+                  "watch_paths": list(manifest.get("ui_paths", []) or []),
+                  "capture_cmd": "",
+                  "capture_cmds": {},
+              }]
+
+          # Incremental filtering via target_boards / changed_files / global_watch_paths
+          raw_target_boards = os.environ.get("TARGET_BOARDS", "").strip()
+          changed_raw = os.environ.get("CHANGED_FILES", "").strip()
+          changed_files = [tok.strip() for tok in changed_raw.replace("\r", "\n").replace(" ", "\n").split("\n") if tok.strip()]
+
+          global_paths = list(
+              manifest.get("global_watch_paths")
+              or capture_cfg.get("global_watch_paths")
+              or DEFAULT_GLOBAL_WATCH_PATHS
+          )
+
+          if force_full or trigger_mode == "release" or raw_target_boards.lower() == "all":
+              selected_boards = boards
+              reason = "full-matrix"
+          elif raw_target_boards:
+              wanted = {x.strip() for x in raw_target_boards.split(",") if x.strip()}
+              selected_boards = [b for b in boards if b["id"] in wanted]
+              if not selected_boards:
+                  raise SystemExit(f"No matching boards for target_boards={raw_target_boards!r}")
+              reason = "explicit-target-boards"
+          elif changed_files:
+              if any(match_any(f, global_paths) for f in changed_files):
+                  selected_boards = boards
+                  reason = "global-watch-path-hit"
+              else:
+                  selected_boards = []
+                  for b in boards:
+                      wp = b["watch_paths"] or list(manifest.get("ui_paths", []) or [])
+                      if any(match_any(f, wp) for f in changed_files):
+                          selected_boards.append(b)
+                  reason = "incremental-watch-paths"
+          else:
+              selected_boards = boards
+              reason = "default-all"
+
+          if not selected_boards:
+              print("No visual boards impacted by changed_files; skipping capture.")
+              write_output({
+                  "should_run": "false",
+                  "matrix_json": '{"include":[]}',
+                  "platforms_csv": ",".join(platforms),
+                  "target_release_repo": release_repo,
+                  "target_release_tag": resolved_tag,
+                  "target_sha": target_sha,
+                  "target_watermark": target_watermark,
+                  "skip_reason": "no-board-impacted",
+              })
+              sys.exit(0)
+
+          include = []
+          for plat in platforms:
+              runs_on = (
+                  runner_overrides.get(plat)
+                  or capture_cfg.get("runners", {}).get(plat)
+                  or DEFAULT_RUNNERS.get(plat, "ubuntu-24.04")
+              )
+              asset_pattern = (
+                  asset_overrides.get(plat)
+                  or release_cfg.get("asset_patterns", {}).get(plat)
+                  or DEFAULT_ASSET_PATTERNS.get(plat, "*")
+              )
+              env_cmd = os.environ.get(f"CAPTURE_CMD_{plat.upper()}", "").strip()
+              cfg_cmd = str(
+                  capture_cfg.get("commands", {}).get(plat, "")
+                  or capture_cfg.get("command", "")
+                  or capture_cfg.get("driver", "")
+              ).strip()
+              for b in selected_boards:
+                  board_cmd = str(b["capture_cmds"].get(plat, "") or b["capture_cmd"]).strip()
+                  include.append({
+                      "platform": plat,
+                      "runs_on": runs_on,
+                      "board_id": b["id"],
+                      "board_name": b["name"],
+                      "asset_pattern": asset_pattern,
+                      "install_mode": os.environ.get("INSTALL_MODE", "auto"),
+                      "capture_cmd": board_cmd or env_cmd or cfg_cmd,
+                  })
+
+          print(f"Planned {len(include)} capture shard(s) ({reason}): platforms={platforms}, boards={[b['id'] for b in selected_boards]}")
+          write_output({
+              "should_run": "true",
+              "matrix_json": json.dumps({"include": include}, ensure_ascii=False),
+              "platforms_csv": ",".join(platforms),
+              "target_release_repo": release_repo,
+              "target_release_tag": resolved_tag,
+              "target_sha": target_sha,
+              "target_watermark": target_watermark,
+              "skip_reason": "",
+          })
+          PY
+
+  capture:
+    name: Capture (${{ matrix.platform }} / ${{ matrix.board_id }})
+    needs: plan
+    if: needs.plan.outputs.should_run == 'true'
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix_json) }}
+    steps:
+      - name: Checkout ci-worker desktop setup scripts
+        if: matrix.platform == 'linux' || matrix.platform == 'windows'
+        uses: actions/checkout@v7
+        with:
+          repository: pengjiaxusz/ci-worker
+          ref: main
+          path: worker
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Checkout target repository
+        uses: actions/checkout@v7
+        with:
+          path: target
+          submodules: ${{ inputs.submodules }}
+          persist-credentials: false
+
+      - name: Provision Linux desktop (Xvfb + openbox + Lavapipe + FFmpeg)
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          ENABLE_LAVAPIPE: ${{ inputs.enable_lavapipe }}
+        run: bash worker/scripts/setup_linux_desktop.sh
+
+      - name: Cache Windows desktop toolkit (Lavapipe + VDD + FFmpeg)
+        if: matrix.platform == 'windows'
+        uses: actions/cache@v6
+        with:
+          path: C:\ci-win-desktop-cache
+          key: win-desktop-toolkit-v1-mesa26.3.1-vdd26.12.3-nefcon1.21.1
+
+      - name: Provision Windows desktop (Lavapipe + VDD + FFmpeg)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $desktopParams = @{
+            CacheDir       = "C:\ci-win-desktop-cache"
+            EnableLavapipe = ("${{ inputs.enable_lavapipe }}" -eq "true")
+            EnableVdd      = ("${{ inputs.enable_vdd }}" -eq "true")
+          }
+          & .\worker\scripts\setup_win_desktop.ps1 @desktopParams
+
+      - name: Prepare macOS or Android capture slot
+        if: matrix.platform == 'macos' || matrix.platform == 'android'
+        shell: bash
+        run: |
+          echo "Preparing extensible capture slot for platform=${{ matrix.platform }}"
+          if command -v ffmpeg >/dev/null 2>&1; then
+            echo "LIVE_DESKTOP_FFMPEG=$(command -v ffmpeg)" >> "$GITHUB_ENV"
+          elif [ "${{ matrix.platform }}" = "macos" ] && command -v brew >/dev/null 2>&1; then
+            brew install ffmpeg || true
+            if command -v ffmpeg >/dev/null 2>&1; then
+              echo "LIVE_DESKTOP_FFMPEG=$(command -v ffmpeg)" >> "$GITHUB_ENV"
+            fi
+          fi
+          if [ "${{ matrix.platform }}" = "android" ]; then
+            command -v adb >/dev/null 2>&1 || echo "::warning::adb is not preinstalled in this android runner slot"
+          fi
+
+      - name: Download prebuilt release asset and verify SHA256SUMS.txt
+        id: download
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.release_token || github.token }}
+          RELEASE_REPO: ${{ needs.plan.outputs.target_release_repo }}
+          RELEASE_TAG: ${{ needs.plan.outputs.target_release_tag }}
+          ASSET_PATTERN: ${{ matrix.asset_pattern }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+          ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id }}
+        run: |
+          set -euo pipefail
+          DL_DIR="${RUNNER_TEMP}/visual-pkg"
+          rm -rf "$DL_DIR"
+          mkdir -p "$DL_DIR"
+
+          if [ -n "$ARTIFACT_NAME" ]; then
+            echo "Downloading workflow artifact: ${ARTIFACT_NAME}"
+            if [ -n "$ARTIFACT_RUN_ID" ]; then
+              gh run download "$ARTIFACT_RUN_ID" --repo "${{ github.repository }}" --name "$ARTIFACT_NAME" --dir "$DL_DIR"
+            else
+              gh run download --repo "${{ github.repository }}" --name "$ARTIFACT_NAME" --dir "$DL_DIR"
+            fi
+          else
+            echo "Downloading release assets from ${RELEASE_REPO}@${RELEASE_TAG} (patterns: ${ASSET_PATTERN})"
+            ARGS=()
+            for pat in $ASSET_PATTERN; do
+              ARGS+=(--pattern "$pat")
+            done
+            if [ "$RELEASE_TAG" = "latest" ]; then
+              gh release download --repo "$RELEASE_REPO" "${ARGS[@]}" --dir "$DL_DIR" || true
+              gh release download --repo "$RELEASE_REPO" --pattern "SHA256SUMS.txt" --dir "$DL_DIR" || true
+            else
+              gh release download "$RELEASE_TAG" --repo "$RELEASE_REPO" "${ARGS[@]}" --dir "$DL_DIR" || true
+              gh release download "$RELEASE_TAG" --repo "$RELEASE_REPO" --pattern "SHA256SUMS.txt" --dir "$DL_DIR" || true
+            fi
+          fi
+
+          ls -lh "$DL_DIR"
+          PKG_FILE="$(find "$DL_DIR" -maxdepth 2 -type f ! -name 'SHA256SUMS.txt' | head -n 1 || true)"
+          if [ -z "$PKG_FILE" ]; then
+            echo "::error::No prebuilt package matched (${ASSET_PATTERN}) in ${RELEASE_REPO}@${RELEASE_TAG}"
+            exit 1
+          fi
+
+          if [ -f "$DL_DIR/SHA256SUMS.txt" ]; then
+            PKG_BASE="$(basename "$PKG_FILE")"
+            EXPECTED_LINE="$(grep -F " ${PKG_BASE}" "$DL_DIR/SHA256SUMS.txt" | head -n 1 || true)"
+            if [ -z "$EXPECTED_LINE" ]; then
+              EXPECTED_LINE="$(grep -F "*${PKG_BASE}" "$DL_DIR/SHA256SUMS.txt" | head -n 1 || true)"
+            fi
+            if [ -n "$EXPECTED_LINE" ]; then
+              EXPECTED_SUM="$(echo "$EXPECTED_LINE" | awk '{print tolower($1)}')"
+              ACTUAL_SUM="$(python3 -c 'import hashlib,sys; h=hashlib.sha256(); h.update(open(sys.argv[1],"rb").read()); print(h.hexdigest().lower())' "$PKG_FILE")"
+              if [ "$EXPECTED_SUM" != "$ACTUAL_SUM" ]; then
+                echo "::error::SHA-256 mismatch for ${PKG_BASE}: expected=${EXPECTED_SUM}, actual=${ACTUAL_SUM}"
+                exit 1
+              fi
+              echo "Verified SHA-256 for ${PKG_BASE}: ${ACTUAL_SUM}"
+            else
+              echo "::warning::${PKG_BASE} not listed in SHA256SUMS.txt; skipping checksum comparison"
+            fi
+          else
+            echo "::warning::SHA256SUMS.txt not found; continuing without checksum verification"
+          fi
+
+          {
+            echo "pkg_dir=$DL_DIR"
+            echo "pkg_file=$PKG_FILE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Silently install downloaded package (Linux/macOS/Android)
+        if: matrix.platform != 'windows'
+        shell: bash
+        env:
+          PKG_FILE: ${{ steps.download.outputs.pkg_file }}
+          INSTALL_MODE: ${{ matrix.install_mode }}
+          PLATFORM: ${{ matrix.platform }}
+          CUSTOM_CMD_LINUX: ${{ inputs.install_cmd_linux }}
+          CUSTOM_CMD_MACOS: ${{ inputs.install_cmd_macos }}
+          CUSTOM_CMD_ANDROID: ${{ inputs.install_cmd_android }}
+        run: |
+          set -euo pipefail
+          APP_DIR="${RUNNER_TEMP}/visual-app"
+          rm -rf "$APP_DIR"
+          mkdir -p "$APP_DIR"
+
+          CUSTOM_CMD=""
+          case "$PLATFORM" in
+            linux) CUSTOM_CMD="$CUSTOM_CMD_LINUX" ;;
+            macos) CUSTOM_CMD="$CUSTOM_CMD_MACOS" ;;
+            android) CUSTOM_CMD="$CUSTOM_CMD_ANDROID" ;;
+          esac
+
+          INSTALL_SCRIPT="target/.agents/skills/unbound-ui-visual/scripts/install-unbound-app.mjs"
+          INSTALL_REPORT="${RUNNER_TEMP}/install-report.json"
+          APP_BIN=""
+          if [ -f "$INSTALL_SCRIPT" ] && command -v node >/dev/null 2>&1; then
+            echo "Reusing ${INSTALL_SCRIPT} (mode=${INSTALL_MODE})"
+            INSTALL_MODE="$INSTALL_MODE" \
+            VISUAL_INSTALLER_PATH="$PKG_FILE" \
+            VISUAL_APP_DIR="$APP_DIR" \
+            VISUAL_INSTALL_CMD="$CUSTOM_CMD" \
+              node "$INSTALL_SCRIPT" \
+                --installer "$PKG_FILE" \
+                --app-dir "$APP_DIR" \
+                --mode "$INSTALL_MODE" \
+                --output-json "$INSTALL_REPORT"
+            if [ -f "$INSTALL_REPORT" ]; then
+              APP_BIN="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("binary_path") or "")' "$INSTALL_REPORT")"
+            fi
+          elif [ "$INSTALL_MODE" = "custom" ] || { [ "$INSTALL_MODE" = "auto" ] && [ -n "$CUSTOM_CMD" ]; }; then
+            VISUAL_INSTALLER_PATH="$PKG_FILE" VISUAL_APP_DIR="$APP_DIR" VISUAL_INSTALL_CMD="$CUSTOM_CMD" INSTALL_MODE="$INSTALL_MODE" bash -lc "$CUSTOM_CMD"
+          elif [ "$INSTALL_MODE" = "deb" ] || { [ "$INSTALL_MODE" = "auto" ] && [[ "$PKG_FILE" == *.deb ]]; }; then
+            sudo DEBIAN_FRONTEND=noninteractive dpkg -i "$PKG_FILE" || sudo DEBIAN_FRONTEND=noninteractive apt-get install -f -y -qq
+          elif [ "$INSTALL_MODE" = "unbound-silent" ]; then
+            chmod +x "$PKG_FILE"
+            "$PKG_FILE" --silent
+          elif [[ "$PKG_FILE" == *.tar.gz || "$PKG_FILE" == *.tgz ]]; then
+            tar -xzf "$PKG_FILE" -C "$APP_DIR"
+          elif [[ "$PKG_FILE" == *.zip ]]; then
+            python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$PKG_FILE" "$APP_DIR"
+          elif [[ "$PKG_FILE" == *.AppImage ]]; then
+            cp "$PKG_FILE" "$APP_DIR/app.AppImage"
+            chmod +x "$APP_DIR/app.AppImage"
+          elif [[ "$PKG_FILE" == *.apk ]]; then
+            cp "$PKG_FILE" "$APP_DIR/app.apk"
+          fi
+
+          {
+            echo "INSTALL_MODE=$INSTALL_MODE"
+            echo "VISUAL_INSTALLER_PATH=$PKG_FILE"
+            echo "VISUAL_APP_DIR=$APP_DIR"
+            if [ -n "$CUSTOM_CMD" ]; then
+              echo "VISUAL_INSTALL_CMD=$CUSTOM_CMD"
+            fi
+            if [ -n "$APP_BIN" ]; then
+              echo "VISUAL_APP_BIN=$APP_BIN"
+            fi
+          } >> "$GITHUB_ENV"
+
+      - name: Silently install downloaded package (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          PKG_FILE: ${{ steps.download.outputs.pkg_file }}
+          INSTALL_MODE: ${{ matrix.install_mode }}
+          CUSTOM_CMD_WINDOWS: ${{ inputs.install_cmd_windows }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $appDir = Join-Path $env:RUNNER_TEMP "visual-app"
+          if (Test-Path -LiteralPath $appDir) { Remove-Item -LiteralPath $appDir -Recurse -Force }
+          New-Item -ItemType Directory -Path $appDir -Force | Out-Null
+
+          $pkg = $env:PKG_FILE
+          $mode = $env:INSTALL_MODE
+          $custom = $env:CUSTOM_CMD_WINDOWS
+          $installScript = "target\.agents\skills\unbound-ui-visual\scripts\install-unbound-app.mjs"
+          $installReport = Join-Path $env:RUNNER_TEMP "install-report.json"
+          $appBin = ""
+
+          if ((Test-Path -LiteralPath $installScript) -and (Get-Command node -ErrorAction SilentlyContinue)) {
+            Write-Host "Reusing $installScript (mode=$mode)"
+            $env:INSTALL_MODE = $mode
+            $env:VISUAL_INSTALLER_PATH = $pkg
+            $env:VISUAL_APP_DIR = $appDir
+            $env:VISUAL_INSTALL_CMD = $custom
+            node $installScript --installer $pkg --app-dir $appDir --mode $mode --output-json $installReport
+            if ($LASTEXITCODE -ne 0) { throw "install-unbound-app.mjs exited with $LASTEXITCODE" }
+            if (Test-Path -LiteralPath $installReport) {
+              $rep = Get-Content -LiteralPath $installReport -Raw | ConvertFrom-Json
+              if ($rep.binary_path) { $appBin = [string]$rep.binary_path }
+            }
+          } elseif ($mode -eq "custom" -or ($mode -eq "auto" -and $custom)) {
+            $env:INSTALL_MODE = $mode
+            $env:VISUAL_INSTALLER_PATH = $pkg
+            $env:VISUAL_APP_DIR = $appDir
+            $env:VISUAL_INSTALL_CMD = $custom
+            Invoke-Expression $custom
+            if ($LASTEXITCODE -ne 0) { throw "Custom Windows installer exited with $LASTEXITCODE" }
+          } elseif ($mode -eq "unbound-silent" -or ($mode -eq "auto" -and $pkg.ToLower().EndsWith(".exe"))) {
+            $proc = Start-Process -FilePath $pkg -ArgumentList "--silent" -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "Silent installer exited with $($proc.ExitCode)" }
+          } elseif ($pkg.ToLower().EndsWith(".zip")) {
+            Expand-Archive -LiteralPath $pkg -DestinationPath $appDir -Force
+          } else {
+            Copy-Item -LiteralPath $pkg -Destination $appDir -Force
+          }
+
+          Add-Content -Path $env:GITHUB_ENV -Value "INSTALL_MODE=$mode"
+          Add-Content -Path $env:GITHUB_ENV -Value "VISUAL_INSTALLER_PATH=$pkg"
+          Add-Content -Path $env:GITHUB_ENV -Value "VISUAL_APP_DIR=$appDir"
+          if ($custom) {
+            Add-Content -Path $env:GITHUB_ENV -Value "VISUAL_INSTALL_CMD=$custom"
+          }
+          if ($appBin) {
+            Add-Content -Path $env:GITHUB_ENV -Value "VISUAL_APP_BIN=$appBin"
+          }
+
+      - name: Run capture driver and record exit status
+        id: driver
+        working-directory: target
+        shell: bash
+        env:
+          VISUAL_PLATFORM: ${{ matrix.platform }}
+          VISUAL_BOARD_ID: ${{ matrix.board_id }}
+          VISUAL_BOARD_NAME: ${{ matrix.board_name }}
+          VISUAL_MANIFEST: ${{ inputs.manifest_path }}
+          VISUAL_RELEASE_REPO: ${{ needs.plan.outputs.target_release_repo }}
+          VISUAL_RELEASE_TAG: ${{ needs.plan.outputs.target_release_tag }}
+          VISUAL_SOURCE_SHA: ${{ needs.plan.outputs.target_sha }}
+          CAPTURE_CMD: ${{ matrix.capture_cmd }}
+        run: |
+          set +e
+          OUT_DIR="${GITHUB_WORKSPACE}/.visual-capture-out/${VISUAL_PLATFORM}/${VISUAL_BOARD_ID}"
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+          export VISUAL_OUTPUT_DIR="$OUT_DIR"
+          export VISUAL_FFMPEG_BIN="${LIVE_DESKTOP_FFMPEG:-ffmpeg}"
+
+          LOG_FILE="${OUT_DIR}/driver.log"
+          DEFAULT_UNBOUND_CAPTURE=".agents/skills/unbound-ui-visual/scripts/capture-unbound-app.mjs"
+          if [ -z "$CAPTURE_CMD" ] && [ -f "$DEFAULT_UNBOUND_CAPTURE" ] && command -v node >/dev/null 2>&1; then
+            CAPTURE_CMD="node ${DEFAULT_UNBOUND_CAPTURE}"
+          fi
+          if [ -z "$CAPTURE_CMD" ]; then
+            echo "No capture_cmd configured for ${VISUAL_PLATFORM}/${VISUAL_BOARD_ID}" | tee "$LOG_FILE"
+            DRIVER_EXIT=2
+          else
+            echo "Running capture driver: ${CAPTURE_CMD}" | tee "$LOG_FILE"
+            bash -lc "$CAPTURE_CMD" >> "$LOG_FILE" 2>&1
+            DRIVER_EXIT=$?
+          fi
+
+          echo "driver_exit=${DRIVER_EXIT}" >> "$GITHUB_OUTPUT"
+          echo "out_dir=${OUT_DIR}" >> "$GITHUB_OUTPUT"
+          echo "Capture driver exited with code ${DRIVER_EXIT}"
+          exit 0
+
+      - name: Transcode media to WebP/H.264 MP4 and run machine health checks
+        shell: bash
+        env:
+          OUT_DIR: ${{ steps.driver.outputs.out_dir }}
+          DRIVER_EXIT: ${{ steps.driver.outputs.driver_exit }}
+          VISUAL_PLATFORM: ${{ matrix.platform }}
+          VISUAL_BOARD_ID: ${{ matrix.board_id }}
+          VISUAL_BOARD_NAME: ${{ matrix.board_name }}
+          VISUAL_RELEASE_TAG: ${{ needs.plan.outputs.target_release_tag }}
+          VISUAL_SOURCE_SHA: ${{ needs.plan.outputs.target_sha }}
+        run: |
+          python3 - << 'PY'
+          import json
+          import os
+          import pathlib
+          import shutil
+          import subprocess
+
+          out_dir = pathlib.Path(os.environ["OUT_DIR"])
+          ffmpeg = os.environ.get("LIVE_DESKTOP_FFMPEG") or shutil.which("ffmpeg") or "ffmpeg"
+          driver_exit = int(os.environ.get("DRIVER_EXIT") or "0")
+
+          STUCK_TOKENS = [
+              "等待首帧",
+              "纹理上传",
+              "loading...",
+              "please wait",
+              "正在加载",
+              "initializing",
+          ]
+
+          issues = []
+          if driver_exit != 0:
+              issues.append(f"driver-exit-nonzero:{driver_exit}")
+
+          # Scan driver log for crash signatures or stuck-loading placeholders
+          log_path = out_dir / "driver.log"
+          if log_path.is_file():
+              log_text = log_path.read_text(encoding="utf-8", errors="ignore").lower()
+              for tok in STUCK_TOKENS:
+                  if tok.lower() in log_text:
+                      issues.append(f"stuck-loading-token:{tok}")
+              for crash_tok in ("segmentation fault", "sigsegv", "panic:", "fatal error"):
+                  if crash_tok in log_text:
+                      issues.append(f"crash-signature:{crash_tok}")
+
+          # Optional structured health hints emitted by driver
+          driver_health = out_dir / "driver-health.json"
+          if driver_health.is_file():
+              try:
+                  dh = json.loads(driver_health.read_text(encoding="utf-8"))
+                  for msg in dh.get("issues", []) or []:
+                      issues.append(str(msg))
+              except Exception as exc:
+                  issues.append(f"invalid-driver-health-json:{exc}")
+
+          # Transcode images to WebP and videos to H.264 MP4
+          try:
+              from PIL import Image
+              HAS_PIL = True
+          except Exception:
+              HAS_PIL = False
+
+          media_entries = []
+          for p in sorted(out_dir.rglob("*")):
+              if not p.is_file():
+                  continue
+              if p.name in ("driver.log", "driver-health.json", "health.json"):
+                  continue
+              ext = p.suffix.lower()
+              if ext in (".png", ".jpg", ".jpeg", ".bmp"):
+                  dst = p.with_suffix(".webp")
+                  if HAS_PIL:
+                      img = Image.open(p).convert("RGB")
+                      img.save(dst, "WEBP", quality=84, method=4)
+                      p.unlink(missing_ok=True)
+                      target_img = dst
+                  else:
+                      target_img = p
+              elif ext == ".webp":
+                  target_img = p
+              elif ext in (".webm", ".mov", ".mkv", ".avi", ".mp4"):
+                  dst = p.with_suffix(".mp4") if ext != ".mp4" else p
+                  if ext != ".mp4":
+                      tmp = dst
+                      subprocess.run(
+                          [
+                              ffmpeg, "-y", "-i", str(p),
+                              "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                              "-crf", "28", "-r", "18",
+                              "-movflags", "+faststart", "-an",
+                              str(tmp),
+                          ],
+                          check=False,
+                      )
+                      if tmp.is_file() and tmp.stat().st_size > 0:
+                          p.unlink(missing_ok=True)
+                          target_vid = tmp
+                      else:
+                          issues.append(f"video-transcode-failed:{p.name}")
+                          continue
+                  else:
+                      target_vid = p
+                  size_mb = target_vid.stat().st_size / (1024 * 1024)
+                  if size_mb > 4.0:
+                      issues.append(f"video-oversize:{target_vid.name}:{size_mb:.2f}MiB")
+                  media_entries.append({
+                      "kind": "video",
+                      "file": target_vid.relative_to(out_dir).as_posix(),
+                      "size_bytes": target_vid.stat().st_size,
+                  })
+                  continue
+              else:
+                  continue
+
+              size_bytes = target_img.stat().st_size
+              if size_bytes > 1024 * 1024:
+                  issues.append(f"image-oversize:{target_img.name}:{size_bytes}")
+
+              if HAS_PIL and target_img.suffix.lower() == ".webp":
+                  im = Image.open(target_img).convert("RGB").resize((160, 90))
+                  pixels = list(im.getdata())
+                  total = len(pixels) or 1
+                  near_white = sum(1 for r, g, b in pixels if r >= 245 and g >= 245 and b >= 245) / total
+                  near_black = sum(1 for r, g, b in pixels if r <= 10 and g <= 10 and b <= 10) / total
+                  dominant_ratio = max(near_white, near_black)
+                  # Check generic solid color dominance (quantized bucket)
+                  buckets = {}
+                  for r, g, b in pixels:
+                      key = (r // 16, g // 16, b // 16)
+                      buckets[key] = buckets.get(key, 0) + 1
+                  solid_ratio = max(buckets.values(), default=0) / total
+                  if near_white >= 0.97:
+                      issues.append(f"blank-white:{target_img.name}:{near_white:.3f}")
+                  elif near_black >= 0.97:
+                      issues.append(f"blank-black:{target_img.name}:{near_black:.3f}")
+                  elif solid_ratio >= 0.97:
+                      issues.append(f"solid-color:{target_img.name}:{solid_ratio:.3f}")
+                  media_entries.append({
+                      "kind": "image",
+                      "file": target_img.relative_to(out_dir).as_posix(),
+                      "size_bytes": size_bytes,
+                      "near_white": round(near_white, 4),
+                      "near_black": round(near_black, 4),
+                      "solid_ratio": round(solid_ratio, 4),
+                  })
+              else:
+                  media_entries.append({
+                      "kind": "image",
+                      "file": target_img.relative_to(out_dir).as_posix(),
+                      "size_bytes": size_bytes,
+                  })
+
+          if not media_entries:
+              issues.append("no-media-produced")
+
+          status = "ok"
+          if any(i.startswith(("driver-exit-nonzero:", "crash-signature:", "no-media-produced")) for i in issues):
+              status = "error"
+          elif issues:
+              status = "warning"
+
+          report = {
+              "platform": os.environ["VISUAL_PLATFORM"],
+              "board_id": os.environ["VISUAL_BOARD_ID"],
+              "board_name": os.environ["VISUAL_BOARD_NAME"],
+              "release_tag": os.environ["VISUAL_RELEASE_TAG"],
+              "source_sha": os.environ["VISUAL_SOURCE_SHA"],
+              "driver_exit": driver_exit,
+              "status": status,
+              "issues": issues,
+              "media": media_entries,
+          }
+          (out_dir / "health.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+          print(json.dumps(report, indent=2, ensure_ascii=False))
+          PY
+
+      - name: Upload visual shard artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-shard-${{ matrix.platform }}-${{ matrix.board_id }}
+          path: .visual-capture-out/${{ matrix.platform }}/${{ matrix.board_id }}
+          if-no-files-found: warn
+          retention-days: 7
+
+  publish:
+    name: Publish Visual Galleries & Regression Tracker
+    needs: [plan, capture]
+    if: always() && needs.plan.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository metadata and sync script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github
+            .agents/skills/visual-boards
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Download all visual shard artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: visual-shard-*
+          path: .visual-shards
+          merge-multiple: false
+
+      - name: Setup Node.js for gallery sync script
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Verify gh CLI version for --attach support
+        env:
+          MIN_GH_VERSION: ${{ inputs.min_gh_version }}
+        run: |
+          python3 - << 'PY'
+          import os, re, subprocess
+          out = subprocess.check_output(["gh", "--version"], text=True)
+          m = re.search(r"(\d+\.\d+\.\d+)", out)
+          cur = m.group(1) if m else "0.0.0"
+          min_v = os.environ["MIN_GH_VERSION"]
+          cur_t = tuple(int(x) for x in cur.split("."))
+          min_t = tuple(int(x) for x in min_v.split("."))
+          print(f"Detected gh CLI {cur} (recommended >= {min_v})")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
+              fh.write(f"GH_ATTACH_READY={'true' if cur_t >= min_t else 'false'}\n")
+          PY
+
+      - name: Summarize health reports, upload attachments, and sync boards
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.attach_token || github.token }}
+          TARGET_REPO: ${{ github.repository }}
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
+          SYNC_SCRIPT: ${{ inputs.sync_script }}
+          PLATFORMS_CSV: ${{ needs.plan.outputs.platforms_csv }}
+          TARGET_WATERMARK: ${{ needs.plan.outputs.target_watermark }}
+          WATERMARK_VAR: ${{ inputs.watermark_var }}
+          REGRESSION_ISSUE_TITLE: ${{ inputs.regression_issue_title }}
+        run: |
+          python3 - << 'PY'
+          import json
+          import os
+          import pathlib
+          import subprocess
+
+          shards_root = pathlib.Path(".visual-shards")
+          reports = []
+          for hp in sorted(shards_root.rglob("health.json")):
+              try:
+                  rep = json.loads(hp.read_text(encoding="utf-8"))
+                  rep["_dir"] = str(hp.parent)
+                  reports.append(rep)
+              except Exception as exc:
+                  print(f"::warning::Failed to parse {hp}: {exc}")
+
+          summary_lines = [
+              "### 实况视觉采集汇总",
+              "",
+              "| Platform | Board | Status | Media | Issues |",
+              "| :--- | :--- | :--- | ---: | :--- |",
+          ]
+          anomalies = []
+          for r in reports:
+              iss = ", ".join(r.get("issues", [])) or "-"
+              summary_lines.append(
+                  f"| {r['platform']} | {r['board_name']} (`{r['board_id']}`) | {r['status']} | {len(r.get('media', []))} | {iss} |"
+              )
+              if r.get("status") != "ok":
+                  anomalies.append(r)
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(summary_lines) + "\n")
+
+          # Upload media attachments directly to target repo via gh --attach when available
+          import re
+          import tempfile
+
+          ASSET_URL_RE = re.compile(r"https://github\.com/user-attachments/assets/[0-9a-f-]+", re.IGNORECASE)
+
+          def ensure_board_issue_number(board_id, board_name, target_repo, manifest_path):
+              anchor = f"<!-- visual-board-id: {board_id} -->"
+              label = "visual-board"
+              title_prefix = "[Visual Status]"
+              # First try manifest explicit issue_number
+              try:
+                  import tomllib
+                  if os.path.isfile(manifest_path):
+                      data = tomllib.loads(pathlib.Path(manifest_path).read_text(encoding="utf-8"))
+                      vs = data.get("visual_status", {}) or {}
+                      if vs.get("label"):
+                          label = str(vs["label"])
+                      if vs.get("issue_title"):
+                          title_prefix = str(vs["issue_title"])
+                      if vs.get("mode") == "single-board" and vs.get("issue_number"):
+                          return int(vs["issue_number"])
+                      for b in data.get("visual_boards", []) or []:
+                          if b.get("id") == board_id and b.get("issue_number"):
+                              return int(b["issue_number"])
+              except Exception:
+                  pass
+              # Anchor self-discovery
+              listed = subprocess.run(
+                  ["gh", "issue", "list", "-R", target_repo, "--label", label, "--state", "all", "--limit", "100", "--json", "number,body"],
+                  text=True, capture_output=True,
+              )
+              if listed.returncode == 0 and listed.stdout.strip():
+                  try:
+                      for item in json.loads(listed.stdout):
+                          if isinstance(item.get("body"), str) and anchor in item["body"]:
+                              return int(item["number"])
+                  except Exception:
+                      pass
+              # Auto-create issue with hidden anchor
+              subprocess.run(
+                  ["gh", "label", "create", label, "-R", target_repo, "--color", "0e8a16", "--description", "Persistent visual delivery issue", "--force"],
+                  text=True, capture_output=True,
+              )
+              init_body = f"{anchor}\n\n# {board_name or board_id}\n"
+              created = subprocess.run(
+                  ["gh", "issue", "create", "-R", target_repo, "--title", f"{title_prefix} {board_name or board_id}".strip(), "--label", label, "--body", init_body],
+                  text=True, capture_output=True,
+              )
+              if created.returncode == 0:
+                  m = re.search(r"/issues/(\d+)", created.stdout)
+                  if m:
+                      return int(m.group(1))
+              return None
+
+          attach_ready = os.environ.get("GH_ATTACH_READY") == "true"
+          repo = os.environ["TARGET_REPO"]
+          manifest_path = os.environ["MANIFEST_PATH"]
+          uploaded_map = {}
+          board_issue_cache = {}
+          if attach_ready:
+              for r in reports:
+                  shard_dir = pathlib.Path(r["_dir"])
+                  board_id = r.get("board_id") or "default"
+                  board_name = r.get("board_name") or board_id
+                  media_list = r.get("media", []) or []
+                  if not media_list:
+                      continue
+                  if board_id not in board_issue_cache:
+                      board_issue_cache[board_id] = ensure_board_issue_number(board_id, board_name, repo, manifest_path)
+                  issue_num = board_issue_cache[board_id]
+                  if not issue_num:
+                      print(f"::warning::Unable to resolve/create board issue for {board_id}; skipping gh --attach upload.")
+                      continue
+                  for m in media_list:
+                      f_path = shard_dir / m["file"]
+                      if not f_path.is_file():
+                          continue
+                      key = f"{r['platform']}/{board_id}/{m['file']}"
+                      with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as tf:
+                          tf.write(f"<!-- visual-upload-tmp: {key} -->\n")
+                          tmp_body_path = tf.name
+                      try:
+                          res = subprocess.run(
+                              ["gh", "issue", "edit", str(issue_num), "-R", repo, "--body-file", tmp_body_path, "--attach", str(f_path)],
+                              text=True, capture_output=True,
+                          )
+                          candidates = ASSET_URL_RE.findall((res.stdout or "") + "\n" + (res.stderr or ""))
+                          if not candidates and res.returncode == 0:
+                              view_res = subprocess.run(
+                                  ["gh", "issue", "view", str(issue_num), "-R", repo, "--json", "body", "-q", ".body"],
+                                  text=True, capture_output=True,
+                              )
+                              candidates = ASSET_URL_RE.findall(view_res.stdout or "")
+                          if candidates:
+                              uploaded_map[key] = candidates[-1]
+                              print(f"Uploaded {key} -> {candidates[-1]}")
+                          else:
+                              print(f"::warning::gh --attach returned no user-attachments URL for {key} (rc={res.returncode}): {(res.stderr or '').strip()}")
+                      finally:
+                          pathlib.Path(tmp_body_path).unlink(missing_ok=True)
+          else:
+              print("::warning::gh CLI version is below --attach threshold; skipping native attachment upload.")
+
+          sync_script = os.environ["SYNC_SCRIPT"]
+          if os.path.isfile(sync_script):
+              payload_path = pathlib.Path(".visual-shards/publish-report.json")
+              payload_path.write_text(
+                  json.dumps({
+                      "repo": repo,
+                      "manifest": manifest_path,
+                      "platforms": [p for p in os.environ["PLATFORMS_CSV"].split(",") if p],
+                      "watermark": os.environ["TARGET_WATERMARK"],
+                      "regression_issue_title": os.environ["REGRESSION_ISSUE_TITLE"],
+                      "reports": reports,
+                      "attachments": uploaded_map,
+                  }, indent=2, ensure_ascii=False),
+                  encoding="utf-8",
+              )
+              print(f"Prepared sync payload at {payload_path} ({len(reports)} report(s), {len(anomalies)} anomaly shard(s), {len(uploaded_map)} uploaded attachment(s))")
+              # Invoke sync-visual-board.mjs when it supports --ci-report (backward-compatible check)
+              help_out = subprocess.run(["node", sync_script, "--help"], text=True, capture_output=True)
+              if "--ci-report" in (help_out.stdout + help_out.stderr):
+                  sync_res = subprocess.run(
+                      ["node", sync_script, "--repo", repo, "--manifest", manifest_path, "--ci-report", str(payload_path)],
+                      check=False,
+                  )
+                  if sync_res.returncode != 0:
+                      print(f"::warning::sync-visual-board.mjs --ci-report exited with {sync_res.returncode}")
+              else:
+                  print(f"::notice::{sync_script} does not yet accept --ci-report; summary written to step summary only.")
+          else:
+              print(f"::notice::Sync script not found at {sync_script}; summary written to step summary only.")
+
+          # Persist watermark variable only when at least one report exists
+          watermark = os.environ["TARGET_WATERMARK"]
+          var_name = os.environ["WATERMARK_VAR"]
+          if reports and watermark and var_name:
+              res = subprocess.run(
+                  ["gh", "variable", "set", var_name, "--repo", repo, "--body", watermark],
+                  text=True,
+                  capture_output=True,
+              )
+              if res.returncode == 0:
+                  print(f"Updated watermark variable {var_name}={watermark}")
+              else:
+                  print(f"::warning::Unable to update watermark variable {var_name}: {res.stderr.strip()}")
+          PY
