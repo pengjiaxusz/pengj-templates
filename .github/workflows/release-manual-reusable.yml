@@ -885,6 +885,7 @@ jobs:
           DELTA_TARGETS: ${{ inputs.delta_targets }}
           DELTA_UPDATER_REPO: ${{ inputs.delta_updater_repo }}
           DELTA_UPDATER_REV: ${{ inputs.delta_updater_rev }}
+          DELTA_UPDATER_INSTALL_ROOT: ${{ runner.temp }}/pengj-updater-bin
         run: |
           set -euo pipefail
           PY=""
