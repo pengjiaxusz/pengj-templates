@@ -1196,7 +1196,12 @@ def main():
     out_dir = os.environ["RELEASE_OUT_DIR"].strip()
     release_repo = os.environ["GITHUB_REPOSITORY"].strip()
     token = os.environ.get("GH_TOKEN", "").strip() or os.environ.get("GITHUB_TOKEN", "").strip() or None
-    updater_bin = os.environ.get("PENGJ_UPDATER_BIN", "").strip() or shutil.which("pengj-updater") or "pengj-updater"
+    updater_bin = (
+        os.environ.get("PENGJ_UPDATER_BIN", "").strip()
+        or shutil.which("unbound-updater")
+        or shutil.which("pengj-updater")
+        or "unbound-updater"
+    )
     explicit_full_pkg = os.environ.get("DELTA_FULL_PACKAGE_ASSET", "").strip()
 
     delta_cfg = resolve_delta_config(
