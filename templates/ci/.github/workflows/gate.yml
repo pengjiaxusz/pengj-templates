@@ -233,6 +233,49 @@ jobs:
           fi
           exit "$status"
 
+      - name: {% if options["repo_lang"] | default("zh") == "en" %}Check visual manifest anti-omission gate{% else %}校验视觉清单防漏门禁{% endif %}
+        env:
+          GATE_BASE: {% raw %}${{ github.event.pull_request.base.sha }}{% endraw %}
+          PENGJ_GATE_PR_BODY: {% raw %}${{ github.event.pull_request.body }}{% endraw %}
+        run: |
+          if ! pengj-templates-cli gate --help 2>/dev/null | grep -q 'check-visual'; then
+            echo "[gate] pengj-templates-cli does not support check-visual yet; skipping anti-omission check during transition."
+            exit 0
+          fi
+          base="${GATE_BASE:-}"
+          if printf '%s' "$base" | grep -qE '^0+$' || { [ -n "$base" ] && ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; }; then
+            base=""
+          fi
+          pr_body_file=""
+          cleanup_pr_body() {
+            if [ -n "$pr_body_file" ] && [ -f "$pr_body_file" ]; then
+              rm -f "$pr_body_file"
+            fi
+          }
+          trap cleanup_pr_body EXIT
+          args=()
+          if [ "{% raw %}${{ github.event_name }}{% endraw %}" = "pull_request" ] && [ "{% raw %}${{ github.event.pull_request.draft }}{% endraw %}" != "true" ] && [ -n "$base" ]; then
+            args+=(--base "$base")
+            pr_body_file="$(mktemp)"
+            printf '%s' "${PENGJ_GATE_PR_BODY:-}" > "$pr_body_file"
+            args+=(--pr-body-file "$pr_body_file")
+          fi
+          set +e
+          output=$(pengj-templates-cli gate check-visual "${args[@]}" 2>&1)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## {% if options["repo_lang"] | default("zh") == "en" %}Visual anti-omission gate failed{% else %}视觉防漏门禁未通过{% endif %}"
+              echo ""
+              echo '```'
+              printf '%s\n' "$output"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
       - name: {% if options["repo_lang"] | default("zh") == "en" %}Check visual delivery evidence{% else %}校验视觉交付证据{% endif %}
         if: {% raw %}github.event_name == 'pull_request' && github.event.pull_request.draft != true{% endraw %}
         env:
