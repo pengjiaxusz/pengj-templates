@@ -178,13 +178,8 @@ pub fn evaluate_in(
             .clone()
             .or_else(|| std::env::var("PENGJ_GATE_PR_BODY").ok())
             .unwrap_or_default();
-        check_layer3_ui_linkage(
-            &manifest,
-            &changed,
-            &report.script_paths,
-            &pr_body,
-            &mut report,
-        );
+        let script_paths = report.script_paths.clone();
+        check_layer3_ui_linkage(&manifest, &changed, &script_paths, &pr_body, &mut report);
     }
 
     Ok(report)
@@ -1170,13 +1165,13 @@ pub fn parse_manifest(text: &str) -> Result<VisualManifest, String> {
                 ("gate", "ui_paths") if manifest.ui_paths.is_empty() => {
                     manifest.ui_paths = parse_string_array(&raw_val)?;
                 }
-                ("gate" | "defaults" | "coverage", "coverage_check_cmd") => {
+                ("capture" | "gate" | "defaults" | "coverage", "coverage_check_cmd") => {
                     manifest.coverage_check_cmd =
                         Some(parse_toml_string(&raw_val).ok_or_else(|| {
                             format!("line {line_no}: `coverage_check_cmd` must be a string")
                         })?);
                 }
-                ("gate" | "defaults" | "coverage", "coverage_check_script") => {
+                ("capture" | "gate" | "defaults" | "coverage", "coverage_check_script") => {
                     manifest.coverage_check_script =
                         Some(parse_toml_string(&raw_val).ok_or_else(|| {
                             format!("line {line_no}: `coverage_check_script` must be a string")
@@ -1489,6 +1484,33 @@ id = "toggle"
             evaluate_in(dir.path(), &Config::default(), &CheckOptions::default()).unwrap();
         assert_eq!(fail_report.coverage_violations.len(), 1);
         assert!(fail_report.coverage_violations[0].contains("missing page foo"));
+    }
+
+    #[test]
+    fn layer2_reads_capture_table_coverage_check_cmd() {
+        let dir = TempDir::new("layer2-capture-table");
+        dir.write("scripts/ok.sh", "#!/usr/bin/env bash\nexit 0\n");
+        dir.write(
+            "scripts/fail.sh",
+            "#!/usr/bin/env bash\necho 'uncovered surface bar' >&2\nexit 1\n",
+        );
+
+        dir.write(
+            MANIFEST_FILE,
+            "[capture]\ncoverage_check_cmd = \"bash scripts/ok.sh\"\n",
+        );
+        let ok_report =
+            evaluate_in(dir.path(), &Config::default(), &CheckOptions::default()).unwrap();
+        assert!(!ok_report.has_failures());
+
+        dir.write(
+            MANIFEST_FILE,
+            "[capture]\ncoverage_check_cmd = \"bash scripts/fail.sh\"\n",
+        );
+        let fail_report =
+            evaluate_in(dir.path(), &Config::default(), &CheckOptions::default()).unwrap();
+        assert_eq!(fail_report.coverage_violations.len(), 1);
+        assert!(fail_report.coverage_violations[0].contains("uncovered surface bar"));
     }
 
     #[test]

@@ -969,3 +969,151 @@ name = "Image Compare"
     assert.match(state2.editedByNumber["600"], /No active visual anomalies detected\./);
   });
 });
+
+test("--ci-report batch-syncs boards (auto-create + N-platform table), hub anomaly counts, and regression tracker", () => {
+  withTempDir((dir) => {
+    const helpRes = runCli(["--help"]);
+    assert.equal(helpRes.status, 0, helpRes.stderr);
+    assert.match(helpRes.stdout, /--ci-report/);
+
+    const manifest = join(dir, "visual-manifest.toml");
+    writeFileSync(
+      manifest,
+      `schema_version = 2
+platforms = ["windows", "linux"]
+
+[visual_status]
+issue_title = "[Visual Status]"
+mode = "hub-and-boards"
+label = "visual-board"
+regression_issue_title = "[Visual Regression]"
+regression_label = "visual-regression"
+
+[[visual_boards]]
+id = "shell"
+name = "Shell Workspace"
+
+[[visual_boards]]
+id = "settings"
+name = "Settings"
+`,
+      "utf8",
+    );
+
+    const { env, readState } = setupFakeBin(dir, {
+      ghRepo: "acme/demo-app",
+      issues: [
+        {
+          number: 300,
+          title: "[Visual Status]",
+          labels: ["visual-board"],
+          body: "<!-- visual-hub -->\n\n# [Visual Status]\n",
+          url: "https://github.com/acme/demo-app/issues/300",
+          state: "OPEN",
+        },
+        {
+          number: 301,
+          title: "[Visual Status] Shell Workspace",
+          labels: ["visual-board"],
+          body: "<!-- visual-board-id: shell -->\n\n# Shell Workspace\n",
+          url: "https://github.com/acme/demo-app/issues/301",
+          state: "OPEN",
+        },
+      ],
+      nextIssueNumber: 700,
+    });
+
+    // Run 1: shell has 2-platform media (healthy), settings is auto-created with an anomaly and no uploaded media
+    const reportPath1 = join(dir, "publish-report-1.json");
+    writeFileSync(
+      reportPath1,
+      JSON.stringify({
+        repo: "acme/demo-app",
+        manifest,
+        platforms: ["windows", "linux"],
+        watermark: "sha-111",
+        regression_issue_title: "[Visual Regression]",
+        reports: [
+          {
+            platform: "windows",
+            board_id: "shell",
+            board_name: "Shell Workspace",
+            status: "ok",
+            issues: [],
+            media: [{ kind: "image", file: "main_view.webp" }],
+          },
+          {
+            platform: "linux",
+            board_id: "shell",
+            board_name: "Shell Workspace",
+            status: "ok",
+            issues: [],
+            media: [{ kind: "image", file: "main_view.webp" }],
+          },
+          {
+            platform: "linux",
+            board_id: "settings",
+            board_name: "Settings",
+            status: "error",
+            issues: ["driver-exit-nonzero:2"],
+            media: [],
+          },
+        ],
+        attachments: {
+          "windows/shell/main_view.webp": URL_A,
+          "linux/shell/main_view.webp": URL_B,
+        },
+      }),
+      "utf8",
+    );
+
+    const res1 = runCli(["--manifest", manifest, "--ci-report", reportPath1], { env });
+    assert.equal(res1.status, 0, res1.stderr);
+    const s1 = readState();
+    assert.match(s1.editedByNumber["301"], /\| windows \| linux \|/);
+    assert.match(s1.editedByNumber["301"], new RegExp(URL_A));
+    assert.match(s1.editedByNumber["301"], new RegExp(URL_B));
+    // Auto-created settings board (#700) and regression tracker (#701)
+    assert.equal(s1.created.length, 2);
+    assert.match(s1.editedByNumber["700"], /<!-- visual-board-id: settings -->/);
+    assert.match(s1.editedByNumber["700"], /driver-exit-nonzero:2/);
+    assert.match(s1.editedByNumber["300"], /Total anomalies: 1/);
+    assert.match(s1.created[1].body, /<!-- visual-regression-tracker -->/);
+    assert.match(s1.created[1].body, /driver-exit-nonzero:2/);
+
+    // Run 2: settings recovers with healthy media -> anomaly cleared
+    const reportPath2 = join(dir, "publish-report-2.json");
+    writeFileSync(
+      reportPath2,
+      JSON.stringify({
+        repo: "acme/demo-app",
+        manifest,
+        platforms: ["windows", "linux"],
+        watermark: "sha-222",
+        reports: [
+          {
+            platform: "linux",
+            board_id: "settings",
+            board_name: "Settings",
+            status: "ok",
+            issues: [],
+            media: [{ kind: "image", file: "settings_panel.webp" }],
+          },
+        ],
+        attachments: {
+          "linux/settings/settings_panel.webp": URL_C,
+        },
+      }),
+      "utf8",
+    );
+
+    const res2 = runCli(["--manifest", manifest, "--ci-report", reportPath2], { env });
+    assert.equal(res2.status, 0, res2.stderr);
+    const s2 = readState();
+    assert.doesNotMatch(s2.editedByNumber["700"], /visual-anomaly:/);
+    assert.match(s2.editedByNumber["700"], new RegExp(URL_C));
+    assert.match(s2.editedByNumber["300"], /Total anomalies: 0/);
+    assert.match(s2.editedByNumber["701"], /No active visual anomalies detected\./);
+  });
+});
+

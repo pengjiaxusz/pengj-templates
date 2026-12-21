@@ -453,7 +453,11 @@ jobs:
                   or DEFAULT_ASSET_PATTERNS.get(plat, "*")
               )
               env_cmd = os.environ.get(f"CAPTURE_CMD_{plat.upper()}", "").strip()
-              cfg_cmd = str(capture_cfg.get("commands", {}).get(plat, "") or capture_cfg.get("command", "")).strip()
+              cfg_cmd = str(
+                  capture_cfg.get("commands", {}).get(plat, "")
+                  or capture_cfg.get("command", "")
+                  or capture_cfg.get("driver", "")
+              ).strip()
               for b in selected_boards:
                   board_cmd = str(b["capture_cmds"].get(plat, "") or b["capture_cmd"]).strip()
                   include.append({
@@ -642,8 +646,25 @@ jobs:
             android) CUSTOM_CMD="$CUSTOM_CMD_ANDROID" ;;
           esac
 
-          if [ "$INSTALL_MODE" = "custom" ] || { [ "$INSTALL_MODE" = "auto" ] && [ -n "$CUSTOM_CMD" ]; }; then
-            VISUAL_INSTALLER_PATH="$PKG_FILE" VISUAL_APP_DIR="$APP_DIR" bash -lc "$CUSTOM_CMD"
+          INSTALL_SCRIPT="target/.agents/skills/unbound-ui-visual/scripts/install-unbound-app.mjs"
+          INSTALL_REPORT="${RUNNER_TEMP}/install-report.json"
+          APP_BIN=""
+          if [ -f "$INSTALL_SCRIPT" ] && command -v node >/dev/null 2>&1; then
+            echo "Reusing ${INSTALL_SCRIPT} (mode=${INSTALL_MODE})"
+            INSTALL_MODE="$INSTALL_MODE" \
+            VISUAL_INSTALLER_PATH="$PKG_FILE" \
+            VISUAL_APP_DIR="$APP_DIR" \
+            VISUAL_INSTALL_CMD="$CUSTOM_CMD" \
+              node "$INSTALL_SCRIPT" \
+                --installer "$PKG_FILE" \
+                --app-dir "$APP_DIR" \
+                --mode "$INSTALL_MODE" \
+                --output-json "$INSTALL_REPORT"
+            if [ -f "$INSTALL_REPORT" ]; then
+              APP_BIN="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("binary_path") or "")' "$INSTALL_REPORT")"
+            fi
+          elif [ "$INSTALL_MODE" = "custom" ] || { [ "$INSTALL_MODE" = "auto" ] && [ -n "$CUSTOM_CMD" ]; }; then
+            VISUAL_INSTALLER_PATH="$PKG_FILE" VISUAL_APP_DIR="$APP_DIR" VISUAL_INSTALL_CMD="$CUSTOM_CMD" INSTALL_MODE="$INSTALL_MODE" bash -lc "$CUSTOM_CMD"
           elif [ "$INSTALL_MODE" = "deb" ] || { [ "$INSTALL_MODE" = "auto" ] && [[ "$PKG_FILE" == *.deb ]]; }; then
             sudo DEBIAN_FRONTEND=noninteractive dpkg -i "$PKG_FILE" || sudo DEBIAN_FRONTEND=noninteractive apt-get install -f -y -qq
           elif [ "$INSTALL_MODE" = "unbound-silent" ]; then
@@ -661,8 +682,15 @@ jobs:
           fi
 
           {
+            echo "INSTALL_MODE=$INSTALL_MODE"
             echo "VISUAL_INSTALLER_PATH=$PKG_FILE"
             echo "VISUAL_APP_DIR=$APP_DIR"
+            if [ -n "$CUSTOM_CMD" ]; then
+              echo "VISUAL_INSTALL_CMD=$CUSTOM_CMD"
+            fi
+            if [ -n "$APP_BIN" ]; then
+              echo "VISUAL_APP_BIN=$APP_BIN"
+            fi
           } >> "$GITHUB_ENV"
 
       - name: Silently install downloaded package (Windows)
@@ -681,10 +709,27 @@ jobs:
           $pkg = $env:PKG_FILE
           $mode = $env:INSTALL_MODE
           $custom = $env:CUSTOM_CMD_WINDOWS
+          $installScript = "target\.agents\skills\unbound-ui-visual\scripts\install-unbound-app.mjs"
+          $installReport = Join-Path $env:RUNNER_TEMP "install-report.json"
+          $appBin = ""
 
-          if ($mode -eq "custom" -or ($mode -eq "auto" -and $custom)) {
+          if ((Test-Path -LiteralPath $installScript) -and (Get-Command node -ErrorAction SilentlyContinue)) {
+            Write-Host "Reusing $installScript (mode=$mode)"
+            $env:INSTALL_MODE = $mode
             $env:VISUAL_INSTALLER_PATH = $pkg
             $env:VISUAL_APP_DIR = $appDir
+            $env:VISUAL_INSTALL_CMD = $custom
+            node $installScript --installer $pkg --app-dir $appDir --mode $mode --output-json $installReport
+            if ($LASTEXITCODE -ne 0) { throw "install-unbound-app.mjs exited with $LASTEXITCODE" }
+            if (Test-Path -LiteralPath $installReport) {
+              $rep = Get-Content -LiteralPath $installReport -Raw | ConvertFrom-Json
+              if ($rep.binary_path) { $appBin = [string]$rep.binary_path }
+            }
+          } elseif ($mode -eq "custom" -or ($mode -eq "auto" -and $custom)) {
+            $env:INSTALL_MODE = $mode
+            $env:VISUAL_INSTALLER_PATH = $pkg
+            $env:VISUAL_APP_DIR = $appDir
+            $env:VISUAL_INSTALL_CMD = $custom
             Invoke-Expression $custom
             if ($LASTEXITCODE -ne 0) { throw "Custom Windows installer exited with $LASTEXITCODE" }
           } elseif ($mode -eq "unbound-silent" -or ($mode -eq "auto" -and $pkg.ToLower().EndsWith(".exe"))) {
@@ -696,8 +741,15 @@ jobs:
             Copy-Item -LiteralPath $pkg -Destination $appDir -Force
           }
 
+          Add-Content -Path $env:GITHUB_ENV -Value "INSTALL_MODE=$mode"
           Add-Content -Path $env:GITHUB_ENV -Value "VISUAL_INSTALLER_PATH=$pkg"
           Add-Content -Path $env:GITHUB_ENV -Value "VISUAL_APP_DIR=$appDir"
+          if ($custom) {
+            Add-Content -Path $env:GITHUB_ENV -Value "VISUAL_INSTALL_CMD=$custom"
+          }
+          if ($appBin) {
+            Add-Content -Path $env:GITHUB_ENV -Value "VISUAL_APP_BIN=$appBin"
+          }
 
       - name: Run capture driver and record exit status
         id: driver
@@ -721,6 +773,10 @@ jobs:
           export VISUAL_FFMPEG_BIN="${LIVE_DESKTOP_FFMPEG:-ffmpeg}"
 
           LOG_FILE="${OUT_DIR}/driver.log"
+          DEFAULT_UNBOUND_CAPTURE=".agents/skills/unbound-ui-visual/scripts/capture-unbound-app.mjs"
+          if [ -z "$CAPTURE_CMD" ] && [ -f "$DEFAULT_UNBOUND_CAPTURE" ] && command -v node >/dev/null 2>&1; then
+            CAPTURE_CMD="node ${DEFAULT_UNBOUND_CAPTURE}"
+          fi
           if [ -z "$CAPTURE_CMD" ]; then
             echo "No capture_cmd configured for ${VISUAL_PLATFORM}/${VISUAL_BOARD_ID}" | tee "$LOG_FILE"
             DRIVER_EXIT=2
@@ -1015,18 +1071,106 @@ jobs:
                   fh.write("\n".join(summary_lines) + "\n")
 
           # Upload media attachments directly to target repo via gh --attach when available
+          import re
+          import tempfile
+
+          ASSET_URL_RE = re.compile(r"https://github\.com/user-attachments/assets/[0-9a-f-]+", re.IGNORECASE)
+
+          def ensure_board_issue_number(board_id, board_name, target_repo, manifest_path):
+              anchor = f"<!-- visual-board-id: {board_id} -->"
+              label = "visual-board"
+              title_prefix = "[Visual Status]"
+              # First try manifest explicit issue_number
+              try:
+                  import tomllib
+                  if os.path.isfile(manifest_path):
+                      data = tomllib.loads(pathlib.Path(manifest_path).read_text(encoding="utf-8"))
+                      vs = data.get("visual_status", {}) or {}
+                      if vs.get("label"):
+                          label = str(vs["label"])
+                      if vs.get("issue_title"):
+                          title_prefix = str(vs["issue_title"])
+                      if vs.get("mode") == "single-board" and vs.get("issue_number"):
+                          return int(vs["issue_number"])
+                      for b in data.get("visual_boards", []) or []:
+                          if b.get("id") == board_id and b.get("issue_number"):
+                              return int(b["issue_number"])
+              except Exception:
+                  pass
+              # Anchor self-discovery
+              listed = subprocess.run(
+                  ["gh", "issue", "list", "-R", target_repo, "--label", label, "--state", "all", "--limit", "100", "--json", "number,body"],
+                  text=True, capture_output=True,
+              )
+              if listed.returncode == 0 and listed.stdout.strip():
+                  try:
+                      for item in json.loads(listed.stdout):
+                          if isinstance(item.get("body"), str) and anchor in item["body"]:
+                              return int(item["number"])
+                  except Exception:
+                      pass
+              # Auto-create issue with hidden anchor
+              subprocess.run(
+                  ["gh", "label", "create", label, "-R", target_repo, "--color", "0e8a16", "--description", "Persistent visual delivery issue", "--force"],
+                  text=True, capture_output=True,
+              )
+              init_body = f"{anchor}\n\n# {board_name or board_id}\n"
+              created = subprocess.run(
+                  ["gh", "issue", "create", "-R", target_repo, "--title", f"{title_prefix} {board_name or board_id}".strip(), "--label", label, "--body", init_body],
+                  text=True, capture_output=True,
+              )
+              if created.returncode == 0:
+                  m = re.search(r"/issues/(\d+)", created.stdout)
+                  if m:
+                      return int(m.group(1))
+              return None
+
           attach_ready = os.environ.get("GH_ATTACH_READY") == "true"
           repo = os.environ["TARGET_REPO"]
+          manifest_path = os.environ["MANIFEST_PATH"]
           uploaded_map = {}
+          board_issue_cache = {}
           if attach_ready:
               for r in reports:
                   shard_dir = pathlib.Path(r["_dir"])
-                  for m in r.get("media", []):
+                  board_id = r.get("board_id") or "default"
+                  board_name = r.get("board_name") or board_id
+                  media_list = r.get("media", []) or []
+                  if not media_list:
+                      continue
+                  if board_id not in board_issue_cache:
+                      board_issue_cache[board_id] = ensure_board_issue_number(board_id, board_name, repo, manifest_path)
+                  issue_num = board_issue_cache[board_id]
+                  if not issue_num:
+                      print(f"::warning::Unable to resolve/create board issue for {board_id}; skipping gh --attach upload.")
+                      continue
+                  for m in media_list:
                       f_path = shard_dir / m["file"]
                       if not f_path.is_file():
                           continue
-                      key = f"{r['platform']}/{r['board_id']}/{m['file']}"
-                      uploaded_map[key] = str(f_path)
+                      key = f"{r['platform']}/{board_id}/{m['file']}"
+                      with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as tf:
+                          tf.write(f"<!-- visual-upload-tmp: {key} -->\n")
+                          tmp_body_path = tf.name
+                      try:
+                          res = subprocess.run(
+                              ["gh", "issue", "edit", str(issue_num), "-R", repo, "--body-file", tmp_body_path, "--attach", str(f_path)],
+                              text=True, capture_output=True,
+                          )
+                          candidates = ASSET_URL_RE.findall((res.stdout or "") + "\n" + (res.stderr or ""))
+                          if not candidates and res.returncode == 0:
+                              view_res = subprocess.run(
+                                  ["gh", "issue", "view", str(issue_num), "-R", repo, "--json", "body", "-q", ".body"],
+                                  text=True, capture_output=True,
+                              )
+                              candidates = ASSET_URL_RE.findall(view_res.stdout or "")
+                          if candidates:
+                              uploaded_map[key] = candidates[-1]
+                              print(f"Uploaded {key} -> {candidates[-1]}")
+                          else:
+                              print(f"::warning::gh --attach returned no user-attachments URL for {key} (rc={res.returncode}): {(res.stderr or '').strip()}")
+                      finally:
+                          pathlib.Path(tmp_body_path).unlink(missing_ok=True)
           else:
               print("::warning::gh CLI version is below --attach threshold; skipping native attachment upload.")
 
@@ -1036,7 +1180,7 @@ jobs:
               payload_path.write_text(
                   json.dumps({
                       "repo": repo,
-                      "manifest": os.environ["MANIFEST_PATH"],
+                      "manifest": manifest_path,
                       "platforms": [p for p in os.environ["PLATFORMS_CSV"].split(",") if p],
                       "watermark": os.environ["TARGET_WATERMARK"],
                       "regression_issue_title": os.environ["REGRESSION_ISSUE_TITLE"],
@@ -1045,14 +1189,16 @@ jobs:
                   }, indent=2, ensure_ascii=False),
                   encoding="utf-8",
               )
-              print(f"Prepared sync payload at {payload_path} ({len(reports)} report(s), {len(anomalies)} anomaly shard(s))")
+              print(f"Prepared sync payload at {payload_path} ({len(reports)} report(s), {len(anomalies)} anomaly shard(s), {len(uploaded_map)} uploaded attachment(s))")
               # Invoke sync-visual-board.mjs when it supports --ci-report (backward-compatible check)
               help_out = subprocess.run(["node", sync_script, "--help"], text=True, capture_output=True)
               if "--ci-report" in (help_out.stdout + help_out.stderr):
-                  subprocess.run(
-                      ["node", sync_script, "--repo", repo, "--manifest", os.environ["MANIFEST_PATH"], "--ci-report", str(payload_path)],
+                  sync_res = subprocess.run(
+                      ["node", sync_script, "--repo", repo, "--manifest", manifest_path, "--ci-report", str(payload_path)],
                       check=False,
                   )
+                  if sync_res.returncode != 0:
+                      print(f"::warning::sync-visual-board.mjs --ci-report exited with {sync_res.returncode}")
               else:
                   print(f"::notice::{sync_script} does not yet accept --ci-report; summary written to step summary only.")
           else:

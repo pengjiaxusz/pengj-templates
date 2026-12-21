@@ -54,6 +54,7 @@ function printUsage() {
       "  --anomaly-reason <text>             Human-readable reason when --status anomaly",
       "  --sync-hub                          Refresh hub overview directory table with anomaly counts",
       "  --sync-regression-issue             Update repository single visual regression tracker issue",
+      "  --ci-report <json>                  Batch-sync boards, hub, and regression tracker from CI report JSON",
       "  --scene <id>                        Scene/surface block ID for full block upsert",
       "  --title <text>                      Section heading for --scene",
       "  --image <Name|Caption|URL>          Single-platform WebP item",
@@ -109,6 +110,7 @@ function parseArgs(argv) {
     items: [],
     replaceOps: [],
     checkFiles: [],
+    ciReport: "",
     dryRun: false,
     qaChecked: false,
     live: true,
@@ -199,6 +201,9 @@ function parseArgs(argv) {
       case "--check-file":
         options.checkFiles.push(value);
         break;
+      case "--ci-report":
+        options.ciReport = value.trim();
+        break;
       case "--image":
         options.items.push({ type: "image", raw: value });
         break;
@@ -245,14 +250,22 @@ function parseArgs(argv) {
   const hasReplace = options.replaceOps.length > 0;
   const hasScene = Boolean(options.scene);
   const hasSync = options.syncHub || options.syncRegressionIssue;
-  const checkOnly = options.checkFiles.length > 0 && !options.board && !options.issue && !hasReplace && !hasScene && !hasSync;
+  const hasCiReport = Boolean(options.ciReport);
+  const checkOnly =
+    options.checkFiles.length > 0 &&
+    !options.board &&
+    !options.issue &&
+    !hasReplace &&
+    !hasScene &&
+    !hasSync &&
+    !hasCiReport;
   if (checkOnly) {
     return options;
   }
 
-  if (!hasReplace && !hasScene && !hasSync) {
+  if (!hasReplace && !hasScene && !hasSync && !hasCiReport) {
     throw new Error(
-      "Specify at least one --replace-*, --scene + --title, --sync-hub, --sync-regression-issue, or --check-file",
+      "Specify at least one --replace-*, --scene + --title, --sync-hub, --sync-regression-issue, --ci-report, or --check-file",
     );
   }
   if (hasScene && (!options.title || options.items.length === 0)) {
@@ -1297,6 +1310,365 @@ function safeLoadManifest(manifestPath) {
   }
 }
 
+function isValidAssetUrl(url) {
+  return typeof url === "string" && new RegExp(`^${ASSET_URL_PATTERN}$`, "i").test(url.trim());
+}
+
+function deriveMediaKey(fileRel) {
+  const normalized = String(fileRel || "").replace(/\\/g, "/");
+  const base = normalized.split("/").pop() || normalized;
+  return base.replace(/\.[^.]+$/, "") || "capture";
+}
+
+function formatMediaDisplayName(stem) {
+  return stem
+    .replace(/[-_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim() || "Capture";
+}
+
+function buildCiBoardSceneBlock(boardId, boardName, boardReports, attachments, platformOrder, lang) {
+  const mediaGroups = new Map();
+  const boardIssues = [];
+  const platformSeen = new Set();
+
+  for (const r of boardReports) {
+    const plat = String(r.platform || "").trim();
+    if (plat) platformSeen.add(plat);
+    const repIssues = Array.isArray(r.issues) ? r.issues.map((x) => String(x)).filter(Boolean) : [];
+    const repStatus = String(r.status || "ok").toLowerCase();
+    if (repStatus !== "ok" || repIssues.length > 0) {
+      const reason = repIssues.length > 0 ? repIssues.join(", ") : `status=${repStatus}`;
+      boardIssues.push(`${plat || "unknown"}: ${reason}`);
+    }
+
+    const mediaList = Array.isArray(r.media) ? r.media : [];
+    for (const m of mediaList) {
+      const file = String((m && m.file) || "").trim();
+      if (!file) continue;
+      const kind = String((m && m.kind) || "image").toLowerCase() === "video" ? "video" : "image";
+      const lookupKey = `${plat}/${r.board_id || boardId}/${file}`;
+      const rawUrl = attachments && typeof attachments === "object" ? attachments[lookupKey] : "";
+      const url = typeof rawUrl === "string" ? rawUrl.trim() : "";
+      if (!isValidAssetUrl(url)) {
+        continue;
+      }
+      const stem = deriveMediaKey(file);
+      const groupKey = `${kind}:${stem}`;
+      if (!mediaGroups.has(groupKey)) {
+        mediaGroups.set(groupKey, {
+          kind,
+          stem,
+          name: formatMediaDisplayName(stem),
+          entries: new Map(),
+          issues: [],
+        });
+      }
+      const g = mediaGroups.get(groupKey);
+      const platLabel = plat || `Platform ${g.entries.size + 1}`;
+      g.entries.set(platLabel, url);
+      if (repStatus !== "ok" || repIssues.length > 0) {
+        const reason = repIssues.length > 0 ? repIssues.join(", ") : `status=${repStatus}`;
+        g.issues.push(`${platLabel}: ${reason}`);
+      }
+    }
+  }
+
+  const orderedPlatforms = [];
+  const lowerOrder = platformOrder.map((p) => p.toLowerCase());
+  for (const p of platformOrder) {
+    orderedPlatforms.push(p);
+  }
+  for (const p of platformSeen) {
+    if (!lowerOrder.includes(p.toLowerCase())) {
+      orderedPlatforms.push(p);
+      lowerOrder.push(p.toLowerCase());
+    }
+  }
+
+  const sceneId = `ci-live-${slugifyKey(boardId)}`;
+  const heading = boardName || boardId || "Visual Capture";
+  const lines = [`<!-- SCENE_START:${sceneId} -->`, `## ${heading}`];
+
+  if (mediaGroups.size === 0) {
+    const statusText =
+      boardIssues.length > 0
+        ? boardIssues.join("; ")
+        : lang === "zh"
+          ? "\u672C\u6B21\u91C7\u96C6\u672A\u4E0A\u4F20\u65B0\u5A92\u4F53\u9644\u4EF6\u3002"
+          : "No uploaded media attachments in this capture run.";
+    const summaryLine =
+      lang === "zh"
+        ? `**\u91C7\u96C6\u72B6\u6001**${FULLWIDTH_COLON}${statusText}`
+        : `**Capture status**: ${statusText}`;
+    if (boardIssues.length > 0) {
+      const key = slugifyKey(`${boardId}-capture`);
+      lines.push(
+        "",
+        makeAnomalyMarker(key, statusText),
+        formatAnomalyBadge(statusText, lang),
+        summaryLine,
+      );
+    } else {
+      lines.push("", summaryLine);
+    }
+  } else {
+    for (const g of mediaGroups.values()) {
+      const labels = [];
+      const urls = [];
+      const usedUrls = new Set();
+      for (const p of orderedPlatforms) {
+        for (const [entryPlat, entryUrl] of g.entries.entries()) {
+          if (entryPlat.toLowerCase() === p.toLowerCase() && !usedUrls.has(entryUrl.toLowerCase())) {
+            labels.push(entryPlat);
+            urls.push(entryUrl);
+            usedUrls.add(entryUrl.toLowerCase());
+            break;
+          }
+        }
+      }
+      if (urls.length === 0) continue;
+
+      const caption =
+        lang === "zh"
+          ? "\u6700\u65B0\u5B9E\u51B5\u91C7\u96C6"
+          : "Latest live capture";
+      const rendered =
+        g.kind === "video"
+          ? renderMultiVideo(g.name, caption, urls, labels, lang)
+          : renderMultiImage(g.name, caption, urls, labels, lang);
+      const itemStatus =
+        g.issues.length > 0
+          ? { status: "anomaly", anomalyReason: g.issues.join("; ") }
+          : { status: "ok", anomalyReason: "" };
+      lines.push("", applyStatusAnnotation(rendered, g.name, itemStatus, lang));
+    }
+
+    if (boardIssues.length > 0 && lines.every((l) => !l.includes("visual-anomaly:"))) {
+      const key = slugifyKey(`${boardId}-capture`);
+      const reason = boardIssues.join("; ");
+      lines.push(
+        "",
+        makeAnomalyMarker(key, reason),
+        formatAnomalyBadge(reason, lang),
+        lang === "zh"
+          ? `**\u91C7\u96C6\u544A\u8B66**${FULLWIDTH_COLON}${reason}`
+          : `**Capture alert**: ${reason}`,
+      );
+    }
+  }
+
+  lines.push(`<!-- SCENE_END:${sceneId} -->`);
+  return { sceneId, block: lines.join("\n"), anomalyCount: boardIssues.length };
+}
+
+function runCiReportSync(options, initialManifest) {
+  const rawPayload = readFileSync(resolve(options.ciReport), "utf8");
+  const payload = JSON.parse(rawPayload);
+  const manifestPath = options.manifest || payload.manifest || ".github/visual-manifest.toml";
+  const manifest = initialManifest || safeLoadManifest(manifestPath);
+
+  if (payload.regression_issue_title && !manifest.visualStatus.regressionIssueTitle) {
+    manifest.visualStatus.regressionIssueTitle = String(payload.regression_issue_title);
+  } else if (payload.regression_issue_title && manifest.visualStatus.regressionIssueTitle === "[Visual Regression]") {
+    manifest.visualStatus.regressionIssueTitle = String(payload.regression_issue_title);
+  }
+
+  const reports = Array.isArray(payload.reports) ? payload.reports : [];
+  const attachments = payload.attachments && typeof payload.attachments === "object" ? payload.attachments : {};
+  const payloadPlatforms = Array.isArray(payload.platforms)
+    ? payload.platforms.map((p) => String(p).trim()).filter(Boolean)
+    : [];
+  const platformOrder =
+    options.platforms ||
+    (payloadPlatforms.length > 0
+      ? payloadPlatforms
+      : manifest.platforms.length > 0
+        ? manifest.platforms
+        : ["Windows", "Linux"]);
+
+  const repo = options.dryRun && !options.repo && !payload.repo
+    ? "dry-run/repo"
+    : resolveRepo(options.repo || payload.repo || "");
+
+  const grouped = new Map();
+  for (const r of reports) {
+    if (!r || typeof r !== "object") continue;
+    const rawBoardId = String(r.board_id || "default").trim() || "default";
+    const boardId = manifest.mode === "single-board" ? "default" : rawBoardId;
+    if (!grouped.has(boardId)) {
+      grouped.set(boardId, {
+        boardId,
+        boardName: String(r.board_name || boardId),
+        reports: [],
+      });
+    }
+    grouped.get(boardId).reports.push(r);
+  }
+
+  const updatedBoards = [];
+  for (const group of grouped.values()) {
+    const boardOptions = {
+      ...options,
+      board: manifest.mode === "single-board" ? "" : group.boardId,
+      issue: null,
+    };
+    const manifestBoard = manifest.boards.get(group.boardId);
+    const target =
+      !manifestBoard && manifest.mode === "hub-and-boards"
+        ? {
+            id: group.boardId,
+            name: group.boardName,
+            issueNumber: null,
+            autoCreated: true,
+            existingBody: `${makeBoardAnchor(group.boardId)}\n\n# ${group.boardName}\n`,
+          }
+        : resolveTargetBoard(boardOptions, manifest, options.dryRun ? "" : repo);
+
+    let resolvedTarget = target;
+    if (!manifestBoard && manifest.mode === "hub-and-boards" && !options.dryRun) {
+      const label = manifest.visualStatus.label || "visual-board";
+      const prefix = manifest.visualStatus.issueTitle || "[Visual Status]";
+      const anchor = makeBoardAnchor(group.boardId);
+      const issues = listLabeledIssues(repo, label);
+      const found = findIssueByAnchor(issues, anchor);
+      if (found) {
+        resolvedTarget = {
+          id: group.boardId,
+          name: group.boardName,
+          issueNumber: found.number,
+          autoCreated: false,
+          existingBody: found.body.replace(/\r\n/g, "\n"),
+        };
+      } else {
+        const initBody = `${anchor}\n\n# ${group.boardName}\n`;
+        const created = createIssueWithAnchor(repo, `${prefix} ${group.boardName}`, label, initBody);
+        resolvedTarget = {
+          id: group.boardId,
+          name: group.boardName,
+          issueNumber: created.number,
+          autoCreated: true,
+          existingBody: initBody,
+        };
+      }
+    }
+
+    let body = resolvedTarget.existingBody;
+    if (body === null) {
+      body = execFileSync(
+        "gh",
+        ["issue", "view", String(resolvedTarget.issueNumber), "-R", repo, "--json", "body", "-q", ".body"],
+        { encoding: "utf8" },
+      ).replace(/\r\n/g, "\n");
+    }
+
+    const lang = detectLanguage(options, body || group.boardName);
+    const { sceneId, block } = buildCiBoardSceneBlock(
+      resolvedTarget.id,
+      resolvedTarget.name,
+      group.reports,
+      attachments,
+      platformOrder,
+      lang,
+    );
+    body = upsertSceneBlock(body, sceneId, block);
+    body = ensureBoardAnchor(body, resolvedTarget.id);
+    validateNoDuplicateAssetUrls(body);
+
+    const anomalyCount = parseAnomaliesFromBody(body).length;
+    if (options.dryRun) {
+      const idDisplay = resolvedTarget.issueNumber
+        ? `#${resolvedTarget.issueNumber}`
+        : `new (${makeBoardAnchor(resolvedTarget.id)})`;
+      console.log(`[dry-run] CI board ${idDisplay} (${resolvedTarget.id}) [anomalies=${anomalyCount}]:`);
+      console.log(body);
+    } else {
+      execFileSync(
+        "gh",
+        ["issue", "edit", String(resolvedTarget.issueNumber), "-R", repo, "--body", body],
+        { encoding: "utf8" },
+      );
+      console.log(
+        `Updated visual board #${resolvedTarget.issueNumber} (${resolvedTarget.id}) in ${repo} [anomalies=${anomalyCount}]`,
+      );
+    }
+
+    updatedBoards.push({
+      id: resolvedTarget.id,
+      number: resolvedTarget.issueNumber || 0,
+      title: resolvedTarget.name,
+      body,
+    });
+  }
+
+  const boardLabel = manifest.visualStatus.label || "visual-board";
+  const boardIssues = options.dryRun ? [] : listLabeledIssues(repo, boardLabel);
+  for (const upd of updatedBoards) {
+    const idx = boardIssues.findIndex(
+      (i) => (upd.number && i.number === upd.number) || (i.body && i.body.includes(makeBoardAnchor(upd.id))),
+    );
+    if (idx !== -1) {
+      boardIssues[idx] = { ...boardIssues[idx], body: upd.body };
+    } else {
+      boardIssues.push(upd);
+    }
+  }
+
+  const lang = options.lang || (boardIssues.some((i) => HAN_RE.test(i.body || "")) ? "zh" : "en");
+  const shouldSyncHub = options.syncHub || manifest.mode === "hub-and-boards" || manifest.boards.size > 0;
+  if (shouldSyncHub) {
+    const hubBody = buildHubBody(manifest, repo, boardIssues, lang);
+    let hubIssueNum = manifest.visualStatus.issueNumber;
+    if (!hubIssueNum && !options.dryRun) {
+      const foundHub = findIssueByAnchor(boardIssues, HUB_ANCHOR);
+      if (foundHub) hubIssueNum = foundHub.number;
+    }
+    if (options.dryRun) {
+      console.log(`[dry-run] Hub overview (${hubIssueNum ? `#${hubIssueNum}` : "new"}):`);
+      console.log(hubBody);
+    } else if (hubIssueNum) {
+      execFileSync("gh", ["issue", "edit", String(hubIssueNum), "-R", repo, "--body", hubBody], {
+        encoding: "utf8",
+      });
+      console.log(`Updated visual hub #${hubIssueNum} in ${repo}`);
+    } else {
+      const created = createIssueWithAnchor(
+        repo,
+        manifest.visualStatus.issueTitle || "[Visual Status]",
+        boardLabel,
+        hubBody,
+      );
+      console.log(`Created visual hub #${created.number} in ${repo}`);
+    }
+  }
+
+  const regLabel = manifest.visualStatus.regressionLabel || "visual-regression";
+  const regBody = buildRegressionBody(manifest, repo, boardIssues, lang);
+  let regIssueNum = manifest.visualStatus.regressionIssueNumber;
+  if (!regIssueNum && !options.dryRun) {
+    const regIssues = listLabeledIssues(repo, regLabel);
+    const foundReg = findIssueByAnchor(regIssues, REGRESSION_ANCHOR);
+    if (foundReg) regIssueNum = foundReg.number;
+  }
+  if (options.dryRun) {
+    console.log(`[dry-run] Regression tracker (${regIssueNum ? `#${regIssueNum}` : "new"}):`);
+    console.log(regBody);
+  } else if (regIssueNum) {
+    execFileSync("gh", ["issue", "edit", String(regIssueNum), "-R", repo, "--body", regBody], {
+      encoding: "utf8",
+    });
+    console.log(`Updated visual regression tracker #${regIssueNum} in ${repo}`);
+  } else {
+    const created = createIssueWithAnchor(
+      repo,
+      manifest.visualStatus.regressionIssueTitle || "[Visual Regression]",
+      regLabel,
+      regBody,
+    );
+    console.log(`Created visual regression tracker #${created.number} in ${repo}`);
+  }
+}
+
 function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
@@ -1312,10 +1684,17 @@ function main() {
       options.replaceOps.length === 0 &&
       !options.scene &&
       !options.syncHub &&
-      !options.syncRegressionIssue
+      !options.syncRegressionIssue &&
+      !options.ciReport
     ) {
       return;
     }
+  }
+
+  if (options.ciReport) {
+    const manifest = safeLoadManifest(options.manifest);
+    runCiReportSync(options, manifest);
+    return;
   }
 
   const manifest = options.issue ? safeLoadManifest(options.manifest) : parseManifest(options.manifest);
