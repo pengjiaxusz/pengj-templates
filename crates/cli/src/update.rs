@@ -417,7 +417,7 @@ fn parse_releases_body(body: &str) -> Result<Vec<ReleaseMetadata>, String> {
     if !value.is_array() && !value.is_object() {
         return Err("响应既不是发布列表也不是发布对象".to_string());
     }
-    Ok(parse_github_releases_json(REPO, body))
+    parse_github_releases_json(REPO, body).map_err(|error| format!("解析发布列表失败: {error}"))
 }
 
 fn select_latest_ready_version(
