@@ -187,6 +187,7 @@ jobs:
       should_run: ${{ steps.resolve.outputs.should_run }}
       matrix_json: ${{ steps.resolve.outputs.matrix_json }}
       platforms_csv: ${{ steps.resolve.outputs.platforms_csv }}
+      themes_csv: ${{ steps.resolve.outputs.themes_csv }}
       target_release_repo: ${{ steps.resolve.outputs.target_release_repo }}
       target_release_tag: ${{ steps.resolve.outputs.target_release_tag }}
       target_sha: ${{ steps.resolve.outputs.target_sha }}
@@ -329,6 +330,7 @@ jobs:
                   "should_run": "false",
                   "matrix_json": '{"include":[]}',
                   "platforms_csv": "",
+                  "themes_csv": "",
                   "target_release_repo": release_repo,
                   "target_release_tag": resolved_tag,
                   "target_sha": target_sha,
@@ -336,6 +338,10 @@ jobs:
                   "skip_reason": f"watermark-unchanged:{target_watermark}",
               })
               sys.exit(0)
+
+          raw_themes = manifest.get("themes")
+          themes = [str(t).strip().lower() for t in raw_themes if str(t).strip()] if isinstance(raw_themes, list) else []
+          themes_csv = ",".join(themes)
 
           # Resolve platforms (extensible slots: windows, linux, macos, android)
           raw_platforms_override = os.environ.get("PLATFORMS_OVERRIDE", "").strip()
@@ -439,6 +445,7 @@ jobs:
                   "should_run": "false",
                   "matrix_json": '{"include":[]}',
                   "platforms_csv": ",".join(platforms),
+                  "themes_csv": themes_csv,
                   "target_release_repo": release_repo,
                   "target_release_tag": resolved_tag,
                   "target_sha": target_sha,
@@ -482,6 +489,7 @@ jobs:
               "should_run": "true",
               "matrix_json": json.dumps({"include": include}, ensure_ascii=False),
               "platforms_csv": ",".join(platforms),
+                  "themes_csv": themes_csv,
               "target_release_repo": release_repo,
               "target_release_tag": resolved_tag,
               "target_sha": target_sha,
@@ -769,6 +777,7 @@ jobs:
           VISUAL_BOARD_ID: ${{ matrix.board_id }}
           VISUAL_BOARD_NAME: ${{ matrix.board_name }}
           VISUAL_MANIFEST: ${{ inputs.manifest_path }}
+          VISUAL_THEMES: ${{ needs.plan.outputs.themes_csv }}
           VISUAL_RELEASE_REPO: ${{ needs.plan.outputs.target_release_repo }}
           VISUAL_RELEASE_TAG: ${{ needs.plan.outputs.target_release_tag }}
           VISUAL_SOURCE_SHA: ${{ needs.plan.outputs.target_sha }}

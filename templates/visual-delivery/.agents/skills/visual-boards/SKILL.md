@@ -42,6 +42,7 @@ Platforms are declared explicitly in `.github/visual-manifest.toml` (`platforms 
 2. **2-3 platforms static image (WebP)**: Render a side-by-side Markdown table (`| P1 | P2 |` or `| P1 | P2 | P3 |`).
 3. **4+ platforms static image (WebP)**: Stack images vertically with a clear platform label above each image.
 4. **Short videos (H.264 MP4)**: Never place inside Markdown tables. Always stack bare URLs vertically with platform-labeled captions.
+5. **Dual-theme (Light / Dark) pairing**: Any app supporting both Light and Dark themes (including system-theme auto-follow) MUST declare `themes = ["light", "dark"]` in `.github/visual-manifest.toml` and emit `<surface>_light.webp` and `<surface>_dark.webp` (or `<surface>_<state>_light.webp` / `<surface>_<state>_dark.webp`). On 1-platform boards, `sync-visual-board.mjs` automatically pairs matching Light & Dark stills into a 2-column `| Light | Dark |` comparison table; on 2+ platform boards, it emits the Light multi-platform table immediately followed by the Dark table so contrast and hairlines can be verified side-by-side.
 
 ## 3. Live Mode, Anomaly Alerting & Regression Tracking
 
@@ -129,6 +130,7 @@ node .agents/skills/visual-boards/scripts/sync-visual-board.mjs \
 2. **2–3 平台静态图（WebP）**：自动渲染 2–3 列并排对比表（`| P1 | P2 |` 或 `| P1 | P2 | P3 |`）。
 3. **4+ 平台静态图（WebP）**：按平台纵向堆叠展示，每张图上方标注平台名。
 4. **短视频（H.264 MP4）**：**严禁放进 Markdown 表格**，一律按平台纵向堆叠裸链接。
+5. **双主题（浅色 / 深色）实况对照**：凡支持浅色与深色双主题（含跟随系统主题）的应用，**必须**在 `.github/visual-manifest.toml` 声明 `themes = ["light", "dark"]` 并为各核心页面同时产出 `<surface>_light.webp` 与 `<surface>_dark.webp`（或 `<surface>_<state>_light.webp` / `<surface>_<state>_dark.webp`）。单平台画廊下，`sync-visual-board.mjs` 会自动将同页浅/深图合并为 2 列并排对比表（`| 浅色（Light） | 深色（Dark） |`）；多平台画廊下会自动将同页浅色多平台表与深色多平台表紧邻成对展示，杜绝深色模式对比度与细线退化盲区。
 
 ## 3. 实况模式、异常原地告警与回归追踪
 

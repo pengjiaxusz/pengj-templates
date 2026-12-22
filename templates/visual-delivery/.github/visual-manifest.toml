@@ -66,6 +66,8 @@ schema_version = 2
 
 # {% if options["repo_lang"] | default("zh") == "en" %}Explicit target platform list (not restricted to dual-platform; extensible to macos, android, web, etc.).{% else %}显式目标平台列表（不写死双平台，可按需扩展 macos、android、web 等）。{% endif %}
 platforms = ["windows", "linux"]
+# Optional dual-theme capture list (e.g. ["light", "dark"]) for apps supporting Light/Dark themes.
+# themes = ["light", "dark"]
 
 # {% if options["repo_lang"] | default("zh") == "en" %}Paths that trigger the server-side PR visual evidence gate (POSIX globs; `**` matches nested directories).{% else %}触发服务端 PR 视觉证据门禁的路径模式（POSIX glob，支持 `**` 跨目录匹配）。{% endif %}
 ui_paths = [
