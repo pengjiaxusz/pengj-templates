@@ -1,0 +1,7 @@
+name = "Auto Release"
+description = "定时自动发版模板层：声明 .pengj-templates/auto-release.toml（列入 update_ignore + 顶部受管说明块）与 .github/workflows/scheduled-auto-release.yml，每 30 分钟按阈值/静默/冷却策略统一兼容公开仓直跑与 ci-worker 私有仓代理发版"
+depends = ["common", "ci"]
+
+# 更新黑名单：`.pengj-templates/auto-release.toml` 的策略值归项目所有，模板不覆盖。
+# 文件头部的受管说明块（PENGJ_TEMPLATE_START/END）仍随模板演进自动刷新。
+update_ignore = [".pengj-templates/auto-release.toml"]
