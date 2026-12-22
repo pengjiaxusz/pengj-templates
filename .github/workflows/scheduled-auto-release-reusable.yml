@@ -1,0 +1,233 @@
+name: 定时自动发版（可复用）
+
+# 可复用工作流：统一 30 分钟定时自动发版哨兵，同时兼容：
+# - 公开仓直跑（target_repo 为空时默认取 github.repository，免额外 secret，默认派发 release.yml）
+# - 私有仓 ci-worker 代理（target_repo 与 proxy_repo 不同，默认派发 release-run.yml）
+#
+# 说明：
+# - 公开仓仅使用 github.token 时，GitHub Actions 会阻止由 github.token 发起的 workflow_dispatch
+#   递归触发新运行；此时本工作流会输出优雅降级日志并依靠 on.schedule / on.push 兜底。
+
+on:
+  workflow_call:
+    inputs:
+      target_repo:
+        description: "目标仓库 owner/repo（留空默认取当前仓库 github.repository，适用于公开仓直跑）"
+        required: false
+        type: string
+        default: ""
+      release_workflow:
+        description: "发版工作流文件名（留空时公开仓自动取 release.yml，代理仓取 release-run.yml）"
+        required: false
+        type: string
+        default: ""
+      dispatch_mode:
+        description: "派发模式：templates（默认，派发 release.yml）或 ci-worker（派发 release-run.yml）"
+        required: false
+        type: string
+        default: "templates"
+      workflow_file:
+        description: "调用方定时工作流文件名（用于自链式调度与旧 run 清理）"
+        required: false
+        type: string
+        default: "scheduled-auto-release.yml"
+      force:
+        description: "强制触发自动发版（跳过静默窗口/冷却/提交阈值/failed-sha 检查）"
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: "以 dry_run 模式派发发版工作流（仅构建与校验，不创建 Git Tag/Release）"
+        required: false
+        type: boolean
+        default: false
+      delay_seconds:
+        description: "检查前固定周期等待秒数（由自链式调度传入，0 表示立即检查）"
+        required: false
+        type: string
+        default: "0"
+      chain:
+        description: "本次运行结束后是否自链式调度下一次固定周期检查"
+        required: false
+        type: boolean
+        default: true
+      interval_seconds:
+        description: "自链式调度间隔秒数（默认 1800 = 30 分钟）"
+        required: false
+        type: string
+        default: "1800"
+      paused:
+        description: "紧急暂停开关（true 时停止自动发版与自链式调度）"
+        required: false
+        type: boolean
+        default: false
+      ci_full_green_sha:
+        description: "最近一次全量巡检全绿提交 SHA（gate=full_sweep 时使用）"
+        required: false
+        type: string
+        default: ""
+      failed_sha:
+        description: "上次自动发版失败的提交 SHA（未传新提交前跳过重复重试）"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      TARGET_APP_ID:
+        required: false
+      TARGET_APP_PRIVATE_KEY:
+        required: false
+      TARGET_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: scheduled-auto-release-${{ github.repository }}-${{ inputs.target_repo || github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  check-and-dispatch:
+    name: check-auto-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: 检出统一自动发版脚本
+        uses: actions/checkout@v7
+        with:
+          repository: pengjiaxusz/pengj-templates
+          ref: main
+          sparse-checkout: tools
+          persist-credentials: false
+
+      - name: 等待固定周期时间间隔
+        if: inputs.delay_seconds != '' && inputs.delay_seconds != '0'
+        shell: bash
+        env:
+          DELAY_SECONDS: ${{ inputs.delay_seconds || '0' }}
+        run: python3 tools/scheduled_cadence.py sleep
+
+      - name: 检查 GitHub App 凭据
+        id: app_check
+        shell: bash
+        env:
+          APP_ID: ${{ secrets.TARGET_APP_ID }}
+          APP_KEY: ${{ secrets.TARGET_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 签发 GitHub App 安装令牌
+        id: app_token
+        if: steps.app_check.outputs.enabled == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.TARGET_APP_ID }}
+          private-key: ${{ secrets.TARGET_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - name: 评估自动发版策略
+        id: check
+        shell: bash
+        env:
+          TARGET_REPO: ${{ inputs.target_repo || github.repository }}
+          TARGET_TOKEN: ${{ steps.app_token.outputs.token || secrets.TARGET_TOKEN || github.token }}
+          PROXY_REPO: ${{ github.repository }}
+          PROXY_TOKEN: ${{ steps.app_token.outputs.token || secrets.TARGET_TOKEN || github.token }}
+          RELEASE_WORKFLOW: ${{ inputs.release_workflow }}
+          CI_FULL_GREEN_SHA: ${{ inputs.ci_full_green_sha }}
+          AUTO_RELEASE_FAILED_SHA: ${{ inputs.failed_sha }}
+          AUTO_RELEASE_PAUSED: ${{ inputs.paused }}
+          FORCE: ${{ inputs.force }}
+        run: python3 tools/check_auto_release.py
+
+      - name: 派发发版工作流
+        if: steps.check.outputs.should_release == 'true'
+        shell: bash
+        env:
+          TARGET_REPO: ${{ inputs.target_repo || github.repository }}
+          PROXY_REPO: ${{ github.repository }}
+          RELEASE_WORKFLOW: ${{ inputs.release_workflow }}
+          DISPATCH_MODE: ${{ inputs.dispatch_mode }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.TARGET_TOKEN || github.token }}
+          CANDIDATE_SHA: ${{ steps.check.outputs.candidate_sha }}
+          PRERELEASE: ${{ steps.check.outputs.prerelease }}
+          TARGETS: ${{ steps.check.outputs.targets }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REASON: ${{ steps.check.outputs.reason }}
+        run: |
+          set -euo pipefail
+          MODE="${DISPATCH_MODE:-templates}"
+          if [ -n "${RELEASE_WORKFLOW:-}" ]; then
+            WORKFLOW="$RELEASE_WORKFLOW"
+          elif [ "$TARGET_REPO" = "$PROXY_REPO" ]; then
+            WORKFLOW="release.yml"
+          else
+            WORKFLOW="release-run.yml"
+          fi
+
+          if [ "$MODE" = "ci-worker" ]; then
+            echo "Dispatching ${WORKFLOW} on ${PROXY_REPO} (ci-worker mode) for ${CANDIDATE_SHA} (${REASON})..."
+            args=(
+              workflow run "$WORKFLOW"
+              --repo "$PROXY_REPO"
+              -f version=auto
+              -f "ref=${CANDIDATE_SHA}"
+              -f "prerelease=${PRERELEASE}"
+              -f draft=false
+              -f "dry_run=${DRY_RUN}"
+            )
+            if [ -n "$TARGETS" ]; then
+              args+=(-f "targets=${TARGETS}")
+            fi
+          else
+            echo "Dispatching ${WORKFLOW} on ${TARGET_REPO} (templates mode) for ${CANDIDATE_SHA} (${REASON})..."
+            args=(
+              workflow run "$WORKFLOW"
+              --repo "$TARGET_REPO"
+              -f tag_name=auto
+              -f "target_ref=${CANDIDATE_SHA}"
+              -f "prerelease=${PRERELEASE}"
+              -f draft=false
+              -f "dry_run=${DRY_RUN}"
+            )
+          fi
+          gh "${args[@]}"
+
+      - name: 清理旧工作流运行记录
+        if: always()
+        shell: bash
+        env:
+          PROXY_REPO: ${{ github.repository }}
+          PROXY_TOKEN: ${{ steps.app_token.outputs.token || secrets.TARGET_TOKEN || github.token }}
+          WORKFLOW_FILE: ${{ inputs.workflow_file }}
+        run: |
+          python3 tools/scheduled_cadence.py cleanup \
+            --workflow "${WORKFLOW_FILE}" \
+            --keep-recent 10 \
+            --keep-failures 3
+
+      - name: 自链式调度下一次检查
+        if: always() && (github.event_name != 'workflow_dispatch' || inputs.chain != false)
+        shell: bash
+        env:
+          PROXY_REPO: ${{ github.repository }}
+          PROXY_TOKEN: ${{ steps.app_token.outputs.token || secrets.TARGET_TOKEN || github.token }}
+          HAS_USER_TOKEN: ${{ (steps.app_token.outputs.token != '' || secrets.TARGET_TOKEN != '') && 'true' || 'false' }}
+          TARGET_REPO: ${{ inputs.target_repo || github.repository }}
+          DEFAULT_REF: ${{ github.event.repository.default_branch || 'main' }}
+          PAUSED: ${{ inputs.paused }}
+          CHAIN_ENABLED: ${{ inputs.chain }}
+          INTERVAL_SECONDS: ${{ inputs.interval_seconds || '1800' }}
+          WORKFLOW_FILE: ${{ inputs.workflow_file }}
+        run: |
+          if [ "${HAS_USER_TOKEN}" != "true" ]; then
+            echo "[cadence] note: using default github.token (no TARGET_APP_* or TARGET_TOKEN configured); workflow_dispatch from github.token will not recursively trigger a new run. Relying on on.schedule / on.push as fallback."
+          fi
+          python3 tools/scheduled_cadence.py chain \
+            --workflow "${WORKFLOW_FILE}" \
+            --interval-seconds "${INTERVAL_SECONDS}"
