@@ -65,7 +65,7 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
 1. **Irreversible Persistent/Database Data Risk & Missing External Credentials/Billing**: Never execute unverified destructive production database drops or unauthorized external billing actions; isolate that single sub-item, continue merging all safe items, and record the exact prerequisite in the checkpoint.
 2. **`S3` Aesthetic & Design Decisions**: Do **not** stop for human taste calls—settle autonomously from existing design tokens, ADRs, and accessibility/UX evidence.
 3. **Convergence Retries**: If a subagent stalls on the same failure, trigger a fresh-context `handoff` with a new strategy rather than giving up; if step headroom is low, externalize the checkpoint and emit `【auto-resume: <step_fingerprint>】`.
-4. **Zero `HUMAN` Sentinel & Zero Polite Early-Stop**: **Never** emit `AUTOPILOT_BLOCKED_HUMAN` (or any `HUMAN` stop marker), **never** omit the final bi-state sentinel, and **never** end a turn asking *"If you'd like me to proceed, I can start Wave N..."* while unmerged PRs or remaining defects exist.
+4. **Zero `HUMAN` Sentinel & Zero Polite Early-Stop**: **Never** emit any uppercase English `HUMAN` stop marker, **never** omit the final bi-state sentinel, and **never** end a turn asking *"If you'd like me to proceed, I can start Wave N..."* while unmerged PRs or remaining defects exist.
 {%- else -%}
 # 实证决策与架构红线协议（Go 参考文档）
 
@@ -133,5 +133,5 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
 1. **生产数据库不可逆风险与外部付费/缺失凭据**：严禁在无可靠数据保留方案下执行破坏性删库或未授权外部付费操作；遇此类单点硬阻断时，隔离该子项、继续合入其余安全改动并在检查点记录精确前置条件。
 2. **`S3` 审美与设计取舍**：严禁停下等待人工拍板，直接依据既有设计 Token、ADR 与无障碍/UX 实证自主裁决。
 3. **重试收敛**：单个子 Agent 在同一报错受阻时，强制切换策略并触发全新上下文 `handoff` 接力；若主代理步数余量紧张，外置检查点并在末行裸输出 `【自动续跑：<步骤指纹>】`。
-4. **严禁 `HUMAN` 哨兵与严禁客套早停**：**严禁**输出 `AUTOPILOT_BLOCKED_HUMAN`（或任何 `HUMAN` 停机标记），**严禁**漏发末行二态哨兵，**严禁**在仍有未合 PR 或待修缺陷时以“如需继续推进，我可以直接启动第 N 波……”等话术停下。
+4. **严禁 `HUMAN` 哨兵与严禁客套早停**：**严禁**输出任何大写英文 `HUMAN` 停机标记，**严禁**漏发末行二态哨兵，**严禁**在仍有未合 PR 或待修缺陷时以“如需继续推进，我可以直接启动第 N 波……”等话术停下。
 {%- endif %}

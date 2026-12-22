@@ -8,11 +8,11 @@ Long contexts degrade model focus. The **main orchestrator agent (Commander)** m
 - **Forbidden in main context (Zero Hands-On Redline)**: Reading source code (small or large, including to answer `Griller`), editing any repository file, running ANY `git` / `gh` / `devbox` / `cargo` / `node` / test / lint / scan script (even for Tier A or quick checks), authoring `wayfinder:map`/Specs/Tickets, paraphrasing skill instructions in dispatch prompts, debugging failures, or resolving PR merge conflicts. Delegate ALL hands-on repository, git, PR/Issue, devbox, verification, planning, and coding actions to bounded-context subagents.
 - **Subagent -> Commander Concise Receipt Mandate & 5-State Protocol (Bidirectional Thinness)**:
   - **Hard <= 15-Line Ceiling**: Except for the **only two structured dialogue exemptions**—(1) `Planner`'s single-batch Reverse Check-in (testing seams + 7-section Spec skeleton + proposed ticket table) and (2) `Griller`'s adversarial grill rounds (3–5 sharp questions + code evidence + recommended options)—every subagent's final message returned to Commander MUST be **strictly <= 15 lines** (compact bullets or table).
-  - **Externalize Detailed Artifacts**: Full troubleshooting logs, evaluation reports, review checklists, and diff analyses from `Scout`/`Researcher`, `Evaluator`, `QA Shard Inspector`, `Prototyper`, `Reviewer`, `Implementer`, `Merger`, `Fixer`, and `Downstream Propagator` MUST be written to `~/.cache/autopilot/<run-slug>/` (`%LOCALAPPDATA%\autopilot\<run-slug>\` on Windows; cross-turn persistent, zero repo pollution) or posted as PR/Issue comments; the final message to Commander keeps only the structured receipt and path/URL pointers.
+  - **Externalize Detailed Artifacts**: Full troubleshooting logs, evaluation reports, review checklists, and diff analyses from `Scout`/`Researcher`, `Evaluator`, `QA Shard Inspector`, `Prototyper`, `Reviewer`, `Implementer`, `Merger`, `Fixer`, and `Downstream Propagator` MUST be written to `~/.cache/go/<run-slug>/` (`%LOCALAPPDATA%\go\<run-slug>\` on Windows; cross-turn persistent, zero repo pollution) or posted as PR/Issue comments; the final message to Commander keeps only the structured receipt and path/URL pointers.
   - **Fixed 5-State Receipt Enum**:
     - `OK`: Task completed and verification passed.
     - `NEED_DECISION`: Unresolved boundary or ambiguity encountered mid-flight; Reverse Check-in raised.
-    - `HANDOFF`: Internal `subagent-relay` threshold reached; relay artifact persisted to `~/.cache/autopilot/<run-slug>/` for a fresh successor slot (internal subagent relay only—never confuse with user-initiated `.agents/skills/handoff/SKILL.md`).
+    - `HANDOFF`: Internal `subagent-relay` threshold reached; relay artifact persisted to `~/.cache/go/<run-slug>/` for a fresh successor slot (internal subagent relay only—never confuse with user-initiated `.agents/skills/handoff/SKILL.md`).
     - `SPEC_INVALIDATED`: Primary code evidence refutes core Spec premises or breaks parallel contracts; plan-level hard rollback required.
     - `BLOCKED`: External hard blocker or safety redline hit.
   - **Fixed Receipt Fields**: Status code (`OK | NEED_DECISION | HANDOFF | SPEC_INVALIDATED | BLOCKED`), Commit/PR/Issue pointers written as **plain-text identifiers** (e.g., `owner/repo#2132`, never Markdown link syntax `[#2132](...)` which platform link rewriters can corrupt into `[invalid URL]`), one-line verification summary, blocker or decision point (omit if none), and detailed artifact/handoff path or plain URL. Whenever writing Markdown containing backticks to GitHub (PR/Issue bodies or comments), always use single-quoted heredocs (`cat <<'EOF'`) so backticks are never expanded by the shell. For `user-attachments` media URLs during visual closure, Commander MUST read raw bare URLs directly from the on-disk `visual-evidence.md` file or raw `visual-attach` CLI stdout (never copying URLs from subagent natural-language receipts).
@@ -26,7 +26,7 @@ Every subagent **slot at initial spawn and upon replacement** must start in a **
 
 | Role | Scope & Responsibility | Isolation |
 | :--- | :--- | :--- |
-| **Scout / Researcher** | Read repo rules, code paths, CI/topology, or primary external docs (dispatch 1–4 concurrently split by independent module/dimension/repo); output concise cited Markdown note | Read-only / `~/.cache/autopilot/<run-slug>/` |
+| **Scout / Researcher** | Read repo rules, code paths, CI/topology, or primary external docs (dispatch 1–4 concurrently split by independent module/dimension/repo); output concise cited Markdown note | Read-only / `~/.cache/go/<run-slug>/` |
 | **Griller** | Self-read `grilling` / `grill-with-docs` as a strict Staff Engineer; batch 3–5 sharpest unresolved decision questions per round (never one-by-one) to Commander via `send_message` (max 2–3 rounds to `GRILL_CONVERGED`) and emit the Grill Decision Record | Read-only fresh context (never shared with `Planner`) |
 | **Evaluator** | **Conditional** (spawn only when unresolved follow-up suggestions or ADR conflicts exist): evaluate suggestions and conflicting ADRs as Adopt-Now, Reject, or Truly-Massive-Human-Facing | Read-only fresh context |
 | **QA Shard Inspector** | Self-read `qa-accept` and execute 1 QA batch (out of 3–5 total) in an isolated worktree / verification environment (run conflict-free static/logic/headless/cloud batches in parallel; serialize only batches contending on a shared physical GPU/Dagu runner); report structured defect evidence | Isolated QA worktree / DAG |
@@ -53,7 +53,7 @@ Maximize safe parallelism across every wave while keeping every subagent bounded
   - **Fresh-by-Default Short-Lived Subagents & Role Decoupling (Prevent Context Snowball)**: Never bundle coding + multi-round remote build/test + conflict rebase + PR merge into one 100+ step mega-subagent. Decouple **Coding (`Implementer`)**, **Remote Verification (`Verifier`)**, and **PR Rebase/Merge (`Merger`)**, and default to **1 fresh context per ticket / verification pass / fix pass**:
     - **Default `send_message` Slot Reuse**: Reuse an existing same-role slot via `send_message` by default for: (a) same-PR multi-round `Fixer` passes, (b) same-PR multi-round `Verifier` passes (`<= 3` `sync-exec` rounds), and (c) linear dependent slices in the same repository (`[1/2] -> [2/2]`).
     - `Implementer`: **1 ticket = 1 fresh context** (retire immediately after completing its code slice/PR; reuse via `send_message` by default for linear dependent slices `[1/2] -> [2/2]` in the same repo or lightweight `rebase`/re-test on its *own current PR*).
-    - `Verifier` (Remote Runner): **same-PR multi-round reuse via `send_message`, capped at `<= 3` `sync-exec` round-trips per fresh context**; if not converged after 3 round-trips, persist concise failure summary to `~/.cache/autopilot/<run-slug>/` and retire for a fresh successor.
+    - `Verifier` (Remote Runner): **same-PR multi-round reuse via `send_message`, capped at `<= 3` `sync-exec` round-trips per fresh context**; if not converged after 3 round-trips, persist concise failure summary to `~/.cache/go/<run-slug>/` and retire for a fresh successor.
     - `Fixer`: **same-PR multi-round reuse via `send_message`** across review/CI fix rounds and lightweight `rebase`/re-test on its *own current PR* (retire once the PR merges or hits a forced handoff trigger).
     - `QA Shard Inspector`: **<= 2 lightweight QA shard batches** (retire after 1 batch if it hit deep troubleshooting or large logs).
     - Target **4–5 concurrent active slots** per wave (`Worker-1..5`)—if a wave has 2–5 independent tasks, dispatch all of them concurrently rather than serializing them.
@@ -85,7 +85,7 @@ Maximize safe parallelism across every wave while keeping every subagent bounded
   - **Millisecond Pre-Check with `git merge-tree` on High-Concurrency Main**: Before launching final verification or merging, run `git fetch origin <base> && git merge-tree --write-tree origin/<base> HEAD` and check its output for `CONFLICT` (do **not** treat any non-zero exit code alone as a merge conflict) to detect drift conflicts in milliseconds; if `CONFLICT` is present, rebase first, run one fast-track re-verification, and merge immediately.
   - **Pointer-Only Dispatch**: Pass Issue numbers, file paths, and line ranges—never inline full Spec text or large source files in subagent prompts.
 - **Plan-Level Hard Rollback (`SPEC_INVALIDATED`) & Wave Suspension**:
-  1. When primary code evidence falsifies core Spec premises, external APIs/type invariants, or parallel ticket file/interface boundaries (see `references/decision-and-evidence.md` Section 4), `Implementer` MUST stop immediately (never hack around or silently bypass the Spec), persist primary evidence and falsified premises to `~/.cache/autopilot/<run-slug>/`, and return a `<= 15`-line `SPEC_INVALIDATED` receipt.
+  1. When primary code evidence falsifies core Spec premises, external APIs/type invariants, or parallel ticket file/interface boundaries (see `references/decision-and-evidence.md` Section 4), `Implementer` MUST stop immediately (never hack around or silently bypass the Spec), persist primary evidence and falsified premises to `~/.cache/go/<run-slug>/`, and return a `<= 15`-line `SPEC_INVALIDATED` receipt.
   2. Commander verifies the evidence and **suspends new wave dispatches**: independent in-flight slots unaffected by the broken contract may finish cleanly, while in-flight slots contaminated by the invalidated contract stop merging immediately.
   3. Commander rolls back to Phase 1: depending on severity, dispatch a fresh `Griller` (to re-arbitrate direction) + a fresh `Planner` to revise the Spec **in place** (updating `## Implementation Decisions` and `### Rejected Alternatives`) and affected tickets.
   4. **Ticket & `verify-spec` Consistency Discipline (Zero Script Changes)**: Prefer revising affected incomplete sub-tickets **in place** (title/body/blocking edges) to keep denominator `N` unchanged; if adding new sub-tickets is unavoidable, `Planner` batch-renumbers `[i/N]` across all linked sub-tickets in one aggregate script (satisfying `N == subIssues.length`), marks obsolete sub-tickets `Done` noting "superseded by revision" while keeping `--assignee @me`, and re-runs `gh-issue-ops.mjs verify-spec` to green.
@@ -93,7 +93,7 @@ Maximize safe parallelism across every wave while keeping every subagent bounded
 
 ## 4. External Checkpoint Schema (Wave-Boundary Resume)
 
-Trigger thresholds, clean-boundary gating (`0` active background subagents), bare bi-state sentinel rules (`【auto-resume: <step_fingerprint>】` / `【auto-finished】`), and watchdog behavior are defined in `go/SKILL.md`. Persist the checkpoint to a primary Spec Issue comment or `~/.cache/autopilot/<run-slug>/checkpoint.md` with these exact fields:
+Trigger thresholds, clean-boundary gating (`0` active background subagents), bare bi-state sentinel rules (`【auto-resume: <step_fingerprint>】` / `【auto-finished】`), and watchdog behavior are defined in `go/SKILL.md`. Persist the checkpoint to a primary Spec Issue comment or `~/.cache/go/<run-slug>/checkpoint.md` with these exact fields:
 - Primary Spec `#N`, merged PRs, and closed tickets so far
 - Remaining pending tickets for the next wave (with blocking edges)
 - `spec_invalidated_count: <0|1|2>` (persisted across `【auto-resume: ...】` turns to enforce the 2-rollback anti-thrashing guardrail)
@@ -102,9 +102,9 @@ Trigger thresholds, clean-boundary gating (`0` active background subagents), bar
 
 ## 5. Standardized Internal Subagent-Relay Artifact (`subagent-relay`, Zero Repo Pollution)
 
-> **Strict Boundary**: This section applies **only** to internal Commander ↔ subagent bounded-context relay (`subagent-relay`). Whenever the **user** initiates a cross-session handoff ("handoff", "hand off", "pass to the next agent"), do **not** use local `~/.cache/autopilot/` files—immediately switch to `.agents/skills/handoff/SKILL.md` (PR-first handoff + PR/Issue comment + 3–5 line baton-pass prompt) and do **not** emit `【auto-resume: ...】`.
+> **Strict Boundary**: This section applies **only** to internal Commander ↔ subagent bounded-context relay (`subagent-relay`). Whenever the **user** initiates a cross-session handoff ("handoff", "hand off", "pass to the next agent"), do **not** use local `~/.cache/go/` files—immediately switch to `.agents/skills/handoff/SKILL.md` (PR-first handoff + PR/Issue comment + 3–5 line baton-pass prompt) and do **not** emit `【auto-resume: ...】`.
 
-Write internal `subagent-relay` notes, review reports, and research notes that need cross-subagent consumption to a shared persistent directory outside the tracked repository workspace (e.g., `~/workspace/.agent-tmp/<spec>/` or `~/.cache/autopilot/<run-slug>/`; `%LOCALAPPDATA%\autopilot\<run-slug>\` on Windows — zero repo pollution) or post them directly as a Draft PR / Issue comment and pass the URL, ensuring every successor across isolated containers/sandboxes can read them reliably (avoiding container-local `/tmp/*.md` broken links); strip all secrets/tokens.
+Write internal `subagent-relay` notes, review reports, and research notes that need cross-subagent consumption to a shared persistent directory outside the tracked repository workspace (e.g., `~/workspace/.agent-tmp/<spec>/` or `~/.cache/go/<run-slug>/`; `%LOCALAPPDATA%\go\<run-slug>\` on Windows — zero repo pollution) or post them directly as a Draft PR / Issue comment and pass the URL, ensuring every successor across isolated containers/sandboxes can read them reliably (avoiding container-local `/tmp/*.md` broken links); strip all secrets/tokens.
 
 ```markdown
 # Subagent Relay: <task / ticket / repo name>
@@ -141,11 +141,11 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 - **主上下文严禁（零亲自动手红线）**：直接读源码（无论长短，含为回答 `Griller` 读源码）、修改任何仓库文件、亲自执行任何 `git` / `gh` / `devbox` / `cargo` / `node` / 测试 / 静态检查 / 扫描脚本（哪怕是 A 档或极小顺手检查）、在主上下文直接撰写 `wayfinder:map`/Spec/工单、在派单提示词中复述技能细则、在主循环排错，或亲自下场手解 PR 合并冲突——全部仓库读写、git、PR/Issue 运维、热机租约、验证、规划与编码工作一律委派给有界上下文子 Agent。
 - **子 → 主汇报精炼度硬约束与固定 5 态回执协议（双向薄主控）**：
   - **硬长度红线（≤ 15 行）**：除**唯一两类结构化对话豁免**——① `Planner` 的单次合批反向请示（测试接缝 + Spec 7 节骨架 + 拟拆工单表）与 ② `Griller` 的对抗拷打轮次（每轮 3–5 题 + 源码实证 + 推荐选项）——外，所有子代理返回 Commander 的最终消息**严格不超过 15 行**（精简要点或紧凑表格）。
-  - **详细产物外置指针**：`Scout`/`Researcher`、`Evaluator`、`QA Shard Inspector`、`Prototyper`、`Reviewer`、`Implementer`、`Merger`、`Fixer`、`Downstream Propagator` 的完整排查日志、评估报告、审查清单或 diff 分析一律落盘至 `~/.cache/autopilot/<run-slug>/`（Windows 为 `%LOCALAPPDATA%\autopilot\<run-slug>\`；跨回合持久化、零仓库污染）或 PR/Issue 评论，返回 Commander 的最终消息仅保留结构化回执与路径/URL 指针。
+  - **详细产物外置指针**：`Scout`/`Researcher`、`Evaluator`、`QA Shard Inspector`、`Prototyper`、`Reviewer`、`Implementer`、`Merger`、`Fixer`、`Downstream Propagator` 的完整排查日志、评估报告、审查清单或 diff 分析一律落盘至 `~/.cache/go/<run-slug>/`（Windows 为 `%LOCALAPPDATA%\go\<run-slug>\`；跨回合持久化、零仓库污染）或 PR/Issue 评论，返回 Commander 的最终消息仅保留结构化回执与路径/URL 指针。
   - **固定 5 态回执枚举**：
     - `OK`：任务完成且验收通过；
     - `NEED_DECISION`：执行中遇未决边界/歧义，发起反向请示；
-    - `HANDOFF`：命中内部 `subagent-relay` 事中接力阈值，已按规范落盘接力文件至 `~/.cache/autopilot/<run-slug>/` 待换新槽位接力（仅限内部子代理接力，严禁与用户主动 `.agents/skills/handoff/SKILL.md` 混用）；
+    - `HANDOFF`：命中内部 `subagent-relay` 事中接力阈值，已按规范落盘接力文件至 `~/.cache/go/<run-slug>/` 待换新槽位接力（仅限内部子代理接力，严禁与用户主动 `.agents/skills/handoff/SKILL.md` 混用）；
     - `SPEC_INVALIDATED`：一手代码实证推翻 Spec 核心前提或并行契约，触发计划级硬回退；
     - `BLOCKED`：命中外部硬阻断或安全红线。
   - **固定回执字段**：状态码（`OK | NEED_DECISION | HANDOFF | SPEC_INVALIDATED | BLOCKED`）、以**纯文本标识符**书写的 Commit/PR/Issue 指针（如 `owner/repo#2132`，严禁使用可能被平台链接改写器损坏为 `[invalid URL]` 的 Markdown 链接语法 `[#2132](...)`）、验证结果一句话、阻塞或需决策点（无则省略）、详细产物/交接落盘路径或纯文本 URL。向 GitHub 写入含反引号的 Markdown（PR/Issue 正文或评论）时，一律使用单引号 heredoc（`cat <<'EOF'`），防止反引号被 Shell 展开。视觉收口阶段涉及 `user-attachments` 媒体链接时，Commander 必须直接从磁盘 `visual-evidence.md` 文件或原始 `visual-attach` CLI stdout 读取裸 URL 作为唯一真源（严禁从子代理自然语言回执复制链接）。
@@ -159,7 +159,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 
 | 角色 | 职责边界 | 隔离方式 |
 | :--- | :--- | :--- |
-| **Scout / Researcher（侦察/调研）** | 读取仓库规范、问题路径、CI/拓扑或一手官方文档（按独立模块/维度/仓库并发派发 1–4 个），沉淀精简带引用的 Markdown 笔记 | 只读 / `~/.cache/autopilot/<run-slug>/` 笔记 |
+| **Scout / Researcher（侦察/调研）** | 读取仓库规范、问题路径、CI/拓扑或一手官方文档（按独立模块/维度/仓库并发派发 1–4 个），沉淀精简带引用的 Markdown 笔记 | 只读 / `~/.cache/go/<run-slug>/` 笔记 |
 | **Griller（对抗拷打官）** | 首步自读 `grilling` / `grill-with-docs`，以严苛 Staff Engineer 视角每轮打包向 Commander 抛出 3–5 个最尖锐未决问题（严禁逐题单问），经 `send_message` 最多 2–3 轮收敛至 `GRILL_CONVERGED` 并产出《拷打裁决纪要》 | 只读全新上下文（严禁与 `Planner` 混用） |
 | **Evaluator（独立评估官）** | **条件触发**（仅当存在未决后续建议或 ADR 冲突时拉起）：评估建议及冲突 ADR 是否值得修订/替代，输出三向裁决（直接采纳实施 / 驳回舍弃 / 仅真正大规模或颠覆核心定位者留给人类参考） | 只读全新上下文 |
 | **QA Shard Inspector（QA 分片巡检员）** | 首步自读 `qa-accept`，在隔离 worktree/验证环境中执行 1 个 QA 批次（总计 3–5 批；无硬件冲突的静态/逻辑/无头/独立云端批次并发执行，仅争抢共享物理显卡/本机 Dagu 批次串行），回传结构化缺陷实证 | 独立 QA worktree / DAG |
@@ -186,7 +186,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
   - **默认短生命周期全新子代理与职责拆薄（杜绝百步上下文滚雪球）**：严禁把「改代码 + 多轮热机 `sync-exec` 编译/排错 + 冲突 rebase + PR 合并」全塞进同一个 100+ 步重型子代理。将**编码（`Implementer`）**、**热机验证（`Verifier`）**与**PR 变基/合并（`Merger`）**彻底拆开，默认 **1 张工单 / 1 轮验证 / 1 轮修复 = 1 个全新上下文**：
     - **默认 `send_message` 槽位复用规则**：以下三类场景默认通过 `send_message` 复用同角色既有槽位：(a) 同 PR 多轮 `Fixer` 修复，(b) 同 PR 多轮 `Verifier` 验证（≤ 3 轮 `sync-exec`），(c) 同仓库线性依赖切片（`[1/2] -> [2/2]`）；
     - `Implementer`：**1 张工单 = 1 个全新上下文**（完成本单代码/PR 即退休；同仓库线性依赖切片 `[1/2] -> [2/2]` 或对本人当前 PR 做轻量 `rebase`/补测时默认经 `send_message` 复用）；
-    - `Verifier`（热机验证）：**同 PR 多轮默认经 `send_message` 复用，单个全新上下文硬上限 ≤ 3 轮 `sync-exec` 往返**；超限未收敛即落盘精简失败摘要至 `~/.cache/autopilot/<run-slug>/` 并换新上下文接力；
+    - `Verifier`（热机验证）：**同 PR 多轮默认经 `send_message` 复用，单个全新上下文硬上限 ≤ 3 轮 `sync-exec` 往返**；超限未收敛即落盘精简失败摘要至 `~/.cache/go/<run-slug>/` 并换新上下文接力；
     - `Fixer`：**同 PR 多轮审查/CI 修复与轻量 `rebase`/补测默认经 `send_message` 复用**（直至本 PR 合并或命中强制接力触发线后退休）；
     - `QA Shard Inspector`：连续完成 **≤ 2 个轻量 QA 分片批次**后退休（若单批触发深度排错或大日志则 `1/1` 即退）；
     - 每波常规并发槽位目标 **4–5 个**（如 `Worker-1..5`）——凡本波有 2–5 个独立任务，一律同回合并发全部派发，不人为拆成串行。
@@ -218,7 +218,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
   - **高并发主干 `git merge-tree` 毫秒级冲突预判闭环**：触发终检或执行合并前，先运行 `git fetch origin <base> && git merge-tree --write-tree origin/<base> HEAD` 并检查输出是否包含 `CONFLICT`（**严禁**把任意非零退出码直接误判为合并冲突）做毫秒级冲突预判；若输出含 `CONFLICT`，先变基对齐再跑唯一一次极速复验并立即合并，避免白跑重型终检。
   - **纯指针派单**：只传 Issue 号、文件路径与行号范围，严禁在子代理提示词里内联整篇 Spec 或大段源码。
 - **计划级硬伤硬回退（`SPEC_INVALIDATED`）与波次挂起流程**：
-  1. 当一手代码实证推翻 Spec 核心前提、外部 API/类型不变量或并行工单文件/接口边界（二分边界见 `references/decision-and-evidence.md` 第 4 节）时，`Implementer` 必须立即停手（严禁就地魔改或静默绕过 Spec），将代码实证与失效前提落盘 `~/.cache/autopilot/<run-slug>/`，并回传 `≤ 15` 行 `SPEC_INVALIDATED` 精炼回执。
+  1. 当一手代码实证推翻 Spec 核心前提、外部 API/类型不变量或并行工单文件/接口边界（二分边界见 `references/decision-and-evidence.md` 第 4 节）时，`Implementer` 必须立即停手（严禁就地魔改或静默绕过 Spec），将代码实证与失效前提落盘 `~/.cache/go/<run-slug>/`，并回传 `≤ 15` 行 `SPEC_INVALIDATED` 精炼回执。
   2. Commander 复核属实后**挂起本波新派单**：同波无冲突的独立在途槽位可等收口，受失效契约污染的在途槽位立即停止合并。
   3. Commander 退回阶段 1：视严重度派发全新 `Griller`（方向重裁）+ 全新 `Planner` **原地修订** Spec（同步更新 `## 实现决策` 及其 `### 已否决方案及原因`）与受影响工单。
   4. **工单与 `verify-spec` 一致性纪律（不改 `gh-issue-ops.mjs`）**：受影响的未完工子单优先**原地改写**标题/正文/阻塞边以维持分母 `N` 不变；确需新增子单时，由 `Planner` 在单次聚合脚本中批量重编号所有挂链子单的 `[i/N]`（满足 `N == subIssues.length`），对彻底作废的子单标记 `Done`、注明“已被修订替代”并保留 `--assignee @me`；最后重跑 `gh-issue-ops.mjs verify-spec` 验绿。
@@ -226,7 +226,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 
 ## 4. 外置检查点字段清单（波次边界续跑）
 
-软预算触发线、零活跃子代理边界、末行二态哨兵（`【自动续跑：<步骤指纹>】` / `【自动托管完成】`）及看门狗契约见 `go/SKILL.md`。外置检查点写入主 Spec Issue 评论或 `~/.cache/autopilot/<run-slug>/checkpoint.md`，必须包含以下字段：
+软预算触发线、零活跃子代理边界、末行二态哨兵（`【自动续跑：<步骤指纹>】` / `【自动托管完成】`）及看门狗契约见 `go/SKILL.md`。外置检查点写入主 Spec Issue 评论或 `~/.cache/go/<run-slug>/checkpoint.md`，必须包含以下字段：
 - 主 Spec 编号、已合并 PR 与已关工单列表
 - 下一波待派工单及阻塞关系
 - `spec_invalidated_count: <0|1|2>`（随 `【自动续跑：...】` 跨回合持久化，强制落实 2 次防抖动上限）
@@ -235,9 +235,9 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 
 ## 5. 标准化内部子代理接力载体（`subagent-relay`，零仓库污染）
 
-> **严格边界**：本节**仅适用于** Commander ↔ 内部子代理之间的有界上下文接力（`subagent-relay`）。每当**用户主动要求跨会话交接**（如“交接 / 开始交接 / handoff / 让下一个 agent 接手”）时，**严禁**走本地 `~/.cache/autopilot/` 落盘——必须立即中断并执行 `.agents/skills/handoff/SKILL.md`（PR 优先 + PR/Issue 评论 + 3–5 行接棒提示词），且完成后**禁止**输出 `【自动续跑：...】`。
+> **严格边界**：本节**仅适用于** Commander ↔ 内部子代理之间的有界上下文接力（`subagent-relay`）。每当**用户主动要求跨会话交接**（如“交接 / 开始交接 / handoff / 让下一个 agent 接手”）时，**严禁**走本地 `~/.cache/go/` 落盘——必须立即中断并执行 `.agents/skills/handoff/SKILL.md`（PR 优先 + PR/Issue 评论 + 3–5 行接棒提示词），且完成后**禁止**输出 `【自动续跑：...】`。
 
-需要跨子代理消费的内部 `subagent-relay` 接力笔记、审查清单与调研报告，优先写入共享持久化、仓库工作区外的统一临时目录（如 `~/workspace/.agent-tmp/<spec>/` 或 `~/.cache/autopilot/<run-slug>/`；Windows 为 `%LOCALAPPDATA%\autopilot\<run-slug>\`，零仓库污染），或直接作为 Draft PR / Issue 评论发布并传递 URL，确保独立容器/沙箱内的继任者稳定可读（避免独立容器 `/tmp/*.md` 跨沙箱断链），并严格脱敏（零 Token/密钥）：
+需要跨子代理消费的内部 `subagent-relay` 接力笔记、审查清单与调研报告，优先写入共享持久化、仓库工作区外的统一临时目录（如 `~/workspace/.agent-tmp/<spec>/` 或 `~/.cache/go/<run-slug>/`；Windows 为 `%LOCALAPPDATA%\go\<run-slug>\`，零仓库污染），或直接作为 Draft PR / Issue 评论发布并传递 URL，确保独立容器/沙箱内的继任者稳定可读（避免独立容器 `/tmp/*.md` 跨沙箱断链），并严格脱敏（零 Token/密钥）：
 
 ```markdown
 # Subagent Relay: <任务 / 工单 / 仓库名>

@@ -133,7 +133,7 @@ User invokes with a map (URL or number). A ticket is **optional**: without one, 
 
 The user may run unblocked tickets in parallel, so expect other sessions to be editing the tracker concurrently.
 
-## Autopilot Non-Stop Relay Override Contract
+## /go Non-Stop Relay Override Contract
 
 All HITL, charting-stop, and one-ticket-per-session rules above remain strictly active for manual `/wayfinder` invocations. When invoked under **`go` (Tier C)**, the following **4 stop points are automatically lifted**:
 1. **"Plan, don't do"** — Once fog clears, immediately continue into execution instead of stopping at the edge of the map.
@@ -270,7 +270,7 @@ Wayfinder 默认是**规划**：每张工单解决一个决策；当道路彻底
 
 用户可能会并行推进互不阻塞的工单，因此要预料到同一时间可能有其他会话也在并发修改 tracker。
 
-## Autopilot 全自动接力覆写契约
+## /go 全自动接力覆写契约
 
 手动调用 `/wayfinder` 时，上文全部 HITL、制图后停下与单会话限解一单规则保持原样生效。当由 **`go`（C 档）**调用时，以下 **4 处停步点自动解除**：
 1. **“只做规划，不直接施工”**——迷雾清零后立即转入实现，不停在地图边缘；

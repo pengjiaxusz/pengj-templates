@@ -433,7 +433,7 @@ test("classifyIssue classifies stale issues with managed label, assignee, or act
     );
     assert.equal(res.bucket, "P2_stalled_wip", `Label ${label} should produce P2_stalled_wip`);
     assert.equal(res.reason, "stalled_engineering_issue");
-    assert.equal(res.suggestedAction, "resume_or_close_via_autopilot");
+    assert.equal(res.suggestedAction, "resume_or_close_via_go");
   }
 
   // Assignee (string or object)
