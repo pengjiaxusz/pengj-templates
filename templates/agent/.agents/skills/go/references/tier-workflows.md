@@ -18,8 +18,8 @@ When entering **Tier C** (high fog / major architectural uncertainty), `go` over
 When entering **Tier Q** (`/go /qa-accept` or `/qa-accept --auto`):
 
 1. Follow `qa-accept`'s 5-stage orchestration skeleton and Physical GPU Machine zero-damage safety redlines (isolated worktree, shared `CARGO_TARGET_DIR` + `bque`, no `sccache` on Windows shared target, Physical GPU Machine vs Cloud Desktop Live DevBox Lavapipe auto-routing).
-2. Partition verification into **3–5 serial QA batches** dispatched to bounded **QA Shard Subagents** so the main context stays ultra-thin.
-3. **Single Draft Spec Accumulation (Zero Scattered Bare Issues)**: On the first confirmed defect, open exactly **1** `Backlog` draft `spec` Issue (`gh-issue-ops.mjs create-issue --draft`, `spec(<scope>): ...`), and append every subsequent batch's defect evidence in place to that same draft `spec` (validated with `verify-issue --draft`).
+2. Partition verification into **3–5 QA batches** dispatched to bounded **QA Shard Subagents** so the main context stays ultra-thin: **dispatch conflict-free batches (static/logic/headless or independent cloud workers) concurrently in parallel**, and serialize ONLY batches contending on the same shared physical GPU or local Dagu runner.
+3. **Single Draft Spec Accumulation (Zero Scattered Bare Issues, Delegated to `Integrator / Ops` or `Planner`)**: On the first confirmed defect, delegate `Integrator / Ops` (or `Planner`) to open exactly **1** `Backlog` draft `spec` Issue (`gh-issue-ops.mjs create-issue --draft`, `spec(<scope>): ...`) and append every subsequent batch's defect evidence in place (validated with `verify-issue --draft`)—never run `gh` directly in Commander.
 4. After all batches complete, run **Adversarial Dual-Agent Grill** against the accumulated draft `spec` to lock root-cause grouping, non-overlapping file boundaries, and acceptance gates, then dispatch a fresh **Planner** (isolated from `Griller`'s slot) to finalize `to-spec` + `to-tickets` via single-batch Reverse Check-in and pass `verify-spec` (without `--draft`).
 5. **Post-Merge Final QA Verification & Watermark Advancement**: After all fix PRs merge to the default branch, run a final verification pass (reusing a completed QA/Verifier slot via `send_message` to conserve subagent slots), clean up temporary worktrees/DAGs, and advance the QA watermark only on 100% green verification.
 
@@ -55,8 +55,8 @@ When entering **Tier Q** (`/go /qa-accept` or `/qa-accept --auto`):
 进入 **Q 档**（`/go /qa-accept` 或 `/qa-accept --auto`）时：
 
 1. 严格执行 `qa-accept` 的 5 段式编排骨架与物理显卡实机零破坏安全红线（隔离 worktree、共享 `CARGO_TARGET_DIR` + `bque` 排队、Windows 共享 target 禁 `sccache`、物理显卡实机 GPU 与云端桌面热机 Lavapipe 自动切换）。
-2. 将验收范围切分为 **3–5 个串行批次**，逐批派发有界 **QA 分片子 Agent** 执行，主上下文保持极薄。
-3. **唯一草稿 Spec 原地归集（禁零散裸 Issue）**：首次发现缺陷时建立**唯一 1 份 `Backlog` 草稿 `spec` Issue**（`gh-issue-ops.mjs create-issue --draft`，`spec(<scope>): ...`），后续每批发现的缺陷与日志/截图证据原地追加至该草稿 `spec`（归集期用 `verify-issue --draft` 校验）。
+2. 将验收范围切分为 **3–5 个批次**派发给有界 **QA 分片子 Agent**，主上下文保持极薄：**无硬件争抢的批次（静态/逻辑/无头或独立云端热机）同回合并发执行**，仅争抢同一台物理显卡或本机 Dagu 节点的重型批次串行排队。
+3. **唯一草稿 Spec 原地归集（禁零散裸 Issue，委派 `Integrator / Ops` / `Planner` 执行）**：首次发现缺陷时委派 `Integrator / Ops`（或 `Planner`）建立**唯一 1 份 `Backlog` 草稿 `spec` Issue**（`gh-issue-ops.mjs create-issue --draft`，`spec(<scope>): ...`），后续每批发现的缺陷与日志/截图证据原地追加至该草稿 `spec`（归集期用 `verify-issue --draft` 校验）——严禁在 Commander 主上下文直接调 `gh`。
 4. 全部批次巡检完成后，对归集完成的草稿 `spec` 执行**对抗式双代理 Grill**，锁死根因聚类、无冲突文件边界与验收门禁，随后派发全新 **Planner**（严禁复用 `Griller` 槽位）经单次合批反向请示完成 `to-spec` 定稿与 `to-tickets` 拆单（不带 `--draft` 通过 `verify-spec`）。
 5. **合后终验与水位线推进**：全部修复 PR 合并进默认分支后，执行合后终验（优先通过 `send_message` 复用已完成槽位以节约会话额度），清理临时 worktree/DAG，确认 100% 绿灯后再推进 QA 水位线。
 

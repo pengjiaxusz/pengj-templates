@@ -4,7 +4,7 @@
 ## 1. Evidence-First Mandate (No Research, No Opinion)
 
 Never rely on intuition, memory, or "it probably works" for any engineering judgment:
-- **Codebase facts**: Verify actual call sites, types, configs, and CI workflows by reading the files before proposing changes.
+- **Codebase facts**: Verify actual call sites, types, configs, and CI workflows via fresh read-only **`Scout / Researcher` subagents** (parallelized by module/dimension; Commander never reads source files directly).
 - **External facts**: Consult primary documentation, specs, or upstream source code via a fresh **Researcher subagent** (following `research` conventions).
 - **Comparative tradeoffs**: Whenever ≥2 viable designs compete on performance, memory footprint, compile time, API ergonomics, or edge-case behavior, **do not pick by gut feel**—run an executable prototype or benchmark first.
 
@@ -42,7 +42,7 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
 - **Direct Fixing of Discovered Pre-Existing & Non-Target Issues (Never Report-Only)**:
   - **Hard Mandate**: Any pre-existing defect, baseline test failure, toolchain/IPC blocker, or upstream/subrepo issue uncovered during investigation, testing, review, or inspection **must be root-caused, fixed, verified green, and merged into its default branch**.
   - **Zero Excuses for Skipping**: It is strictly forbidden to report a discovered problem without fixing it under excuses such as *"pre-existing on `main`"*, *"unrelated to this change"*, or *"deferred to a follow-up ticket"*.
-  1. **Simple / Local Issues**: Fix them directly in-flight (in the current branch or a clean companion commit) and verify green rather than deferring to backlog.
+  1. **Simple / Local Issues**: The **active executing subagent (`Implementer` / `Fixer`)**—or a freshly dispatched `Fixer`—fixes them directly in-flight (in the current branch or a clean companion commit) and verifies green rather than deferring to backlog (Commander NEVER edits files directly).
   2. **Complex, Multi-Slice, or Upstream/Subrepo Issues**: Fold into the active Spec (or dispatch `Planner` to open a compliant upstream Spec + Ticket via `to-spec` → `to-tickets`, verified via `gh-issue-ops.mjs verify-issue` / `verify-spec`) and dispatch a fresh bounded subagent to root-cause, fix, verify green, merge into the default branch, and close as `Done`. When the root cause lives in an upstream/subrepo, follow strict one-way isolation (fix and merge the upstream repo without leaking downstream context, then sync the parent repo pointer).
   3. **Commander-Owned Follow-up Suggestions & Autonomous ADR Re-Evaluation (3-Way Triage)**: Any follow-up suggestion or non-defect improvement is **Commander-owned by default, NOT a human-facing TODO**. Never dump routine improvements into Phase 4 and emit `【auto-finished】`. Dispatch a fresh-context **Evaluator subagent** to triage every candidate into one of three buckets:
      - **Adopt & Execute Now (Before `【auto-finished】`)**: Valuable improvements of normal/moderate scale that do not overturn core product identity—implement, verify green, and merge into the default branch. If a candidate conflicts with an existing **ADR**, the Evaluator subagent autonomously assesses whether that ADR is outdated or worth superseding/amending (human involvement is **not** required for routine architectural ADR evolution); if warranted, supersede/update the ADR alongside the code change.
@@ -72,7 +72,7 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
 ## 1. 实证先行律（无调研无发言权）
 
 所有工程判断严禁凭感觉、凭旧记忆或“大概率可以”拍板：
-- **代码事实**：提出改动前必须实读调用点、类型定义、配置与 CI 工作流，杜绝臆测。
+- **代码事实**：提出改动前必须通过全新只读 **`Scout / Researcher` 子代理**（按模块/维度并发）实读调用点、类型定义、配置与 CI 工作流，杜绝臆测（Commander 严禁亲自读源码）。
 - **外部事实**：涉及第三方库、编译器、系统 API 或协议规范时，派全新 **调研子 Agent（Researcher）** 查阅一手官方文档或源码并留存来源指针。
 - **方案博弈**：凡存在 ≥2 个可行方案且涉及性能、内存、编译耗时、接口演进或边界行为优劣对比时，**严禁纸上谈兵**，必须先做可执行原型或基准测试拿数据。
 
@@ -110,7 +110,7 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
 - **既有问题与非目标缺陷直接根治（严禁只报不修）**：
   - **硬性铁律**：排查、测试、审查或巡检过程中顺路发现的**任何既有缺陷、基线测试红灯、工具链/IPC 阻断或上游子仓库问题，一律直接根治并验绿合入默认分支**。
   - **严禁借口搁置**：**严禁以“属于 `main` 既有问题 / 与本次改动无关 / 留待后续工单”为由只汇报不修复**或推入 Backlog 吃灰。
-  1. **简单/局部问题**：顺路发现的非目标小缺陷、过时配置或明显错误，**直接一并顺手修掉并验绿**，不推给 Backlog。
+  1. **简单/局部问题**：顺路发现的非目标小缺陷、过时配置或明显错误，由**当前执行子代理（`Implementer` / `Fixer`）**或新派 `Fixer` **直接一并顺手修掉并验绿**，不推给 Backlog（Commander 严禁亲自下场改码）。
   2. **复杂/跨模块或上游子仓库问题**：超出单步顺手修复范围的既有缺陷、基线红灯、工具链/IPC 阻断或上游子仓库问题，归集进当前主 Spec（或派发 `Planner` 在上游仓按 `to-spec` → `to-tickets` 建规范 Spec/工单，经 `gh-issue-ops.mjs verify-issue` / `verify-spec` 校验）并派发全新有界子 Agent 彻底根治、验绿、合并进默认分支并关闭为 `Done`；涉及上游子仓库时严格按单向隔离先修合子仓（不泄漏父仓信息），再同步更新父仓指针。
   3. **后续建议归主代理自评与 ADR 自主复审（三向分流铁律）**：执行中出现的任何后续建议或非缺陷改进，默认全部归属**主代理（Commander）自主决策，绝非给人类用户的待办**；严禁未经评估直接列为“后续建议”并输出 `【自动托管完成】`。必须派发全新上下文 **Evaluator（独立评估子代理）** 执行三向分流：
      - **值得做 → 直接做完再 `【自动托管完成】`**：凡收益明确且未颠覆项目核心定位的中小/常规改进，直接排入实现、验绿并合并进默认分支。若评估中撞上既有 **ADR** 规定，**无需人类介入**，直接由子代理评估该 ADR 是否值得修订或替代——确有充分实证收益的常规演进，直接同步更新/替代 ADR 并落地代码。
