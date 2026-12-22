@@ -490,9 +490,9 @@ fn migration_system_templates_render_and_pass_bilingual_audit() {
         assert!(subrepo_skill.contains("dependency-migrate"));
         assert!(subrepo_skill.contains(".pengj-templates/migrations.toml"));
 
-        let autopilot_skill = std::fs::read_to_string(proj.join(".agents/skills/go/SKILL.md"))
+        let go_skill = std::fs::read_to_string(proj.join(".agents/skills/go/SKILL.md"))
             .expect("应生成 go 技能");
-        assert!(autopilot_skill.contains("discover-dependents.mjs --upstream"));
+        assert!(go_skill.contains("discover-dependents.mjs --upstream"));
 
         let topology_ref = std::fs::read_to_string(
             proj.join(".agents/skills/go/references/cross-repo-topology.md"),
