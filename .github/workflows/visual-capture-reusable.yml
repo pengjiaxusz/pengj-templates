@@ -1,4 +1,4 @@
-name: visual-capture-reusable
+name: 实况视觉采集（可复用）
 
 # 可复用工作流：免编译、可扩展多平台的实况视觉采集流水线（ADR 0016）。
 # - 永不从零编译：直接下载已有 Release 资产或预编译产物并校验 SHA256SUMS.txt，

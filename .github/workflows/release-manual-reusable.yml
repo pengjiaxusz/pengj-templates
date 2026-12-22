@@ -1,4 +1,4 @@
-name: release-manual-reusable
+name: 手动发版流水线（可复用）
 
 # 可复用工作流：纯手动触发的跨平台 Rust 发版流水线（仅支持 workflow_call，不建 Release PR，直接按 Git Tag 发布）。
 #

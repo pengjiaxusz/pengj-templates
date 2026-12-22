@@ -1,4 +1,4 @@
-name: live-desktop-reusable
+name: 云端热机池与交互桌面（可复用）
 
 # 可复用工作流：跨平台云端热机池（Live DevBox Pool）与按需交互桌面会话。
 # 支持 Linux（ubuntu-24.04：无头快编默认 / 可选 Xvfb+openbox+Lavapipe 桌面）与 Windows（windows-2025：纯编译 / Lavapipe+VDD 双屏桌面），

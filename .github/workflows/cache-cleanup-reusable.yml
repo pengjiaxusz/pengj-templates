@@ -1,4 +1,4 @@
-name: cache-cleanup-reusable
+name: 清理过期 CI 缓存（可复用）
 
 # 可复用工作流：清理过期 PR 缓存并对超过 7 天未访问的废弃前缀与 sccache 缓存执行 TTL 淘汰。
 #

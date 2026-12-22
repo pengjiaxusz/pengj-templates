@@ -1,4 +1,4 @@
-name: scheduled-full-sweep-reusable
+name: 定时全量巡检（可复用）
 
 # 可复用工作流：高频定时全量巡检（Scheduled Full Sweep）。
 # - 默认每 30 分钟由下游仓库定时触发；先在 5 秒轻量哨兵中比对默认分支 HEAD 与绿灯水位线 `CI_FULL_GREEN_SHA`。

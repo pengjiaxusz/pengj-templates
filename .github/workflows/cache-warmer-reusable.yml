@@ -1,4 +1,4 @@
-name: cache-warmer-reusable
+name: 依赖基线预热（可复用）
 
 # 可复用工作流：纯 GitHub 免费公共依赖基线预热器（Cache Warmer）。
 # 支持 Linux（ubuntu-24.04）与 Windows（windows-2025），锁定 Rust 工具链，

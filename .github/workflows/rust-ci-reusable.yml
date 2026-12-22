@@ -1,4 +1,4 @@
-name: rust-ci-reusable
+name: Rust 工作区 CI（可复用）
 
 # 可复用工作流：Rust 声明式测试分区 CI（支持反向依赖剪枝、双层缓存、R2/S3 sccache、分片并发与定向调试重跑）。
 #

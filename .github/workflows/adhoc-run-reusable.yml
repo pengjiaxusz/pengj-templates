@@ -1,4 +1,4 @@
-name: adhoc-run-reusable
+name: 临时命令运行（可复用）
 
 # 可复用工作流：公开仓轻量 Ad-hoc / Prototype 临时远程执行（只读复用主干缓存，零凭证落盘，安全产物回传）。
 #
