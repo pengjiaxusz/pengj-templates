@@ -1116,4 +1116,58 @@ name = "Settings"
     assert.match(s2.editedByNumber["701"], /No active visual anomalies detected\./);
   });
 });
+test("--ci-report pairs matching light and dark captures into side-by-side table on single-platform boards", () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), "visual-board-theme-"));
+  const manifestPath = join(tmpDir, "visual-manifest.toml");
+  const reportPath = join(tmpDir, "publish-report.json");
+  writeFileSync(
+    manifestPath,
+    [
+      'schema_version = 2',
+      'platforms = ["windows"]',
+      'themes = ["light", "dark"]',
+      '',
+      '[visual_status]',
+      'mode = "hub-and-boards"',
+      '',
+      '[[visual_boards]]',
+      'id = "installer-wizard"',
+      'name = "Wizard Core"',
+    ].join("\n"),
+    "utf8",
+  );
+  const lightUrl = "https://github.com/user-attachments/assets/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const darkUrl = "https://github.com/user-attachments/assets/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  writeFileSync(
+    reportPath,
+    JSON.stringify({
+      repo: "example/app",
+      manifest: manifestPath,
+      platforms: ["windows"],
+      reports: [
+        {
+          platform: "windows",
+          board_id: "installer-wizard",
+          board_name: "Wizard Core",
+          status: "ok",
+          issues: [],
+          media: [
+            { kind: "image", file: "welcome_light.webp" },
+            { kind: "image", file: "welcome_dark.webp" },
+          ],
+        },
+      ],
+      attachments: {
+        "windows/installer-wizard/welcome_light.webp": lightUrl,
+        "windows/installer-wizard/welcome_dark.webp": darkUrl,
+      },
+    }),
+    "utf8",
+  );
 
+  const res = spawnSync(process.execPath, [SCRIPT_PATH, "--manifest", manifestPath, "--ci-report", reportPath, "--lang", "zh", "--dry-run"], { encoding: "utf8" });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /\| 浅色（Light） \| 深色（Dark） \|/);
+  assert.ok(res.stdout.includes(lightUrl), "should include light image URL");
+  assert.ok(res.stdout.includes(darkUrl), "should include dark image URL");
+});
