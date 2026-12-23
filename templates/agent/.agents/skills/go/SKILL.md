@@ -32,6 +32,7 @@ One explicit invocation takes a raw pain point, goal, or `/qa-accept` sweep all 
    - **Parallel-First, Never Serialize to Save Slots**: Whenever a wave has >= 2 independent read-only tasks, file-disjoint implementation tickets, review dimensions, or same-layer downstream repos, dispatch **all of them concurrently in the same turn** (and collect via concurrent `conversations:read`). If approaching the per-turn subagent soft cap (~8–9 subagents), cleanly close the current wave, persist the checkpoint, and emit `【auto-resume: <step_fingerprint>】` to continue parallelizing in a fresh turn—**never** collapse parallel work into serial or hands-on Commander execution just to conserve slots.
    - **Batching-First inside `Planner` & `Integrator / Ops`**: Spec/ticket publication and wave PR merge + `MERGED` verify + issue closure MUST run inside **`Planner` or `Integrator / Ops` subagents** via **one `set -e` aggregate script** (never serial `gh` calls and never in Commander's main context).
    - **Cross-Skill Slot Isolation & Mandatory Pre-Push Rebase**: Never share slots across roles (especially `Griller` vs `Planner`). Implementer/Fixer MUST `git fetch && git rebase` onto target branch tip before `git push`.
+   - **Mandatory UI Skill Auto-Mount, Clean-Room Refactor & Non-Blocking `ui-gap` Escalation**: Whenever a task touches UI paths (e.g., matches `.github/visual-manifest.toml` `ui_paths`) or targets UI layout/design/refactoring, Commander MUST include the matched `ui-design` (plus any enabled framework design skill such as `unbound-ui-design`) in `Griller`, `Planner`, `Implementer`, and `Reviewer` pointer dispatches. Route page/app UI overhauls through `.agents/skills/ui-refactor/SKILL.md` (clean-room `Intent Extractor` -> `Prototyper` -> `UX Critic` -> `Feasibility Mapper` -> `Implementer` -> `Parity QA`). Under `/go`, **never** hard-block on `🔴` beyond-framework styling: enforce strict standard-widget fallback (zero unauthorized custom styling), open an async `ui-gap` (`ready-for-human`) Issue with side-by-side HTML vs. fallback screenshots, and list those `ui-gap` Issues in Phase 4. Whenever recurring UI defects (S0/S1 or `>= 2` occurrences) or direct human UI critiques surface, dispatch an independent fresh-context **`Skill Evolver`** (`ui-skill-evolver/SKILL.md`) with a `<= 10`-line Lesson Payload to evolve upstream templates and hot-sync the active workspace.
    - **File-Overlap Bundling (Not Coarse Crate Collapse)**: Bundle micro-edits into 1 ticket ONLY when they touch overlapping files, the same `giant_file_locks`, or the same config file; fold pure ADR/`GLOSSARY.md` closure into the final implementation ticket. Do **not** merge independent file-disjoint modules inside the same crate into a single serial ticket when parallel Implementers can write them concurrently.
 
 ## Autonomous Override Contract (Subagent Self-Read & Reverse Check-in)
@@ -97,7 +98,7 @@ Write for a human teammate checking back in—not an engineering audit log. The 
 1. **Lead with Plain-Language Outcome (1–2 sentences)**: State directly in everyday language what real problem was solved or what feature now works—**never** open with only issue/PR numbers or abstract wrap-up phrasing like *"Completed final closure of #123"*.
 2. **Human-Readable Highlights (3–5 short bullets)**: Describe what visibly changed, what now works better, or what bug stopped happening from the user/product perspective; avoid heavy internal jargon and explain any unavoidable concept in plain words.
    - Whenever `Evaluator` reviewed follow-up suggestions or ADRs, summarize in 1–2 plain lines: **what was evaluated -> adopted or dropped -> what changed**.
-   - If downstream repos were updated, state which ones and why in 1 plain line; if anything genuinely needs human attention or a core-positioning decision, call it out clearly (omit if none).
+   - If downstream repos were updated, state which ones and why in 1 plain line; if any async `ui-gap` (`ready-for-human`) Issues were opened for beyond-framework UI ideals or anything genuinely needs human attention, list them clearly with plain URLs for post-review (omit if none).
 3. **Strict Anti-Noise Blacklist (DO NOT include in the final reply)**:
    - **No** source/test file paths, symbol/function/struct/enum/flag names, or low-level OS/internal API names.
    - **No** raw CLI commands, test pass counts/timings, 40-char commit SHAs, or media encoding specs (resolution, KiB, fps, codecs, faststart).
@@ -127,6 +128,7 @@ Write for a human teammate checking back in—not an engineering audit log. The 
    - **能并行就并行（绝不为省槽位而串行或亲自动手）**：凡当前波次存在 ≥2 个独立的只读调研维度、文件无交集的实现工单、多维独立审查或同拓扑层下游仓库，必须**同回合并发全部派发**（并同回合并发 `conversations:read` 回收）。若逼近单回合子代理软上限（约 8–9 个），直接干净收口当前波次、外置检查点并输出 `【自动续跑：<步骤指纹>】` 在新回合继续并发——**严禁**为了省槽位把并行压成串行，更严禁 Commander 自己顶上干活。
    - **子代理侧聚合脚本优先**：批量建单与整波合并 PR + 核验 `MERGED` + 关单，必须由 **`Planner` 或 `Integrator / Ops` 子代理**以**单次带 `set -e` 聚合脚本**一步完成（严禁串行调 `gh`，更严禁在 Commander 主上下文执行）。
    - **跨技能槽位隔离 + 推送前强制 `rebase`**：跨技能角色（尤其是 `Griller` 与 `Planner`）严禁混用槽位；实现/修复子代理 `git push` 前必须 `git fetch && git rebase` 至目标分支最新 tip。
+   - **UI 技能强制挂载、净室重构与非阻塞 `ui-gap` 异步留单**：凡任务命中 UI 路径（如 `.github/visual-manifest.toml` 的 `ui_paths`）或涉及界面布局/设计/重构，Commander 派发 `Griller`、`Planner`、`Implementer` 与 `Reviewer` 时**必须强制附带**命中的 `ui-design`（及已启用的框架设计技能如 `unbound-ui-design`）指针；单页或全局 UI 改版一律经 `.agents/skills/ui-refactor/SKILL.md` 走净室闭环（`Intent Extractor` → `Prototyper` → `UX Critic` → `Feasibility Mapper` → `Implementer` → `Parity QA`）。在 `/go` 全自动模式下遇到 `🔴` 超出框架能力的理想样式时**严禁硬熔断阻塞**——一律安全降级用标准控件落地（零未经允许的私自自定义样式），同步开立异步 `ui-gap`（`ready-for-human`）Issue 附并排对比截图并在阶段 4 总结中呈报。凡评审/QA 复现共性 UI 缺陷（`S0/S1` 或复现 `≥ 2` 次）或收到用户直接 UI 吐槽，立即派发独立全新上下文的 **`Skill Evolver`**（`ui-skill-evolver/SKILL.md`）传 `≤ 10` 行经验包，回写上游真源并热同步至当前工作区。
    - **仅按文件重叠合包（禁按 crate 粗粒度压成串行）**：仅当多处微改动触及**重叠文件**、同一 `giant_file_locks` 或同一配置文件时合包为 1 张工单，纯 ADR/`GLOSSARY.md` 收口并入最后一张实现工单；同一 crate 内文件无交集的独立模块应拆为可并行的独立工单。
 
 ## 全自动覆写契约（子代理自读技能 + 反向请示主代理）
@@ -192,7 +194,7 @@ Write for a human teammate checking back in—not an engineering audit log. The 
 1. **第一句直接用大白话说清干了啥**：1–2 句直述本次解决了什么实际问题、交付了什么功能或体验变化——**严禁**一上来只报 `#123` 编号或“已完成最终收口与直合”这类抽象套话。
 2. **3–5 条人话重点（按效果和变化讲，不按代码结构讲）**：从用户/产品视角简述具体改好了哪些表现、补了哪些能力、顺手修了什么问题；尽量不用生僻技术黑话，确需提及某个概念时顺口用大白话带明白。
    - 若触发过 `Evaluator` 自评或 ADR 复审，用 1–2 句人话交代：**评估了什么 → 采纳/舍弃结论 → 实际改了啥**；
-   - 若同步了下游仓库，用 1 句话交代同步了哪些仓、为什么；若有真正需要人工关注或颠覆核心定位的建议单独点出（没有就不写）。
+   - 若同步了下游仓库，用 1 句话交代同步了哪些仓、为什么；若有因超出框架能力而开立的异步 `ui-gap`（`ready-for-human`）Issue 或真正需要人工拍板的事项，一并附纯文本链接点出供事后决定优化或关单（没有就不写）。
 3. **严禁塞进最终回复的工程噪音（硬禁写清单）**：
    - **禁写**源码/测试文件路径、函数名、结构体/枚举/标志位名、底层系统或内部 API 名；
    - **禁写**具体 CLI 命令、测试通过条数与耗时（如 `15/15 passed, 7.2s`）、40 位 Commit SHA、录屏/图片编码参数（如 `KiB / fps / faststart`）；
