@@ -53,6 +53,7 @@ Reusable, framework-agnostic templates for `ui-refactor` stages. Keep every arti
 - 4 Stress States verified: Empty / Normal / Dense / Loading-Error
 - Task Step Counts: Flow 1 = X steps, Flow 2 = Y steps
 - Adversarial Lifecycle Check: Create -> Edit -> Toggle -> Delete -> Cancel/`Esc` -> Undo -> Empty/Duplicate input = PASS/FAIL
+- Overflow & Nav Clipping Check: Root `scrollWidth <= clientWidth` + nav/header child bounding boxes & visibility (catches `overflow: hidden` silent truncation) = PASS/FAIL
 - Screenshots attached: <file paths or user-attachments URLs>
 
 ## 6-Dimension Rubric (1–5; pass requires >= 4 on all & 0 S0/S1)
@@ -162,6 +163,7 @@ During automated UI refactoring of `<surface>` (parent Spec `#<N>`), the approve
 - 4 态压力数据全覆盖：空态 / 常规态 / 超密极限态 / 加载报错态
 - 核心任务实测步数：流程 1 = X 步，流程 2 = Y 步
 - 逆向与生命周期自检：新建 → 修改 → 启停 → 删除 → 取消/`Esc` 回滚 → 撤销 → 空值/重复值提交 = 通过/失败
+- 溢出与导航裁切检核：根容器 `scrollWidth <= clientWidth` + 顶栏/导航子项边界与可见性断言（捕获 `overflow: hidden` 静默截断） = 通过/失败
 - 附带截图：<本地路径或 user-attachments URL>
 
 ## 6 维量化量表（1–5 分；通过线：全维 ≥ 4 分且 0 个 S0/S1）

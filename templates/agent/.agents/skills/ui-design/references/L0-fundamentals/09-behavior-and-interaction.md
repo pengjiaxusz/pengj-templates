@@ -41,7 +41,7 @@ Every user-manageable entity (presets, rules, entries, tags, profiles, filters, 
 ### `§9.5` Error Prevention & Self-Healing Boundaries
 - **Prevent Before Punishing**: Constrain invalid inputs early (inline validation, range bounds, duplicate checks) rather than letting users fill an entire form only to fail on submit.
 - **Explain Disabled States**: When a primary or expected action is disabled, make the reason discoverable (helper text or tooltip)—never leave users guessing why a button is dead.
-- **Resilient Edge Handling**: Empty strings, duplicate names, rapid double-clicks, and failed async requests must degrade gracefully with actionable recovery (retry / keep user input intact).
+- **Resilient Edge Handling**: Empty strings, duplicate names, rapid double-clicks, validation rejections (e.g., invalid or unsafe input), and failed async requests must degrade gracefully with actionable recovery—always preserve raw user input intact on error re-renders for direct edit and retry, never resetting fields to default or initial values.
 
 ### `§9.6` Friction Calibration (`B = MAP`)
 - **Low Friction for Frequent Positive Flows**: Keep 80%-frequency actions 1–2 steps away with sensible defaults, inline editing, and keyboard shortcuts.

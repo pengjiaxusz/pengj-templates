@@ -51,7 +51,7 @@ Choose the smallest tier that matches the blast radius:
   - Built-in lightweight floating bar to switch **Variants**, **4 Stress States**, **Light / Dark Theme**, and **Target Viewport Presets** (desktop + narrow/compact).
 
 ### Stage 2 — Interactive UX Critic (Fresh Context Every Round)
-- **Execution**: Launch the HTML prototype in a headless browser (e.g., Playwright). Execute both core positive tasks AND **adversarial lifecycle checks** (create -> edit -> toggle -> delete -> cancel/`Esc` rollback -> undo -> empty/duplicate input) across **all 4 stress states**, **light/dark themes**, and **desktop + narrow viewports**. Capture before/after screenshots, record actual click step counts, and check overflow/clipping.
+- **Execution**: Launch the HTML prototype in a headless browser (e.g., Playwright). Execute both core positive tasks AND **adversarial lifecycle checks** (create -> edit -> toggle -> delete -> cancel/`Esc` rollback -> undo -> empty/duplicate input) across **all 4 stress states**, **light/dark themes**, and **desktop + narrow viewports**. Capture before/after screenshots, record actual click step counts, and check overflow/clipping (assert nav/header child bounding boxes and visibility inside `overflow: hidden` flex bars—never rely solely on root `scrollWidth <= clientWidth`).
 - **Evaluation**: Score against the **6-dimension rubric** (Visual Hierarchy, Density/Spacing, Alignment/Consistency, Visual Restraint, Task Flow Efficiency, and **Behavioral Integrity & Ergonomics**; 1–5 each) using `ui-design` L0 (`09-behavior-and-interaction.md`, `13-audit-rubric.md`, `14-antipatterns.md`). Behavioral defects (insert-only traps, dead ends, unconfirmed destructive wipes, silent edit discard, dishonest controls) are **S0/S1 blockers**.
 - **Mandatory Critique Quota**: Even when recommending approval, MUST identify at least **2 weakest areas or edge risks** and explain why they are acceptable—prevents rubber-stamping.
 - **Convergence & Circuit Breaker**:
@@ -131,7 +131,7 @@ Whenever Stage 2 (`UX Critic`), Stage 5 (`Parity QA`), or human feedback surface
   - 原型内置轻量悬浮切条，支持一键切换 **方案变体**、**4 态压力数据**、**浅/深双主题**与 **目标视口尺寸**（常规桌面 + 窄窗）。
 
 ### 阶段 2 — 交互评审（`Interactive UX Critic`，每轮换新上下文）
-- **实操要求**：使用无头浏览器（如 Playwright）打开 HTML 原型，跑通核心正向任务的同时强制执行**逆向与破坏性生命周期自检**（新建 → 修改 → 启停 → 删除 → 取消/`Esc` 回滚 → 撤销 → 空值/重复值提交），覆盖 **4 种压力态**、**浅/深双主题**与**宽/窄视口**，采集操作前后截图、实测点击步数与溢出/裁切指标。
+- **实操要求**：使用无头浏览器（如 Playwright）打开 HTML 原型，跑通核心正向任务的同时强制执行**逆向与破坏性生命周期自检**（新建 → 修改 → 启停 → 删除 → 取消/`Esc` 回滚 → 撤销 → 空值/重复值提交），覆盖 **4 种压力态**、**浅/深双主题**与**宽/窄视口**，采集操作前后截图、实测点击步数与溢出/裁切指标（严禁仅查根容器 `scrollWidth <= clientWidth`，须增加 `overflow: hidden` flex 顶栏/导航子项的边界与可见性断言以防字符硬裁切或末项静默丢失）。
 - **量化评分**：对照 `ui-design` L0（`09-behavior-and-interaction.md`、`13-audit-rubric.md`、`14-antipatterns.md`）按 **6 维量表**（视觉层级、密度/留白、对齐与一致性、视觉克制、任务路径效率、**行为完整性与交互直觉**，每维 1–5 分）打分。凡出现能增不能删、死胡同、无确认/撤销的不可逆误删、静默丢弃修改或控件语义诡异等行为缺陷，一律判 **S0/S1 阻断打回**。
 - **强制挑刺配额**：即便判定放行，也必须明确指出当前方案**最弱的 ≥ 2 个环节或边界风险**及可接受理由，杜绝“看一眼首屏就给 4.5 分和稀泥”。
 - **收敛与熔断标准**：
