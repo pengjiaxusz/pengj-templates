@@ -57,7 +57,7 @@ Rendered as a table, most severe first:
 - Off-system values: arbitrary utilities, odd pixel numbers, one-off colors. `§1.5 §3.2 §4.1`
 - More than three text colors or more than two font weights. `§2.2.a §2.2.b`
 - Grey text on a colored background, or white-at-reduced-opacity text. `§2.3 §2.3.a`
-- More than one primary-looking action on a page. `§2.8`
+- More than one primary-looking action on a page (including competing recovery CTAs on error/blocking screens). `§2.8`
 - Inconsistent border radius across components. `§1.4.3`
 - Shadows written per component instead of drawn from the elevation set. `§6.2.1`
 - Depth cues inconsistent with light-from-above. `§6.1.1`
@@ -74,6 +74,8 @@ Rendered as a table, most severe first:
 - Switching sibling tabs reverses the tab bar and page title order, or row tracks (checkbox / title / badge / action) collide or hard-clip without minimum title–subtitle spacing. `§3.6 §6.5`
 - Raw technical units shown in primary UI (unformatted bytes or long ms instead of KB/MB/GB and seconds), mismatched same-page preview examples, or orphan trailing rows in swatch/grid layouts. `§4.3 §3.6`
 - Low-frequency bulk-paste/raw-text import defaults to expanded, consecutive similar alert banners are unmerged, or ≥4 peer "add" buttons are not collapsed into a dropdown menu. `§2.4 §8.4`
+- On narrow viewports (`≤ 520px`), a top or collapsed summary bar / step header exceeds **20% of viewport height**, squeezing main content or pushing core actions below the fold. `§3.3.1 §3.5`
+- Same-screen regions (e.g., preflight card, option list, summary total) display contradictory capacity or status values because they are hardcoded or derived from separate sources instead of one shared state. `§9.3`
 
 ### P2 — polish
 
