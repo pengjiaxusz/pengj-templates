@@ -69,6 +69,7 @@ For Rust changes, also review against `clippy::all` / `clippy::pedantic` idioms,
 - **No-Compile Sandbox Static Symbol Verification (Hard Standard)**: When reviewing inside a no-compile sandbox (`PENGJ_CLOUD_SANDBOX=1` or without local `cargo check`), you MUST `rg`-verify (or `git grep` fallback) all newly added struct literal field names and all newly added method call receiver types against their real definitions in the codebase before signing off.
 - **Scroll / Sticky Geometry Test Rule (Hard Standard)**: Tests covering scroll offsets, sticky headers, or geometric positioning MUST assert real screen-coordinate deltas before/after scroll and explicit container boundary relations—never tautological self-equality or parent-child containment alone.
 - **Breaking-Refactor Cleanup Checklist**: Whenever a diff deletes public constants, config fields, or hooks, inspect adjacent `///` doc comments (preventing orphaned comments from attaching to the next item), `let _ =` dead fixture fields, and stale test names.
+- **UI Governance & Unauthorized Custom-Styling Check (Hard Standard)**: Whenever the diff touches UI paths (e.g., `.github/visual-manifest.toml` `ui_paths` or view/widget files), verify adherence to the matched `ui-design` (and enabled framework design skill such as `unbound-ui-design`) rules, and flag any ad-hoc low-level custom styling or widget bypasses that lack an explicitly approved `🔴` entry in the Feasibility Mapping Ledger.
 - **Exemption Guard Hoisting**: For boolean predicates with mode/state exemptions (e.g., `!= InteractiveMenu`), verify the exemption guard sits in an outer `&&` so sibling `||` branches cannot short-circuit and bypass it.
 
 ### 4. Spawn both sub-agents in parallel
@@ -171,6 +172,7 @@ issue tracker 的配置应当已经提供给你；如果没有，请提示用户
 - **免编译沙盒静态符号核验（硬规范）**：在免编译沙盒（`PENGJ_CLOUD_SANDBOX=1` 或无法本地运行 `cargo check` 的环境）下评审时，签字放行前必须用 `rg`（未安装时回退 `git grep`）逐一核对本次新增的全部结构体字面量字段名，以及新增方法调用的接收者类型与仓库中的真实定义一致。
 - **滚动/吸顶几何测试硬规范**：覆盖滚动偏移、吸顶表头或几何定位的测试，必须断言滚动前后的真实屏幕坐标差值（delta）与明确的容器边界关系，严禁仅写同义自等或单纯父子包含断言。
 - **破坏性重构清理核对清单**：每当 diff 删除公开常量、配置字段或钩子时，必须同步检查紧邻的 `///` 文档注释（避免孤立注释错误附着到下一项）、`let _ =` 废弃测试夹具字段以及过时的测试命名。
+- **UI 规范与禁止私自自定义样式核查（硬规范）**：凡 diff 触及 UI 路径（如 `.github/visual-manifest.toml` 的 `ui_paths` 或视图/控件源码），必须对照命中的 `ui-design`（及已启用的框架设计技能如 `unbound-ui-design`）逐项核验，并直接拦截任何未在《控件映射与偏差账本》中获得明确 `🔴` 人工授权却绕过标准控件手绘野生样式的改动。
 - **豁免条件置顶**：对于包含模式或状态豁免的布尔谓词（如 `!= InteractiveMenu`），必须核查豁免守卫位于外层 `&&` 中，防止同级 `||` 分支短路绕过豁免。
 
 ### 4. 并行拉起两个 sub-agent

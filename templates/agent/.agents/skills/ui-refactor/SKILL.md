@@ -1,0 +1,173 @@
+---
+name: ui-refactor
+description: >-
+{%- if options["repo_lang"] == "en" %}
+  Framework-agnostic clean-room multi-agent UI refactoring and prototype-to-implementation parity pipeline: isolates legacy layout anchoring bias via disposable fresh-context subagents (Intent Extractor -> Clean-Room Prototyper -> Interactive Playwright UX Critic -> Feasibility Mapper 3-state governance gate -> Implementer -> Real-App Parity & Usability QA), supports 3-tier sizing (Tier S/M/L with L-0 Global Shell Blueprint), linked multi-issue traceability, non-blocking async ui-gap escalation under /go, and immediate lesson dispatch to ui-skill-evolver.
+  Triggers: /ui-refactor, ui-refactor, UI refactor, clean-room UI redesign, prototype parity QA.
+{%- else %}
+  框架无关的净室多 Agent UI 重构与原型保真闭环技能：通过用完即毁的全新上下文子代理切断旧布局上下文污染（需求提炼 Intent Extractor -> 净室 HTML 原型 Prototyper -> Playwright 实操把玩评审 UX Critic -> 控件映射与偏差审批 Feasibility Mapper 三态门禁 -> 正式实现 Implementer -> 实机对比与可用性 QA），支持 S/M/L 三档裁剪（含全局重构 L-0 壳层母版先行）、多阶段关联 Issue 留痕、`/go` 模式非阻塞异步 `ui-gap` 建单，以及触发独立 `ui-skill-evolver` 技能自我迭代。
+  Triggers: /ui-refactor, ui-refactor, UI 重构, 净室重构, 原型评审, 界面重构.
+{%- endif %}
+---
+
+<!-- PENGJ_TEMPLATE_START -->
+{% if options["repo_lang"] == "en" -%}
+# UI Refactor — Clean-Room Multi-Agent UI Redesign & Parity Pipeline
+
+A framework-agnostic orchestration workflow for fixing ugly, cramped, or poorly structured UIs without letting legacy layout code contaminate the redesign, while preventing HTML prototypes from diverging wildly during real framework implementation.
+
+## 1. Core Principles
+
+1. **Zero Legacy Contamination (Information Firewall)**: Only the Stage 0 `Intent Extractor` may read legacy UI layout code. Every downstream design agent (`Prototyper`, `UX Critic`) is physically isolated from legacy view files so it cannot anchor onto bad layouts.
+2. **Disposable Fresh-Context Subagents**: The orchestrator stays ultra-thin (pointer dispatch only). Every stage—and every Critique or QA iteration—runs in a **fresh context window** and retires immediately after externalizing its artifacts and returning a `<= 15`-line receipt.
+3. **No Dual CSS Maintenance**: Do **not** hand-maintain a mirrored HTML component library for the target UI framework. Let HTML prototypes explore layout, information architecture (IA), hierarchy, and interaction flow freely (optionally consuming an auto-exported design-tokens CSS variable sheet if the project provides one), and enforce framework alignment through the Stage 3 `Feasibility Mapper` gate.
+4. **Zero Unauthorized Custom Styling**: Implementers MUST NOT bypass standard UI framework widgets with ad-hoc low-level custom drawing/styling unless explicitly approved via a `🔴` decision.
+5. **Interactive Verification Over Code Reading**: Both HTML prototypes and real builds MUST be visually inspected and interactively exercised (clicks, state transitions, narrow viewports, light/dark themes, stress states)—never judged from source code alone.
+
+## 2. Three-Tier Adaptive Sizing
+
+Choose the smallest tier that matches the blast radius:
+
+| Tier | Scope | Workflow |
+| :--- | :--- | :--- |
+| **Tier S (Small Widget / Local Tweak)** | Single dialog, status item, spacing/alignment fix | Skip clean-room extraction & HTML prototype. Mandatory mount of matched `ui-design` + framework design skill -> Implement -> 1-round real-app screenshot & control-tree check. |
+| **Tier M (Single Page / Module Overhaul)** | Redesigning or building 1 page or self-contained workspace | Compact clean-room: Stage 0 (`Intent Extractor`) -> Stage 1 (2 HTML variants) -> Stage 2 (`UX Critic`, max 2 rounds) -> Stage 3 (`Feasibility Mapper`) -> Stage 4 (`Implementer`) -> Stage 5 (`Parity QA`, max 2 rounds). |
+| **Tier L (Global / Multi-Page IA Overhaul)** | Whole-app shell, navigation topology, and multiple domain pages | Two-wave clean-room: **L-0 Global Shell & Design Blueprint** first (locks navigation topology, density allocation per surface, shared headers/toolbars/drawers/empty-state conventions into a Project UI Master Blueprint), then **L-1 Domain Pages** in parallel wearing that Master Blueprint (3 HTML variants, max 3 Critique rounds, max 3 Parity QA rounds). |
+
+## 3. Six-Stage Clean-Room Pipeline
+
+### Stage 0 — Intent Extractor (Read-Only Legacy; Retires Immediately)
+- **Context**: The **only** subagent permitted to read legacy UI code.
+- **Outputs** (saved to the `intent` child Issue or external artifact dir; templates in `references/checklists-and-templates.md`):
+  1. **`UI-Intent Spec` (Pure Behavior & IA Contract)**: User goals, task flows, high- vs. low-frequency action hierarchy, data entities, and state transitions. **Hard Prohibition**: MUST NOT describe legacy layout geometry, old tab/sidebar splits, or legacy view filenames.
+  2. **4-State Stress Dataset**: Concrete realistic payloads for **(1) Empty**, **(2) Normal**, **(3) Dense / Long-Text Overflow**, and **(4) Loading / Error** states (defeats "beautified mock data" prototypes).
+  3. **Engineering Contract Anchors (Isolated from Prototyper)**: Command/API bindings, automation/accessibility IDs, keyboard shortcuts, and i18n keys that implementation must preserve so refactoring UI does not break automation or test suites.
+
+### Stage 1 — Clean-Room Prototyper (Blind to Legacy Code)
+- **Inputs**: `UI-Intent Spec` + 4-State Stress Dataset + Project UI Master Blueprint (if Tier L) + matched `ui-design` / framework design skill + optional auto-exported design tokens CSS. **MUST NOT** receive legacy UI paths or Engineering Contract Anchors.
+- **Outputs**: **2–3 structurally distinct interactive HTML prototypes** (stored on a throwaway `prototype/<slug>` branch or temp artifact dir, never merged to default branch).
+  - Structural differences only (different IA, navigation, or primary interaction model—never color-only wallpaper variants).
+  - Built-in lightweight floating bar to switch **Variants**, **4 Stress States**, **Light / Dark Theme**, and **Target Viewport Presets** (desktop + narrow/compact).
+
+### Stage 2 — Interactive UX Critic (Fresh Context Every Round)
+- **Execution**: Launch the HTML prototype in a headless browser (e.g., Playwright). Actually execute the core user tasks from `UI-Intent Spec` across **all 4 stress states**, **light/dark themes**, and **desktop + narrow viewports**. Capture before/after screenshots, record actual click step counts, and check overflow/clipping.
+- **Evaluation**: Score against the 5-dimension rubric (Hierarchy, Density/Spacing, Alignment/Consistency, Visual Restraint, Task Flow Efficiency; 1–5 each) using `ui-design` L0 (`13-audit-rubric.md`, `14-antipatterns.md`).
+- **Mandatory Critique Quota**: Even when recommending approval, MUST identify at least **2 weakest areas or edge risks** and explain why they are acceptable—prevents rubber-stamping.
+- **Convergence & Circuit Breaker**:
+  - **Pass**: `0` S0/S1 usability/layout blockers + all 5 rubric dimensions `>= 4/5` + no new structural defects across consecutive rounds.
+  - **Hard Cap**: Max **3 rounds** (2 for Tier M). If still divergent at cap: in interactive mode, present top-2 screenshots & tradeoffs to the human; in `/go` autonomous mode, pick the highest-scoring variant with zero S0/S1 blockers and record rejected tradeoffs in the `prototype` Issue.
+
+### Stage 3 — Feasibility Mapper (Pre-Implementation Governance Gate)
+- **Inputs**: Approved HTML prototype + target UI framework's real widget/token APIs and framework design skill.
+- **Output**: **Feasibility Mapping Ledger** classifying every UI region/component into one of three states:
+  - `🟢 Native Direct`: Maps 1:1 to existing standard framework widgets & semantic tokens. Implement directly.
+  - `🟡 Framework-Styled Adaptation`: Preserves 100% of layout topology, IA, and interaction flow, while visual skin converges to native framework chrome/tokens. **Document expected visual deltas explicitly** before coding so delivery never feels like a surprise.
+  - `🔴 Beyond Framework / Custom Required`: The HTML prototype achieved a noticeably better widget or visual treatment that standard framework widgets cannot express.
+    - **Interactive Chat Mode**: Pause and ask the human to choose: (1) accept standard-widget fallback, (2) upstream the new widget/style into the UI framework first, or (3) authorize scoped local custom styling.
+    - **Autonomous `/go` Mode (Non-Blocking)**: **NEVER pause or block the pipeline.** Strictly fall back to existing standard framework widgets (**zero unauthorized custom styling**), continue shipping, and open an async **`ui-gap`** (`ready-for-human`) GitHub Issue containing side-by-side screenshots (HTML ideal vs. standard-widget fallback), exact missing framework capability, and estimated upstream vs. local effort for human post-review in Phase 4.
+
+### Stage 4 — Implementer
+- **Inputs**: `UI-Intent Spec` + Engineering Contract Anchors + Approved Prototype (screenshots + structure) + Feasibility Mapping Ledger + matched `ui-design` & framework design skill.
+- **Discipline**: Implement clean production code preserving all Engineering Contract Anchors. **Hard Prohibition**: No ad-hoc custom low-level drawing/styling outside explicitly approved `🔴` ledger entries.
+
+### Stage 5 — Real-App Parity & Usability QA (Fresh Context Every Round)
+- **Execution**: Run the real built application using the project's native automation/control harness (e.g., UI control CLI, Playwright, or `qa-accept` desktop runner). Exercise all core tasks and capture real screenshots across themes/viewports.
+- **Dual Comparison**:
+  1. **Prototype Parity**: Verify layout topology, IA, density profile, and task flow match the approved HTML prototype (allow minor native font/chrome differences; reject layout collapse, missing affordances, or unrecorded downgrades).
+  2. **Governance & Usability**: Verify adherence to the Feasibility Mapping Ledger (zero unauthorized custom styling), zero layout shift, and clean interactive feel.
+- **Convergence & Circuit Breaker**: Loop `Parity QA (fresh) -> Fixer` up to a hard cap of **3 rounds** (2 for Tier M). If unresolved at cap, escalate root cause in an Issue rather than looping indefinitely.
+
+## 4. Linked Multi-Issue Traceability Graph
+
+Keep stages cleanly separated instead of dumping everything into one giant Issue:
+- **Parent Spec Issue (`ui-refactor(<scope>): ...`)**: Top-level tracker linking all phase issues and final visual closure.
+- **Child 1 — `intent`**: `UI-Intent Spec` + 4-State Stress Dataset + Engineering Contract Anchors.
+- **Child 2 — `prototype`**: Prototype branch pointer, Playwright screenshots (WebP via `gh --attach`), UX Critic scorecards, final selection, and Feasibility Mapping Ledger.
+- **Child 3 — `impl` (1..N)**: Vertical implementation tickets referencing Child 1 & Child 2 as acceptance baseline.
+- **Child 4 — `qa-parity`**: Side-by-side HTML prototype vs. real-app screenshots, interactive QA log, and fix rounds.
+- **Optional Async `ui-gap` Issue(s)**: Created for unapproved `🔴` gaps in `/go` mode (`ready-for-human`), linked from Parent Spec and surfaced in Phase 4 summary.
+
+## 5. Self-Iteration Hook (`ui-skill-evolver`)
+
+Whenever Stage 2 (`UX Critic`), Stage 5 (`Parity QA`), or human feedback surfaces a reusable UI design lesson (S0/S1 defect, recurring `>= 2` times across pages/rounds, or any direct human UI critique), the orchestrator packs a `<= 10`-line **Lesson Payload** and dispatches an independent fresh-context **`Skill Evolver`** subagent pointing to `.agents/skills/ui-skill-evolver/SKILL.md` so upstream skills evolve and hot-sync immediately for subsequent rounds without polluting the orchestrator's context.
+{%- else -%}
+# UI Refactor — 净室多 Agent UI 重构与原型保真闭环技能
+
+一套与具体项目和 UI 框架解耦的 UI 重构编排工作流：通过上下文物理隔离切断旧垃圾布局的锚定效应，通过 Playwright 实操把玩评审与三态控件映射门禁解决“HTML 原型很美、落地货不对板”与“未经允许私自魔改样式”两大顽疾。
+
+## 1. 核心原则
+
+1. **零旧布局污染（信息防火墙）**：全流程中**仅阶段 0（`Intent Extractor`）允许阅读旧 UI 布局代码**；后续设计子代理（`Prototyper`、`UX Critic`）与旧视图代码物理隔离，从根源杜绝“读了烂代码又写出烂布局”。
+2. **用完即毁的全新上下文子代理**：主控（Commander）保持极薄，只做指针派单与状态推进。每个阶段——以及每一轮评审或 QA——都必须在**全新上下文窗口**中启动，产物外置落盘后仅回传 `≤ 15` 行精炼回执即销毁。
+3. **不维护第二套 CSS 组件库**：严禁为目标 UI 框架手工维护一套镜像 HTML 组件库。允许 HTML 原型自由探索布局、信息架构（IA）、视觉层级与交互流（若项目能自动导出单文件设计 Token CSS 变量表则顺手引用，零人工维护），落地一致性由阶段 3 `Feasibility Mapper` 三态门禁守卫。
+4. **严禁未经允许的私自自定义样式**：Implementer 严禁绕过框架标准控件手绘野生样式，除非该区域在三态账本中明确标为 `🔴` 且获得人工授权。
+5. **实操把玩 + 视觉审图，拒绝纸面嘴炮**：无论是 HTML 原型还是最终构建产物，评审与验收都必须真正运行起来点击把玩、切换状态并视觉核验截图，严禁只读代码判好坏。
+
+## 2. 三档自适应裁剪
+
+按改动影响面选择最小够用档位，避免小改动杀鸡用牛刀：
+
+| 档位 | 适用范围 | 流程裁剪 |
+| :--- | :--- | :--- |
+| **Tier S（小组件 / 局部微调）** | 单个弹窗、状态栏项、局部间距或对齐修复 | 跳过净室提炼与 HTML 原型；强制挂载命中的 `ui-design` + 框架设计技能 → 直接实现 → 单轮实机截图与语义树自检。 |
+| **Tier M（单页重做 / 新增页面）** | 重构或新建单个业务页或独立工作区 | 精简净室：阶段 0（`Intent Extractor`）→ 阶段 1（2 套结构差异 HTML 原型）→ 阶段 2（`UX Critic`，最多 2 轮）→ 阶段 3（`Feasibility Mapper`）→ 阶段 4（`Implementer`）→ 阶段 5（`Parity QA`，最多 2 轮）。 |
+| **Tier L（全局多页信息架构重构）** | 整个应用的顶层壳层、导航拓扑与多业务页重构 | 两波净室：先跑 **L-0 全局壳层与设计母版**（锁死全局导航拓扑、各页密度档位分配、统一页头/工具栏/抽屉/空状态范式，产出《项目级 UI 母版契约》）；再并发跑 **L-1 各业务页**（所有 Prototyper 必须戴着母版契约做净室原型；3 套变体，评审与 QA 上限各 3 轮）。 |
+
+## 3. 六段式净室流水线
+
+### 阶段 0 — 需求提炼（`Intent Extractor`，只读旧代码，用完即毁）
+- **权限**：全流程**唯一允许读旧 UI 代码**的子代理。
+- **产出**（落盘至 `intent` 子 Issue 或外置产物目录，模板见 `references/checklists-and-templates.md`）：
+  1. **`UI-Intent Spec`（纯行为与信息架构契约）**：用户目标、核心任务流、高频/低频操作分级、数据实体与状态流转。**硬禁令：严禁出现旧布局几何、旧页签/侧栏划分或旧视图源码文件名。**
+  2. **4 态压力数据集**：提供真实可用的 **(1) 空态、(2) 常规态、(3) 超密/超长文案极限态、(4) 加载与报错态** 测试数据，彻底戳破“只在 3 条美颜假数据下好看”的原型陷阱。
+  3. **工程契约锚点清单（对 Prototyper 不可见）**：必须保留的命令/API 入口、自动化/无障碍节点标识、快捷键与多语言 key 边界，仅供实现与验证阶段接线，防大改版炸掉控制面与回归测试。
+
+### 阶段 1 — 净室原型（`Clean-Room Prototyper`，盲审旧代码）
+- **输入**：`UI-Intent Spec` + 4 态压力数据集 + 《项目级 UI 母版契约》（若为 Tier L）+ 命中的 `ui-design` / 框架设计技能 + 可选自动导出的 Token CSS。**严禁**传入旧 UI 代码路径与工程契约锚点。
+- **产出**：**2–3 套结构级截然不同的 HTML 交互原型**（存于一次性 `prototype/<slug>` 分支或临时产物目录，绝不合入主干）。
+  - 变体间必须存在**结构级差异**（不同的信息架构、导航形态或主交互载体），严禁只换颜色凑数。
+  - 原型内置轻量悬浮切条，支持一键切换 **方案变体**、**4 态压力数据**、**浅/深双主题**与 **目标视口尺寸**（常规桌面 + 窄窗）。
+
+### 阶段 2 — 交互评审（`Interactive UX Critic`，每轮换新上下文）
+- **实操要求**：使用无头浏览器（如 Playwright）打开 HTML 原型，按 `UI-Intent Spec` 真实点完核心任务流，覆盖 **4 种压力态**、**浅/深双主题**与**宽/窄视口**，采集操作前后截图、实测点击步数与溢出/裁切指标。
+- **量化评分**：对照 `ui-design` L0（`13-audit-rubric.md`、`14-antipatterns.md`）按 5 维量表（视觉层级、密度/留白、对齐与一致性、视觉克制、任务路径效率，每维 1–5 分）打分并选出胜出或融合方案。
+- **强制挑刺配额**：即便判定放行，也必须明确指出当前方案**最弱的 ≥ 2 个环节或边界风险**及可接受理由，杜绝“看一眼首屏就给 4.5 分和稀泥”。
+- **收敛与熔断标准**：
+  - **通过线**：`0` 个 S0/S1 可用性或布局阻断 + 5 维得分全部 **≥ 4/5** + 连续两轮不再出现新的结构性缺陷。
+  - **硬上限**：最多 **3 轮**（Tier M 为 2 轮）。到限仍未收敛时：人机对话模式输出前 2 套对比截图与取舍点交人类拍板；`/go` 全自动模式选无 S0/S1 阻断且总分最高者推进，并在 `prototype` Issue 记明已否决方案与权衡。
+
+### 阶段 3 — 控件映射与偏差门禁（`Feasibility Mapper`，实现前翻译卡点）
+- **输入**：定稿 HTML 原型 + 目标 UI 框架真实控件/Token API 与框架设计技能。
+- **产出**：**《控件映射与偏差账本》**，逐区标清三态之一：
+  - `🟢 原生直落`：直接对应框架现有标准控件与语义 Token，直接进实现。
+  - `🟡 框架风格收敛`：布局拓扑、信息层级与交互流 100% 保留，仅视觉皮肤收敛为框架原生材质与控件样式；**编码前即明示视觉差异预期**，消除交付落差。
+  - `🔴 超出框架能力 / 需自定义`：HTML 原型确实做出了比当前框架标准件明显更好看或更好用的控件/样式。
+    - **人机对话模式**：暂停并交由用户三选一拍板：① 接受降级用标准件；② 先去上游 UI 框架补控件/升级默认样式再落地；③ 特批本页局部自定义。
+    - **`/go` 全自动模式（严禁阻塞）**：**绝不硬熔断停机等人工**。一律走保守安全路径——**强制降级用现有标准控件落地（零未经允许的私自自定义）**，主流程继续跑完合入；同时自动新建带 `ui-gap`（`ready-for-human`）标签的异步 GitHub Issue，附齐 **HTML 理想原型截图 vs. 标准件降级实机截图**、缺失能力说明与上游/局部改造成本评估，在阶段 4 交付总结中一并呈报供人类事后决定优化或直接关单。
+
+### 阶段 4 — 正式实现（`Implementer`）
+- **输入**：`UI-Intent Spec` + 工程契约锚点清单 + 定稿原型（截图与结构说明）+ 《控件映射与偏差账本》+ 命中的 `ui-design` 与框架设计技能。
+- **红线纪律**：完整保留工程契约锚点；凡账本中未标 `🔴 且获人工授权` 的区域，**严禁**绕过标准控件手绘野生样式。
+
+### 阶段 5 — 实机对比与可用性 QA（`Parity & Usability QA`，每轮换新上下文）
+- **实操要求**：通过项目原生 UI 自动化/控制面工具（如无障碍语义树控制 CLI、Playwright 或 `qa-accept` 云端桌面热机）真实运行并操作编译后的程序，采集多视口、多主题实机截图。
+- **双维度核验**：
+  1. **原型保真度（Parity）**：核验布局拓扑、信息层级、密度档位与核心任务流是否与定稿 HTML 原型一致（允许框架固有字体/微距差异，零容忍布局塌陷、控件丢失或未声明降级）。
+  2. **治理合规与真实手感（Usability）**：核验是否严格遵守《控件映射与偏差账本》（无私自魔改样式）、零布局抖动且核心路径顺手。
+- **自愈上限**：`Parity QA（换新）→ Fixer` 循环硬上限 **3 轮**（Tier M 为 2 轮）；到限仍未收敛则熔断记录根因（多为框架能力阻塞），严禁无限空转。
+
+## 4. 多阶段关联 Issue 留痕拓扑
+
+严禁把所有过程堆进同一个巨型 Issue，按阶段拆分并互相关联：
+- **父 Spec Issue（`ui-refactor(<scope>): ...`）**：总控台，挂接全部阶段子 Issue 与最终视觉收口。
+- **子 Issue 1 — `intent`**：存 `UI-Intent Spec`、4 态压力数据集与工程契约锚点清单。
+- **子 Issue 2 — `prototype`**：存一次性原型分支指针、Playwright 交互截图（`gh --attach` WebP）、UX Critic 评分卡、定稿结论与《控件映射与偏差账本》。
+- **子 Issue 3 — `impl`（1..N）**：按页面/模块拆分的实现工单，以子 Issue 1 & 2 为验收基线。
+- **子 Issue 4 — `qa-parity`**：存定稿原型 vs. 实机运行并排对比图、交互 QA 记录与修复轮次。
+- **可选异步 `ui-gap` Issue**：`/go` 模式下由未获批 `🔴` 项触发（标 `ready-for-human`），挂链至父 Spec 并在阶段 4 汇总呈报。
+
+## 5. 自我迭代触发钩子（联动 `ui-skill-evolver`）
+
+在阶段 2（`UX Critic`）、阶段 5（`Parity QA`）或用户试用反馈中，凡发现具备复用价值的 UI 设计教训（`S0/S1` 高危缺陷、跨页面/跨轮次复现 `≥ 2` 次，或用户直接提出的 UI 批评），主控立即打包 `≤ 10` 行**结构化经验包**，派发独立全新上下文的 **`Skill Evolver`** 子代理（指向 `.agents/skills/ui-skill-evolver/SKILL.md`）完成上游真源沉淀与当前仓热同步，让下一轮子代理即时受益且零污染主控上下文。
+{%- endif %}
+<!-- PENGJ_TEMPLATE_END -->

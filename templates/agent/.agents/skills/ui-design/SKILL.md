@@ -1,7 +1,8 @@
 ---
 name: ui-design
 description: >-
-  分层渐进式 UI 设计规范（真源合并自 refactoring-ui 通用原则、fluent-control-design 与 win11-settings-design）：涵盖 L0 通用视觉与排版原则、L1 Fluent 2 / WinUI 3 控件风格规律与 L2 Windows 11 设置页像素级契约（含 17px / 45px 右侧双基线）。当涉及通用界面设计、Fluent 风格规律或设置页布局契约时使用；按任务路由仅加载命中层，严禁整包通读。`unbound-ui` 框架专属设计规范已拆出至可选 `unbound-ui` 模板层的 `unbound-ui-design` 技能。
+  分层渐进式 UI 设计规范（真源合并自 refactoring-ui 通用原则、fluent-control-design 与 win11-settings-design）：涵盖 L0 通用视觉与排版原则、L1 Fluent 2 / WinUI 3 控件风格规律与 L2 Windows 11 设置页像素级契约（含 17px / 45px 右侧双基线）。当涉及界面设计、布局优化、Fluent 风格规律或设置页布局契约时强制加载命中层；严禁整包通读。`unbound-ui` 框架专属设计规范已拆出至可选 `unbound-ui` 模板层的 `unbound-ui-design` 技能。
+  Triggers: /ui-design, ui-design, UI 设计, 界面设计, 视觉规范, 排版间距, 设置页规范.
 ---
 
 # ui-design — 分层渐进式 UI 设计技能
@@ -18,9 +19,11 @@ description: >-
 
 ## 强制按需加载铁律
 
-1. **按任务路由，只读命中层**：动工前对照下表确定「必读层」，**未命中的层与分片严禁加载**。
+1. **按任务路由，只读命中层**：凡改动触及 UI 布局、控件、样式或视觉验收时，动工前必须对照下表加载「必读层」并在自检中核对，**未命中的层与分片严禁加载**。
 2. **禁止跨层越界**：通用网页/视觉评审不得加载 L1–L2；非设置页任务不得加载 L2；`unbound-ui` 项目在启用 `unbound-ui` 模板层后改读 `unbound-ui-design` 技能。
-3. **单一真源**：与工程实现技能（如 `visual-boards`、`prototype`、`winui3-parity`、`icon-manage`、`cha-set`）职责正交，本技能只管 UI 设计规范。
+3. **正交协作与自我迭代入口**：
+   - **成体系 UI 重构 / 原型保真**：调用 **`ui-refactor`**（净室多 Agent 重构、Playwright 交互评审、三态控件映射门禁与实机对比 QA）。
+   - **规则沉淀与自我迭代**：**严禁就地修改下游仓 `.agents/skills/ui-design/`**；凡用户提出 UI 批评或评审/QA 复现共性缺陷，派发独立全新上下文子代理执行 **`ui-skill-evolver`** 按第一性原理更新上游真源并热同步回当前工作区。
 
 ## 任务 → 必读层 / 跳过层 硬路由表
 
