@@ -40,7 +40,11 @@ concurrency:
 jobs:
   auto-release:
     uses: pengjiaxusz/pengj-templates/.github/workflows/scheduled-auto-release-reusable.yml@main
-    secrets: inherit
+    secrets:
+      TARGET_REPO: {% raw %}${{ secrets.TARGET_REPO }}{% endraw %}
+      TARGET_APP_ID: {% raw %}${{ secrets.TARGET_APP_ID }}{% endraw %}
+      TARGET_APP_PRIVATE_KEY: {% raw %}${{ secrets.TARGET_APP_PRIVATE_KEY }}{% endraw %}
+      TARGET_TOKEN: {% raw %}${{ secrets.TARGET_TOKEN }}{% endraw %}
     with:
       workflow_file: scheduled-auto-release.yml
       dispatch_mode: templates

@@ -132,13 +132,13 @@ ignore_paths = ["docs/**", "*.md"]
                 "/repos/org/pub/contents/.pengj-templates/auto-release.toml?ref=head1234567890": {
                     "content": _b64(self.default_toml)
                 },
-                "/repos/org/pub/actions/workflows/release.yml/runs?status=in_progress&per_page=1": {
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=in_progress&per_page=10": {
                     "total_count": 0
                 },
-                "/repos/org/pub/actions/workflows/release.yml/runs?status=queued&per_page=1": {
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=queued&per_page=10": {
                     "total_count": 0
                 },
-                "/repos/org/pub/actions/workflows/release.yml/runs?status=waiting&per_page=1": {
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=waiting&per_page=10": {
                     "total_count": 0
                 },
                 "/repos/org/pub/releases?per_page=30": [
@@ -176,7 +176,7 @@ ignore_paths = ["docs/**", "*.md"]
         self.assertEqual(decision.last_release_tag, "v1.0.0")
         self.assertEqual(decision.commit_count, 3)
         self.assertIn(
-            "/repos/org/pub/actions/workflows/release.yml/runs?status=in_progress&per_page=1",
+            "/repos/org/pub/actions/workflows/release.yml/runs?status=in_progress&per_page=10",
             api.calls,
         )
 
@@ -200,7 +200,7 @@ targets = ["windows-x64"]
                 "/repos/org/priv/contents/.pengj-templates/ci-worker.toml?ref=head9999999999": {
                     "content": _b64(top_level_toml)
                 },
-                "/repos/org/ci-worker/actions/workflows/release-run.yml/runs?status=in_progress&per_page=1": {
+                "/repos/org/ci-worker/actions/workflows/release-run.yml/runs?status=in_progress&per_page=10": {
                     "total_count": 1
                 },
             }
@@ -226,13 +226,13 @@ targets = ["windows-x64"]
                 "/repos/org/pub/contents/.pengj-templates/auto-release.toml?ref=head1234567890": {
                     "content": _b64(self.default_toml)
                 },
-                "/repos/org/pub/actions/workflows/release.yml/runs?status=in_progress&per_page=1": {
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=in_progress&per_page=10": {
                     "total_count": 0
                 },
-                "/repos/org/pub/actions/workflows/release.yml/runs?status=queued&per_page=1": {
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=queued&per_page=10": {
                     "total_count": 0
                 },
-                "/repos/org/pub/actions/workflows/release.yml/runs?status=waiting&per_page=1": {
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=waiting&per_page=10": {
                     "total_count": 0
                 },
                 "/repos/org/pub/releases?per_page=30": [
@@ -266,6 +266,94 @@ targets = ["windows-x64"]
         )
         self.assertFalse(decision.should_release)
         self.assertIn("ignore_paths", decision.reason)
+
+    def test_ignores_stale_zombie_queued_run(self) -> None:
+        api = FakeGitHubApi(
+            {
+                "/repos/org/pub": {"default_branch": "main"},
+                "/repos/org/pub/commits/main": _make_commit(
+                    "head1234567890", "2026-12-22T07:30:00Z"
+                ),
+                "/repos/org/pub/contents/.pengj-templates/auto-release.toml?ref=head1234567890": {
+                    "content": _b64(self.default_toml)
+                },
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=in_progress&per_page=10": {
+                    "total_count": 0,
+                    "workflow_runs": [],
+                },
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=queued&per_page=10": {
+                    "total_count": 1,
+                    "workflow_runs": [
+                        {
+                            "id": 47058000608,
+                            "status": "queued",
+                            "created_at": "2026-12-03T07:26:56Z",
+                            "updated_at": "2026-12-03T07:26:56Z",
+                        }
+                    ],
+                },
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=waiting&per_page=10": {
+                    "total_count": 0,
+                    "workflow_runs": [],
+                },
+                "/repos/org/pub/releases?per_page=30": [
+                    {
+                        "tag_name": "v1.0.0",
+                        "draft": False,
+                        "published_at": "2026-12-22T06:00:00Z",
+                    }
+                ],
+                "/repos/org/pub/commits/v1.0.0": _make_commit(
+                    "base0000000000", "2026-12-22T05:50:00Z"
+                ),
+                "/repos/org/pub/compare/base0000000000...head1234567890": {
+                    "ahead_by": 3,
+                    "status": "ahead",
+                    "files": [{"filename": "src/lib.rs"}],
+                    "commits": [
+                        _make_commit("c1", "2026-12-22T06:30:00Z"),
+                        _make_commit("c2", "2026-12-22T07:00:00Z"),
+                        _make_commit("c3", "2026-12-22T07:30:00Z"),
+                    ],
+                },
+            }
+        )
+        decision = car.evaluate_auto_release(
+            target_repo="org/pub",
+            target_token="tok",
+            proxy_repo="org/pub",
+            proxy_token="tok",
+            now=self.now,
+            gh_api=api,
+        )
+        self.assertTrue(decision.should_release)
+
+    def test_templates_do_not_use_cross_org_secrets_inherit(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        auto_wf = (
+            root
+            / "templates"
+            / "auto-release"
+            / ".github"
+            / "workflows"
+            / "scheduled-auto-release.yml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("secrets: inherit", auto_wf)
+        self.assertIn("TARGET_REPO:", auto_wf)
+        self.assertIn("TARGET_APP_ID:", auto_wf)
+        self.assertIn("TARGET_APP_PRIVATE_KEY:", auto_wf)
+        self.assertIn("TARGET_TOKEN:", auto_wf)
+
+        sweep_wf = (
+            root
+            / "templates"
+            / "rust-ci"
+            / ".github"
+            / "workflows"
+            / "scheduled-full-sweep.yml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("secrets: inherit", sweep_wf)
+        self.assertIn("SCCACHE_BUCKET:", sweep_wf)
 
     def test_main_falls_back_to_github_repository_and_writes_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

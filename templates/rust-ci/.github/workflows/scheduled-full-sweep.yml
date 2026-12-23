@@ -28,4 +28,9 @@ jobs:
       project_slug: {{ project_slug }}
       submodules: {% if "subrepo" in layers %}true{% else %}false{% endif %}
       force: {% raw %}${{ inputs.force || false }}{% endraw %}
-    secrets: inherit
+    secrets:
+      SCCACHE_BUCKET: {% raw %}${{ secrets.SCCACHE_BUCKET }}{% endraw %}
+      SCCACHE_ENDPOINT: {% raw %}${{ secrets.SCCACHE_ENDPOINT }}{% endraw %}
+      SCCACHE_REGION: {% raw %}${{ secrets.SCCACHE_REGION }}{% endraw %}
+      SCCACHE_RW_ACCESS_KEY_ID: {% raw %}${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}{% endraw %}
+      SCCACHE_RW_SECRET_ACCESS_KEY: {% raw %}${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}{% endraw %}

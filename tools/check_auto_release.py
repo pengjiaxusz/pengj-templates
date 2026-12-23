@@ -315,17 +315,38 @@ def evaluate_auto_release(
     if not cfg.enabled:
         return AutoReleaseDecision(False, f"{loaded_path} auto-release enabled is false")
 
-    # Skip if the target release workflow already has an active run.
+    # Skip if the target release workflow already has an active (non-stale) run.
+    stale_cutoff = now_utc - dt.timedelta(hours=6)
     if proxy_repo and proxy_token:
         for status in ("in_progress", "queued", "waiting"):
             runs = gh_api(
-                f"/repos/{proxy_repo}/actions/workflows/{active_workflow}/runs?status={status}&per_page=1",
+                f"/repos/{proxy_repo}/actions/workflows/{active_workflow}/runs?status={status}&per_page=10",
                 proxy_token,
             )
-            if isinstance(runs, dict) and int(runs.get("total_count") or 0) > 0:
+            if not isinstance(runs, dict) or int(runs.get("total_count") or 0) <= 0:
+                continue
+            workflow_runs = runs.get("workflow_runs")
+            if not isinstance(workflow_runs, list):
                 return AutoReleaseDecision(
                     False, f"{active_workflow} already has a {status} run"
                 )
+            fresh_runs = []
+            for run in workflow_runs:
+                if not isinstance(run, dict):
+                    continue
+                ts = parse_iso8601(run.get("updated_at") or run.get("created_at"))
+                if ts is None or ts >= stale_cutoff:
+                    fresh_runs.append(run)
+            if fresh_runs:
+                return AutoReleaseDecision(
+                    False, f"{active_workflow} already has a {status} run"
+                )
+            stale_ids = [str(r.get("id", "?")) for r in workflow_runs if isinstance(r, dict)]
+            print(
+                f"[auto-release] warning: ignoring stale {status} run(s) older than 6h "
+                f"on {active_workflow}: {', '.join(stale_ids)}",
+                file=sys.stderr,
+            )
 
     if cfg.gate == "full_sweep":
         if not ci_full_green_sha:

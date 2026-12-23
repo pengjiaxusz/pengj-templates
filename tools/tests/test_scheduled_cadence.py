@@ -103,6 +103,40 @@ class TestScheduledCadence(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue(any("already has a queued run" in line for line in logs))
 
+    def test_dispatch_next_run_ignores_stale_zombie_queued_run(self) -> None:
+        captured: list[tuple[str, str, dict | None]] = []
+
+        def fake_req(method: str, path: str, token: str, payload=None):
+            captured.append((method, path, payload))
+            if method == "GET" and "status=queued" in path:
+                return 200, {
+                    "total_count": 1,
+                    "workflow_runs": [
+                        {
+                            "id": 999,
+                            "status": "queued",
+                            "created_at": "2020-01-01T00:00:00Z",
+                            "updated_at": "2020-01-01T00:00:00Z",
+                        }
+                    ],
+                }
+            if method == "GET":
+                return 200, {"total_count": 0, "workflow_runs": []}
+            return 204, None
+
+        logs: list[str] = []
+        ok = sc.dispatch_next_run(
+            proxy_repo="org/app",
+            workflow="scheduled-auto-release.yml",
+            token="tok",
+            target_repo="org/app",
+            interval_seconds=1800,
+            request_fn=fake_req,
+            log_fn=logs.append,
+        )
+        self.assertTrue(ok)
+        self.assertTrue(any("ignoring stale queued run" in line for line in logs))
+
     def test_dispatch_next_run_success(self) -> None:
         captured: list[tuple[str, str, dict | None]] = []
 

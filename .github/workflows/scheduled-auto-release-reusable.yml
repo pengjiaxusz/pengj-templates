@@ -136,6 +136,8 @@ jobs:
         id: check
         shell: bash
         env:
+          DISPATCH_MODE: ${{ inputs.dispatch_mode }}
+          EXPLICIT_TARGET_REPO: ${{ inputs.target_repo || secrets.TARGET_REPO }}
           TARGET_REPO: ${{ inputs.target_repo || secrets.TARGET_REPO || github.repository }}
           TARGET_TOKEN: ${{ steps.app_token.outputs.token || secrets.TARGET_TOKEN || github.token }}
           PROXY_REPO: ${{ github.repository }}
@@ -145,7 +147,12 @@ jobs:
           AUTO_RELEASE_FAILED_SHA: ${{ inputs.failed_sha }}
           AUTO_RELEASE_PAUSED: ${{ inputs.paused }}
           FORCE: ${{ inputs.force }}
-        run: python3 tools/check_auto_release.py
+        run: |
+          if [ "${DISPATCH_MODE:-templates}" = "ci-worker" ] && [ -z "${EXPLICIT_TARGET_REPO:-}" ]; then
+            echo "::error::dispatch_mode=ci-worker requires secrets.TARGET_REPO (or inputs.target_repo). If calling across orgs, do NOT use 'secrets: inherit' — pass secrets explicitly."
+            exit 1
+          fi
+          python3 tools/check_auto_release.py
 
       - name: 派发发版工作流
         if: steps.check.outputs.should_release == 'true'

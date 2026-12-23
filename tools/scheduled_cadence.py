@@ -10,6 +10,7 @@ proxies) and `scheduled-full-sweep.yml` to run on a reliable fixed interval
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import os
 import sys
@@ -195,18 +196,51 @@ def dispatch_next_run(
         log_fn("[cadence] missing proxy_repo/workflow/token; cannot chain next run.")
         return False
 
-    # Avoid stacking duplicate queued/waiting runs for the same workflow.
+    # Avoid stacking duplicate active (non-stale) queued/waiting runs for the same workflow.
+    stale_cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=6)
     for state in ("queued", "waiting"):
         st, data = request_fn(
             "GET",
-            f"/repos/{proxy_repo}/actions/workflows/{workflow}/runs?status={state}&per_page=1",
+            f"/repos/{proxy_repo}/actions/workflows/{workflow}/runs?status={state}&per_page=10",
             token,
         )
-        if st == 200 and isinstance(data, dict) and int(data.get("total_count") or 0) > 0:
+        if st != 200 or not isinstance(data, dict) or int(data.get("total_count") or 0) <= 0:
+            continue
+        workflow_runs = data.get("workflow_runs")
+        if not isinstance(workflow_runs, list):
             log_fn(
                 f"[cadence] {workflow} already has a {state} run; skipping duplicate chain."
             )
             return False
+        fresh = False
+        for run in workflow_runs:
+            if not isinstance(run, dict):
+                continue
+            raw_ts = run.get("updated_at") or run.get("created_at")
+            parsed_ts: dt.datetime | None = None
+            if isinstance(raw_ts, str) and raw_ts.strip():
+                t = raw_ts.strip()
+                if t.endswith("Z"):
+                    t = t[:-1] + "+00:00"
+                try:
+                    parsed_ts = dt.datetime.fromisoformat(t)
+                    if parsed_ts.tzinfo is None:
+                        parsed_ts = parsed_ts.replace(tzinfo=dt.timezone.utc)
+                    else:
+                        parsed_ts = parsed_ts.astimezone(dt.timezone.utc)
+                except ValueError:
+                    parsed_ts = None
+            if parsed_ts is None or parsed_ts >= stale_cutoff:
+                fresh = True
+                break
+        if fresh:
+            log_fn(
+                f"[cadence] {workflow} already has a {state} run; skipping duplicate chain."
+            )
+            return False
+        log_fn(
+            f"[cadence] warning: ignoring stale {state} run(s) older than 6h on {workflow}."
+        )
 
     delay = clamp_delay_seconds(max(60, interval_seconds))
     st, body = request_fn(
