@@ -23,6 +23,11 @@ Reusable, framework-agnostic templates for `ui-refactor` stages. Keep every arti
 - Primary entity: <fields, priority tier: primary / secondary / detail-on-demand>
 - Actions & prominence: <at most 1 primary CTA per view; list secondary/destructive actions>
 
+## 3.5 Entity Lifecycle & Behavior Audit Matrix (`ui-design` L0 `§9.1`–`§9.6`)
+| Entity | Create | Read | Edit | Delete | Toggle | Undo / Cancel | Behavior Gaps Found (No Explicit Immutability Comment) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `<Entity>` | Y/N | Y/N | Y/N | Y/N | Y/N | Y/N | `None` or `Behavior Gap: <missing action -> fix in this run>` |
+
 ## 4. 4-State Stress Dataset
 - **Empty**: <zero-item scenario + recommended onboarding CTA>
 - **Normal**: <typical 5–10 realistic items with varied lengths>
@@ -47,9 +52,10 @@ Reusable, framework-agnostic templates for `ui-refactor` stages. Keep every arti
 - Viewports & Themes: Desktop + Narrow (<920px), Light + Dark
 - 4 Stress States verified: Empty / Normal / Dense / Loading-Error
 - Task Step Counts: Flow 1 = X steps, Flow 2 = Y steps
+- Adversarial Lifecycle Check: Create -> Edit -> Toggle -> Delete -> Cancel/`Esc` -> Undo -> Empty/Duplicate input = PASS/FAIL
 - Screenshots attached: <file paths or user-attachments URLs>
 
-## 5-Dimension Rubric (1–5; pass requires >= 4 on all & 0 S0/S1)
+## 6-Dimension Rubric (1–5; pass requires >= 4 on all & 0 S0/S1)
 | Dimension | Variant A | Variant B | Variant C | Notes |
 | :--- | :---: | :---: | :---: | :--- |
 | Visual Hierarchy | /5 | /5 | /5 | |
@@ -57,6 +63,7 @@ Reusable, framework-agnostic templates for `ui-refactor` stages. Keep every arti
 | Alignment & Consistency | /5 | /5 | /5 | |
 | Visual Restraint (Low Noise) | /5 | /5 | /5 | |
 | Task Flow Efficiency | /5 | /5 | /5 | |
+| Behavioral Integrity & Ergonomics (`§9.1`–`§9.6`) | /5 | /5 | /5 | |
 
 ## S0/S1 Blockers (Must be 0 to pass)
 - None / <exact defect + viewport/state + screenshot pointer>
@@ -125,6 +132,11 @@ During automated UI refactoring of `<surface>` (parent Spec `#<N>`), the approve
 - 核心实体：<字段清单，标明主信息 / 次信息 / 按需展开信息>
 - 操作与视觉权重：<单屏至多 1 个 Primary 主操作；列出次操作与破坏性操作>
 
+## 3.5 实体生命周期与行为审计表（对照 `ui-design` L0 `§9.1`–`§9.6`）
+| 用户可操作实体 | 增 | 查 | 改 | 删 | 启停 | 撤销/取消 | 检出的行为缺陷（且无刻意禁删注释） |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `<实体名>` | 是/否 | 是/否 | 是/否 | 是/否 | 是/否 | 是/否 | `无` 或 `Behavior Gap：<缺失项 → 本次一并补齐>` |
+
 ## 4. 4 态压力数据集
 - **空态（Empty）**：<零数据场景 + 引导主操作>
 - **常规态（Normal）**：<5–10 条长度不一的真实感数据>
@@ -149,9 +161,10 @@ During automated UI refactoring of `<surface>` (parent Spec `#<N>`), the approve
 - 视口与主题：常规桌面 + 窄窗（<920px）、浅色 + 深色
 - 4 态压力数据全覆盖：空态 / 常规态 / 超密极限态 / 加载报错态
 - 核心任务实测步数：流程 1 = X 步，流程 2 = Y 步
+- 逆向与生命周期自检：新建 → 修改 → 启停 → 删除 → 取消/`Esc` 回滚 → 撤销 → 空值/重复值提交 = 通过/失败
 - 附带截图：<本地路径或 user-attachments URL>
 
-## 5 维量化量表（1–5 分；通过线：全维 ≥ 4 分且 0 个 S0/S1）
+## 6 维量化量表（1–5 分；通过线：全维 ≥ 4 分且 0 个 S0/S1）
 | 维度 | 方案 A | 方案 B | 方案 C | 评语 |
 | :--- | :---: | :---: | :---: | :--- |
 | 视觉层级 | /5 | /5 | /5 | |
@@ -159,6 +172,7 @@ During automated UI refactoring of `<surface>` (parent Spec `#<N>`), the approve
 | 对齐与一致性 | /5 | /5 | /5 | |
 | 视觉克制（低噪） | /5 | /5 | /5 | |
 | 任务路径效率 | /5 | /5 | /5 | |
+| 行为完整性与交互直觉（`§9.1`–`§9.6`） | /5 | /5 | /5 | |
 
 ## S0/S1 阻断缺陷（必须为 0 才能放行）
 - 无 / <精确缺陷 + 触发视口/状态 + 截图指针>
