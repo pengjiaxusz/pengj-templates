@@ -41,7 +41,7 @@ Before touching any upstream repository, check eligibility:
 
 ### Step 1 — Abstract Phenomenon to First Principles
 - **Hard Prohibition**: NEVER record project-specific, page-specific, or one-off fixes (e.g., *"don't put page X's button on the bottom right"*).
-- Ask *"Why did this feel ugly, noisy, or hard to use?"* and express the invariant at the first-principles level (e.g., *"Primary actions must sit adjacent to the object they act upon; limit each surface to at most one primary accent CTA"*).
+- Ask *"Why did this look wrong or behave awkwardly?"* covering both **Appearance** and **Behavior** (e.g., CRUD symmetry, reversibility, friction calibration), and express the invariant at the first-principles level—anchoring to established canonical principles (Norman, Cooper, Nielsen, Fogg, *Refactoring UI*) where applicable instead of inventing verbose ad-hoc prose.
 
 ### Step 2 — Route Strictly to the Upstream Single Source of Truth
 NEVER edit downstream `.agents/skills/` directly (they are managed template/subrepo projections and will be overwritten). Route by ownership:
@@ -94,7 +94,7 @@ NEVER edit downstream `.agents/skills/` directly (they are managed template/subr
 
 ### 第 1 步 — 现象抽象为第一性原理
 - **硬禁令**：严禁把单页/单项目的特例写进通用技能（如“别把某某页的按钮放右下角”）。
-- 追问“为什么这里看起来丑/难用？”，抽象到第一性原理不变量（如“高频主操作必须紧邻其作用对象，避免跨视口折返”、“单屏/单浮层最多保留 1 个 Primary 强调色锚点”）。
+- 同时从**外观**与**行为**双支柱追问“为什么这里看起来丑、用起来诡异或逻辑残缺？”（如 CRUD 生命周期对称、可逆性、摩擦力匹配），抽象到第一性原理不变量，并优先锚定业界经典原则（Don Norman、Alan Cooper、Nielsen、BJ Fogg、*Refactoring UI*）以精炼表达，避免堆砌临时凑数的长篇细则。
 
 ### 第 2 步 — 精准路由至上游单一真源
 **严禁就地修改下游仓 `.agents/skills/`**（它们是模板/子仓投影，下次同步即被覆盖）。按归属精准落盘：
