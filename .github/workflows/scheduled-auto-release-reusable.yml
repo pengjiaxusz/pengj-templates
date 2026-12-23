@@ -72,6 +72,8 @@ on:
         type: string
         default: ""
     secrets:
+      TARGET_REPO:
+        required: false
       TARGET_APP_ID:
         required: false
       TARGET_APP_PRIVATE_KEY:
@@ -134,7 +136,7 @@ jobs:
         id: check
         shell: bash
         env:
-          TARGET_REPO: ${{ inputs.target_repo || github.repository }}
+          TARGET_REPO: ${{ inputs.target_repo || secrets.TARGET_REPO || github.repository }}
           TARGET_TOKEN: ${{ steps.app_token.outputs.token || secrets.TARGET_TOKEN || github.token }}
           PROXY_REPO: ${{ github.repository }}
           PROXY_TOKEN: ${{ steps.app_token.outputs.token || secrets.TARGET_TOKEN || github.token }}
@@ -149,7 +151,7 @@ jobs:
         if: steps.check.outputs.should_release == 'true'
         shell: bash
         env:
-          TARGET_REPO: ${{ inputs.target_repo || github.repository }}
+          TARGET_REPO: ${{ inputs.target_repo || secrets.TARGET_REPO || github.repository }}
           PROXY_REPO: ${{ github.repository }}
           RELEASE_WORKFLOW: ${{ inputs.release_workflow }}
           DISPATCH_MODE: ${{ inputs.dispatch_mode }}
@@ -218,7 +220,7 @@ jobs:
           PROXY_REPO: ${{ github.repository }}
           PROXY_TOKEN: ${{ steps.app_token.outputs.token || secrets.TARGET_TOKEN || github.token }}
           HAS_USER_TOKEN: ${{ (steps.app_token.outputs.token != '' || secrets.TARGET_TOKEN != '') && 'true' || 'false' }}
-          TARGET_REPO: ${{ inputs.target_repo || github.repository }}
+          TARGET_REPO: ${{ inputs.target_repo || secrets.TARGET_REPO || github.repository }}
           DEFAULT_REF: ${{ github.event.repository.default_branch || 'main' }}
           PAUSED: ${{ inputs.paused }}
           CHAIN_ENABLED: ${{ inputs.chain }}
