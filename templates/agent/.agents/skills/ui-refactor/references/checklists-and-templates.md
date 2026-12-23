@@ -54,7 +54,10 @@ Reusable, framework-agnostic templates for `ui-refactor` stages. Keep every arti
 - Task Step Counts: Flow 1 = X steps, Flow 2 = Y steps
 - Adversarial Lifecycle Check: Create -> Edit -> Toggle -> Delete -> Cancel/`Esc` -> Undo -> Empty/Duplicate input = PASS/FAIL
 - Overflow & Nav Clipping Check: Root `scrollWidth <= clientWidth` + nav/header child bounding boxes & visibility (catches `overflow: hidden` silent truncation) = PASS/FAIL
-- Screenshots attached: <file paths or user-attachments URLs>
+- Screenshots attached (all evaluated variants A/B/C under the same viewport, theme, and stress state—never only the winner):
+  - Variant A: `<file path or user-attachments URL>`
+  - Variant B: `<file path or user-attachments URL>`
+  - Variant C (if applicable): `<file path or user-attachments URL>`
 
 ## 6-Dimension Rubric (1–5; pass requires >= 4 on all & 0 S0/S1)
 | Dimension | Variant A | Variant B | Variant C | Notes |
@@ -91,17 +94,20 @@ Reusable, framework-agnostic templates for `ui-refactor` stages. Keep every arti
 
 ## 4. Async `ui-gap` Issue Template (Non-Blocking `/go` Mode)
 
+> **Hard Check before opening / closing Stage 5**: Every `🔴` gap item MUST have its own paired screenshots (Ideal Prototype vs. Real-App Fallback under the same page/viewport/theme; include all compared variants/tiers if multi-option). Zero unpictured items, zero same-variant-only fake comparisons, and zero unresolved "screenshots TBD" placeholders.
+
 ```markdown
 ## Summary
-During automated UI refactoring of `<surface>` (parent Spec `#<N>`), the approved HTML prototype included a visual/widget capability beyond the current UI framework's standard widgets. Per non-blocking `/go` rules, implementation safely fell back to standard widgets (zero unauthorized custom styling) and logged this gap for your review.
+During automated UI refactoring of `<surface>` (parent Spec `#<N>`), the approved HTML prototype included `<K>` visual/widget capability gap(s) beyond the current UI framework's standard widgets. Per non-blocking `/go` rules, implementation safely fell back to standard widgets (zero unauthorized custom styling) and logged this decision sheet for your review.
 
-## Side-by-Side Comparison
-- **HTML Prototype (Ideal)**: <attached WebP>
-- **Current Fallback (Shipped Standard Widgets)**: <attached WebP>
-
-## Missing Framework Capability
-- What the prototype does better: ...
-- Why standard widgets cannot express it today: ...
+## Gap `<#1>`: <Plain-Language Title>
+- **Plain-Language Delta (User View)**: <1–2 plain sentences explaining what looks or feels different to the user between the ideal design and the shipped fallback—no raw API jargon here.>
+- **Visual Comparison (Same Page / Viewport / Theme)**:
+  | State / Option | Screenshot | What to Look At |
+  | :--- | :--- | :--- |
+  | **Ideal Prototype** (add rows for Variant B/C or each tier if multi-option) | `<attached WebP>` | `<exact visual/behavioral cue>` |
+  | **Shipped Fallback (Current Standard Widgets)** | `<attached WebP>` | `<how it looks/behaves today>` |
+- **Missing Framework Capability & Effort**: <concise technical gap + upstream vs. local effort estimate>
 
 ## Suggested Next Actions (Close if fallback is good enough)
 - [ ] **Option A (Recommended if reusable)**: Add/upgrade standard widget in upstream UI framework (`<framework-repo>`), then adopt here.
@@ -164,7 +170,10 @@ During automated UI refactoring of `<surface>` (parent Spec `#<N>`), the approve
 - 核心任务实测步数：流程 1 = X 步，流程 2 = Y 步
 - 逆向与生命周期自检：新建 → 修改 → 启停 → 删除 → 取消/`Esc` 回滚 → 撤销 → 空值/重复值提交 = 通过/失败
 - 溢出与导航裁切检核：根容器 `scrollWidth <= clientWidth` + 顶栏/导航子项边界与可见性断言（捕获 `overflow: hidden` 静默截断） = 通过/失败
-- 附带截图：<本地路径或 user-attachments URL>
+- 全方案同条件对比截图（方案 A / B / C 均须在相同视口、相同主题、相同压力态下配齐，严禁只贴胜出方案）：
+  - 方案 A：`<本地路径或 user-attachments URL>`
+  - 方案 B：`<本地路径或 user-attachments URL>`
+  - 方案 C（若有）：`<本地路径或 user-attachments URL>`
 
 ## 6 维量化量表（1–5 分；通过线：全维 ≥ 4 分且 0 个 S0/S1）
 | 维度 | 方案 A | 方案 B | 方案 C | 评语 |
@@ -201,17 +210,20 @@ During automated UI refactoring of `<surface>` (parent Spec `#<N>`), the approve
 
 ## 4. 异步 `ui-gap` Issue 模板（`/go` 非阻塞模式）
 
+> **建单与阶段 5 收口硬检**：每一项 `🔴` 缺口都必须配齐专属成对截图（同页面、同视口、同主题下的「理想原型 vs. 实机降级」；若涉及多方案或多档位对比须贴齐各方案/档位）。严禁任意缺口无图、严禁用同方案不同状态冒充对比、严禁留着“待阶段 5 补图”未核销就收口。
+
 ```markdown
 ## 背景摘要
-在 `<功能面>` 的全自动 UI 重构（父 Spec `#<N>`）中，定稿 HTML 原型包含了一项超出当前 UI 框架标准控件能力的视觉/交互设计。遵循 `/go` 非阻塞与零私自自定义红线，本次已安全降级为框架标准控件交付，并留存本单供你事后拍板。
+在 `<功能面>` 的全自动 UI 重构（父 Spec `#<N>`）中，定稿 HTML 原型包含 `<K>` 项超出当前 UI 框架标准控件能力的视觉/交互设计。遵循 `/go` 非阻塞与零私自自定义红线，本次已安全降级为框架标准控件交付，并留存本单供你事后拍板。
 
-## 并排视觉对比
-- **HTML 理想原型**：<附 WebP 截图>
-- **当前降级落地（标准控件）**：<附 WebP 截图>
-
-## 缺失的框架能力
-- 原型方案明显更好的点：...
-- 现有标准控件无法直接表达的原因：...
+## 缺口 `<#1>`：<大白话标题>
+- **一句话差异（用户视角）**：<1–2 句大白话讲清“理想态 vs. 现在降级版”肉眼和手感到底差在哪，此处不堆底层 API 黑话。>
+- **同条件视觉对比（同页面 / 同视口 / 同主题）**：
+  | 状态 / 方案 | 截图 | 对比看点 |
+  | :--- | :--- | :--- |
+  | **理想原型**（若涉及多方案或多档位，逐行贴齐方案 B/C 或各档位） | `<附 WebP 截图>` | `<具体差异焦点>` |
+  | **当前降级落地（实机标准控件）** | `<附 WebP 截图>` | `<现在实际长什么样>` |
+- **缺失框架能力与成本评估**：<精炼技术缺口 + 上游补齐/局部改造工作量>
 
 ## 后续处理选项（若觉得当前降级版够用，直接关单即可）
 - [ ] **方案 A（可复用推荐）**：去上游 UI 框架仓库补齐标准控件或升级默认样式，再回来替换。

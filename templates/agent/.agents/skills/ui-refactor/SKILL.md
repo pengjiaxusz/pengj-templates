@@ -52,6 +52,7 @@ Choose the smallest tier that matches the blast radius:
 
 ### Stage 2 — Interactive UX Critic (Fresh Context Every Round)
 - **Execution**: Launch the HTML prototype in a headless browser (e.g., Playwright). Execute both core positive tasks AND **adversarial lifecycle checks** (create -> edit -> toggle -> delete -> cancel/`Esc` rollback -> undo -> empty/duplicate input) across **all 4 stress states**, **light/dark themes**, and **desktop + narrow viewports**. Capture before/after screenshots, record actual click step counts, and check overflow/clipping (assert nav/header child bounding boxes and visibility inside `overflow: hidden` flex bars—never rely solely on root `scrollWidth <= clientWidth`).
+- **Complete Multi-Variant Screenshot Parity**: In the `prototype` Issue, attach side-by-side screenshots of **every evaluated variant (Variant A, B, C)** captured under the **exact same viewport, theme, and stress state**. **Hard Prohibition**: Never attach multiple state shots of only the winning variant (e.g., Variant A expanded/collapsed) while omitting Variant B/C screenshots, which makes structural tradeoffs unreadable to human reviewers.
 - **Evaluation**: Score against the **6-dimension rubric** (Visual Hierarchy, Density/Spacing, Alignment/Consistency, Visual Restraint, Task Flow Efficiency, and **Behavioral Integrity & Ergonomics**; 1–5 each) using `ui-design` L0 (`09-behavior-and-interaction.md`, `13-audit-rubric.md`, `14-antipatterns.md`). Behavioral defects (insert-only traps, dead ends, unconfirmed destructive wipes, silent edit discard, dishonest controls) are **S0/S1 blockers**.
 - **Mandatory Critique Quota**: Even when recommending approval, MUST identify at least **2 weakest areas or edge risks** and explain why they are acceptable—prevents rubber-stamping.
 - **Convergence & Circuit Breaker**:
@@ -65,7 +66,10 @@ Choose the smallest tier that matches the blast radius:
   - `🟡 Framework-Styled Adaptation`: Preserves 100% of layout topology, IA, and interaction flow, while visual skin converges to native framework chrome/tokens. **Document expected visual deltas explicitly** before coding so delivery never feels like a surprise.
   - `🔴 Beyond Framework / Custom Required`: The HTML prototype achieved a noticeably better widget or visual treatment that standard framework widgets cannot express.
     - **Interactive Chat Mode**: Pause and ask the human to choose: (1) accept standard-widget fallback, (2) upstream the new widget/style into the UI framework first, or (3) authorize scoped local custom styling.
-    - **Autonomous `/go` Mode (Non-Blocking)**: **NEVER pause or block the pipeline.** Strictly fall back to existing standard framework widgets (**zero unauthorized custom styling**), continue shipping, and open an async **`ui-gap`** (`ready-for-human`) GitHub Issue containing side-by-side screenshots (HTML ideal vs. standard-widget fallback), exact missing framework capability, and estimated upstream vs. local effort for human post-review in Phase 4.
+    - **Autonomous `/go` Mode (Non-Blocking)**: **NEVER pause or block the pipeline.** Strictly fall back to existing standard framework widgets (**zero unauthorized custom styling**), continue shipping, and open an async **`ui-gap`** (`ready-for-human`) GitHub Issue for human post-review in Phase 4. **Visual Evidence Gate (Zero Missing / Fake Comparisons)**:
+      1. **Every single `🔴` gap MUST have dedicated, focused visual proof**—never leave any gap item screenshot-free or pad with unrelated general-page screenshots.
+      2. **True paired comparison only**: Never paste two states of the same variant (e.g., Variant A open vs. closed) as a "comparison". Each gap MUST pair **(a) Ideal Prototype shot(s)** (showing the exact target behavior, plus all relevant options/tiers when comparing multi-tier or multi-variant designs such as 3 density levels or Variant A/B/C) with **(b) Real-App Fallback shot** (same page, viewport, and theme showing what shipped today), led by **1–2 plain-language sentences** explaining the visible user-facing difference before any framework API details.
+      3. **Stage 5 Mandatory Backfill**: Either open the `ui-gap` Issue once Stage 5 captures real-app fallback shots, or if pre-opened in Stage 3, Stage 5 `Parity QA` MUST backfill every missing real-app fallback shot before closing Stage 5 (zero lingering "screenshots TBD" placeholders).
 
 ### Stage 4 — Implementer
 - **Inputs**: `UI-Intent Spec` + Engineering Contract Anchors + Approved Prototype (screenshots + structure) + Feasibility Mapping Ledger + matched `ui-design` & framework design skill.
@@ -76,6 +80,7 @@ Choose the smallest tier that matches the blast radius:
 - **Dual Comparison**:
   1. **Prototype Parity**: Verify layout topology, IA, density profile, and task flow match the approved HTML prototype (allow minor native font/chrome differences; reject layout collapse, missing affordances, or unrecorded downgrades).
   2. **Governance, Usability & Real Behavioral Loops**: Verify adherence to the Feasibility Mapping Ledger (zero unauthorized custom styling), zero layout shift, and real end-to-end behavioral persistence (create, edit, toggle, delete, cancel/`Esc`, undo actually work against real state—no dummy buttons).
+  3. **`ui-gap` Visual Closure**: If any async `ui-gap` Issue exists, verify every listed `🔴` gap has complete, paired Ideal vs. Real-App Fallback screenshots (same viewport/theme, zero unpictured items or "TBD" placeholders) before signing off Stage 5.
 - **Convergence & Circuit Breaker**: Loop `Parity QA (fresh) -> Fixer` up to a hard cap of **3 rounds** (2 for Tier M). If unresolved at cap, escalate root cause in an Issue rather than looping indefinitely.
 
 ## 4. Linked Multi-Issue Traceability Graph
@@ -132,6 +137,7 @@ Whenever Stage 2 (`UX Critic`), Stage 5 (`Parity QA`), or human feedback surface
 
 ### 阶段 2 — 交互评审（`Interactive UX Critic`，每轮换新上下文）
 - **实操要求**：使用无头浏览器（如 Playwright）打开 HTML 原型，跑通核心正向任务的同时强制执行**逆向与破坏性生命周期自检**（新建 → 修改 → 启停 → 删除 → 取消/`Esc` 回滚 → 撤销 → 空值/重复值提交），覆盖 **4 种压力态**、**浅/深双主题**与**宽/窄视口**，采集操作前后截图、实测点击步数与溢出/裁切指标（严禁仅查根容器 `scrollWidth <= clientWidth`，须增加 `overflow: hidden` flex 顶栏/导航子项的边界与可见性断言以防字符硬裁切或末项静默丢失）。
+- **全方案同条件对比图硬门禁**：`prototype` Issue 必须附齐**全部参评变体（方案 A / B / C）在相同视口、相同主题、相同压力态下的并排对比截图**。**严禁**只贴胜出方案（如仅方案 A）的展开/折叠或多状态图而漏掉方案 B / C，导致人类回看时根本看不出各方案的结构差异与取舍依据。
 - **量化评分**：对照 `ui-design` L0（`09-behavior-and-interaction.md`、`13-audit-rubric.md`、`14-antipatterns.md`）按 **6 维量表**（视觉层级、密度/留白、对齐与一致性、视觉克制、任务路径效率、**行为完整性与交互直觉**，每维 1–5 分）打分。凡出现能增不能删、死胡同、无确认/撤销的不可逆误删、静默丢弃修改或控件语义诡异等行为缺陷，一律判 **S0/S1 阻断打回**。
 - **强制挑刺配额**：即便判定放行，也必须明确指出当前方案**最弱的 ≥ 2 个环节或边界风险**及可接受理由，杜绝“看一眼首屏就给 4.5 分和稀泥”。
 - **收敛与熔断标准**：
@@ -145,7 +151,10 @@ Whenever Stage 2 (`UX Critic`), Stage 5 (`Parity QA`), or human feedback surface
   - `🟡 框架风格收敛`：布局拓扑、信息层级与交互流 100% 保留，仅视觉皮肤收敛为框架原生材质与控件样式；**编码前即明示视觉差异预期**，消除交付落差。
   - `🔴 超出框架能力 / 需自定义`：HTML 原型确实做出了比当前框架标准件明显更好看或更好用的控件/样式。
     - **人机对话模式**：暂停并交由用户三选一拍板：① 接受降级用标准件；② 先去上游 UI 框架补控件/升级默认样式再落地；③ 特批本页局部自定义。
-    - **`/go` 全自动模式（严禁阻塞）**：**绝不硬熔断停机等人工**。一律走保守安全路径——**强制降级用现有标准控件落地（零未经允许的私自自定义）**，主流程继续跑完合入；同时自动新建带 `ui-gap`（`ready-for-human`）标签的异步 GitHub Issue，附齐 **HTML 理想原型截图 vs. 标准件降级实机截图**、缺失能力说明与上游/局部改造成本评估，在阶段 4 交付总结中一并呈报供人类事后决定优化或直接关单。
+    - **`/go` 全自动模式（严禁阻塞）**：**绝不硬熔断停机等人工**。一律走保守安全路径——**强制降级用现有标准控件落地（零未经允许的私自自定义）**，主流程继续跑完合入；同时开立带 `ui-gap`（`ready-for-human`）标签的异步 GitHub Issue，在阶段 4 交付总结中呈报供人类事后拍板。**视觉证据硬门禁（零缺图、零伪对比）**：
+      1. **逐项必有图**：无论单项单开还是多项汇总，**每一项 `🔴` 缺口都必须配齐专属、对准差异焦点的截图**，严禁任意缺口无图留白，或拿无关通用页截图充数。
+      2. **必须是真对比（严禁伪对比）**：严禁只贴同一方案的两种状态（如方案 A 的展开态与折叠态）冒充方案对比。每项缺口必须成对给出 **① 理想原型图**（直击目标效果；若涉及多档位或多方案取舍，如三档密度或方案 A/B/C，须同条件贴齐各档位/备选方案对比）与 **② 实机降级图**（同一页面、同一视口、同一主题下当前标准控件的实际落地效果），并先用 **1–2 句大白话**说明肉眼可见的用户体验差异，再写底层 API/成本细节。
+      3. **阶段 5 强制回填核销**：优先在阶段 5 集齐双图后统一开单；若阶段 3 提前开立占位单，**阶段 5 `Parity QA` 必须补齐全部缺口的实机降级截图并回贴至对应 `ui-gap` Issue**，严禁留着“待阶段 5 补图”的烂尾占位直接收口。
 
 ### 阶段 4 — 正式实现（`Implementer`）
 - **输入**：`UI-Intent Spec` + 工程契约锚点清单 + 定稿原型（截图与结构说明）+ 《控件映射与偏差账本》+ 命中的 `ui-design` 与框架设计技能。
@@ -156,6 +165,7 @@ Whenever Stage 2 (`UX Critic`), Stage 5 (`Parity QA`), or human feedback surface
 - **双维度核验**：
   1. **原型保真度（Parity）**：核验布局拓扑、信息层级、密度档位与核心任务流是否与定稿 HTML 原型一致（允许框架固有字体/微距差异，零容忍布局塌陷、控件丢失或未声明降级）。
   2. **治理合规、真实手感与行为闭环（Usability & Behavior）**：核验是否严格遵守《控件映射与偏差账本》（无私自魔改样式）、零布局抖动，并在真实后端/状态层上把增、改、启停、删、取消/`Esc`、撤销全跑通（杜绝“画了删除按钮却没接真逻辑”）。
+  3. **`ui-gap` 视觉证据闭环核销**：若存在异步 `ui-gap` Issue，放行阶段 5 前必须核验**每一项 `🔴` 缺口**都已补齐同视口/同主题的「理想原型 vs. 实机降级」成对对比图，零缺图、零“待补图”占位残留。
 - **自愈上限**：`Parity QA（换新）→ Fixer` 循环硬上限 **3 轮**（Tier M 为 2 轮）；到限仍未收敛则熔断记录根因（多为框架能力阻塞），严禁无限空转。
 
 ## 4. 多阶段关联 Issue 留痕拓扑
