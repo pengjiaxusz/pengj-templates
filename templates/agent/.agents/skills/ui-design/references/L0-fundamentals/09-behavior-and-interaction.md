@@ -29,7 +29,7 @@ Every user-manageable entity (presets, rules, entries, tags, profiles, filters, 
 - **Zero State Traps**: No screen, step, or empty state may trap the user without a clear next action or way back.
 
 ### `§9.3` Visibility of System Status & Single-Channel Feedback
-- **Perceptible Outcome**: Every user action MUST produce immediate, unambiguous feedback (in-place state change, loading indicator with preserved layout width, or single-channel status/toast on async completion).
+- **Perceptible Outcome**: Every user action MUST produce immediate, unambiguous feedback (in-place state change, loading indicator with preserved layout width, or single-channel status/toast on async completion). Never pair an inline validation/clamp alert with a duplicate same-copy toast; on runtime language (i18n) switch, immediately re-translate or clear active transient notices to prevent stale-locale text.
 - **Dirty vs. Saved Clarity**: Make it unmistakable whether changes apply immediately (instant-apply) or require explicit saving (Save/Cancel bar with dirty indicator). Never silently discard unsaved edits on tab switch, dialog close, or navigation.
 
 ### `§9.4` Conceptual Model & Control Semantic Fidelity
