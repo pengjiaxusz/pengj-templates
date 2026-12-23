@@ -54,6 +54,7 @@ Reusable, framework-agnostic templates for `ui-refactor` stages. Keep every arti
 - Task Step Counts: Flow 1 = X steps, Flow 2 = Y steps
 - Adversarial Lifecycle Check: Create -> Edit -> Toggle -> Delete -> Cancel/`Esc` -> Undo -> Empty/Duplicate input = PASS/FAIL
 - Overflow & Nav Clipping Check: Root `scrollWidth <= clientWidth` + nav/header child bounding boxes & visibility (catches `overflow: hidden` silent truncation) = PASS/FAIL
+- Live interactive preview (recommended via `pengjiaxusz/static-previews` — sanitized export copy for private repos; keeps local/private draft unsanitized): `<https://pengjiaxusz.github.io/static-previews/p/YYYYMMDD-xxxxxxxxxxxx/index.html or N/A>`
 - Screenshots attached (all evaluated variants A/B/C under the same viewport, theme, and stress state—never only the winner):
   - Variant A: `<file path or user-attachments URL>`
   - Variant B: `<file path or user-attachments URL>`
@@ -102,6 +103,7 @@ During automated UI refactoring of `<surface>` (parent Spec `#<N>`), the approve
 
 ## Gap `<#1>`: <Plain-Language Title>
 - **Plain-Language Delta (User View)**: <1–2 plain sentences explaining what looks or feels different to the user between the ideal design and the shipped fallback—no raw API jargon here.>
+- **Live Interactive Preview (Recommended)**: `<https://pengjiaxusz.github.io/static-previews/p/YYYYMMDD-xxxxxxxxxxxx/index.html>` *(sanitized export copy if private repo; allows toggling all compared variants/tiers directly)*
 - **Visual Comparison (Same Page / Viewport / Theme)**:
   | State / Option | Screenshot | What to Look At |
   | :--- | :--- | :--- |
@@ -170,6 +172,7 @@ During automated UI refactoring of `<surface>` (parent Spec `#<N>`), the approve
 - 核心任务实测步数：流程 1 = X 步，流程 2 = Y 步
 - 逆向与生命周期自检：新建 → 修改 → 启停 → 删除 → 取消/`Esc` 回滚 → 撤销 → 空值/重复值提交 = 通过/失败
 - 溢出与导航裁切检核：根容器 `scrollWidth <= clientWidth` + 顶栏/导航子项边界与可见性断言（捕获 `overflow: hidden` 静默截断） = 通过/失败
+- 在线交互预览（推荐通过 `pengjiaxusz/static-previews` 发布——私有仓库须仅推送脱敏导出副本，本地/私有原稿保持不脱敏）：`<https://pengjiaxusz.github.io/static-previews/p/YYYYMMDD-xxxxxxxxxxxx/index.html 或 无>`
 - 全方案同条件对比截图（方案 A / B / C 均须在相同视口、相同主题、相同压力态下配齐，严禁只贴胜出方案）：
   - 方案 A：`<本地路径或 user-attachments URL>`
   - 方案 B：`<本地路径或 user-attachments URL>`
@@ -218,6 +221,7 @@ During automated UI refactoring of `<surface>` (parent Spec `#<N>`), the approve
 
 ## 缺口 `<#1>`：<大白话标题>
 - **一句话差异（用户视角）**：<1–2 句大白话讲清“理想态 vs. 现在降级版”肉眼和手感到底差在哪，此处不堆底层 API 黑话。>
+- **在线交互预览（推荐）**：`<https://pengjiaxusz.github.io/static-previews/p/YYYYMMDD-xxxxxxxxxxxx/index.html>` *（私有仓库仅推脱敏导出副本；点开可直接切换各备选方案/档位）*
 - **同条件视觉对比（同页面 / 同视口 / 同主题）**：
   | 状态 / 方案 | 截图 | 对比看点 |
   | :--- | :--- | :--- |
