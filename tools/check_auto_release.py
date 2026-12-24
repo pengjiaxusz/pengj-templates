@@ -60,6 +60,12 @@ class AutoReleaseDecision:
     commit_count: int = 0
     prerelease: bool = False
     targets: str = ""
+    next_eligible_at: str = ""
+    wait_remaining_minutes: str = ""
+
+
+def format_utc_iso(ts: dt.datetime) -> str:
+    return ts.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def parse_iso8601(value: str | None) -> dt.datetime | None:
@@ -397,11 +403,15 @@ def evaluate_auto_release(
     if not force and last_release_time is not None and cfg.cooldown_minutes > 0:
         elapsed_since_release = (now_utc - last_release_time).total_seconds() / 60.0
         if elapsed_since_release < cfg.cooldown_minutes:
+            eligible_at = last_release_time + dt.timedelta(minutes=cfg.cooldown_minutes)
+            rem_min = max(0.0, (eligible_at - now_utc).total_seconds() / 60.0)
             return AutoReleaseDecision(
                 False,
                 f"Cooldown active ({elapsed_since_release:.1f}m < {cfg.cooldown_minutes}m since {last_tag})",
                 candidate_sha=candidate_sha,
                 last_release_tag=last_tag,
+                next_eligible_at=format_utc_iso(eligible_at),
+                wait_remaining_minutes=f"{rem_min:.1f}",
             )
 
     targets_csv = ",".join(cfg.targets)
@@ -417,10 +427,14 @@ def evaluate_auto_release(
         if not force and latest_ts is not None and cfg.quiet_minutes > 0:
             idle_min = (now_utc - latest_ts).total_seconds() / 60.0
             if idle_min < cfg.quiet_minutes:
+                eligible_at = latest_ts + dt.timedelta(minutes=cfg.quiet_minutes)
+                rem_min = max(0.0, (eligible_at - now_utc).total_seconds() / 60.0)
                 return AutoReleaseDecision(
                     False,
                     f"Quiet window active ({idle_min:.1f}m < {cfg.quiet_minutes}m)",
                     candidate_sha=candidate_sha,
+                    next_eligible_at=format_utc_iso(eligible_at),
+                    wait_remaining_minutes=f"{rem_min:.1f}",
                 )
         return AutoReleaseDecision(
             True,
@@ -477,12 +491,16 @@ def evaluate_auto_release(
     if not force and latest_ts is not None and cfg.quiet_minutes > 0:
         idle_min = (now_utc - latest_ts).total_seconds() / 60.0
         if idle_min < cfg.quiet_minutes:
+            eligible_at = latest_ts + dt.timedelta(minutes=cfg.quiet_minutes)
+            rem_min = max(0.0, (eligible_at - now_utc).total_seconds() / 60.0)
             return AutoReleaseDecision(
                 False,
                 f"Quiet window active ({idle_min:.1f}m < {cfg.quiet_minutes}m since latest commit)",
                 candidate_sha=candidate_sha,
                 last_release_tag=last_tag,
                 commit_count=ahead_by,
+                next_eligible_at=format_utc_iso(eligible_at),
+                wait_remaining_minutes=f"{rem_min:.1f}",
             )
 
     wait_min = (
@@ -524,12 +542,22 @@ def evaluate_auto_release(
             targets=targets_csv,
         )
 
+    next_eligible_at = ""
+    wait_remaining_minutes = ""
+    if cfg.max_wait_minutes > 0 and first_ts is not None:
+        eligible_at = first_ts + dt.timedelta(minutes=cfg.max_wait_minutes)
+        rem_min = max(0.0, (eligible_at - now_utc).total_seconds() / 60.0)
+        next_eligible_at = format_utc_iso(eligible_at)
+        wait_remaining_minutes = f"{rem_min:.1f}"
+
     return AutoReleaseDecision(
         False,
         f"Waiting: {ahead_by}/{cfg.min_commits} commits, {wait_min:.1f}/{cfg.max_wait_minutes}m since first unreleased commit (last={last_tag})",
         candidate_sha=candidate_sha,
         last_release_tag=last_tag,
         commit_count=ahead_by,
+        next_eligible_at=next_eligible_at,
+        wait_remaining_minutes=wait_remaining_minutes,
     )
 
 
@@ -542,11 +570,50 @@ def write_github_output(decision: AutoReleaseDecision, output_path: str | None) 
         "commit_count": str(decision.commit_count),
         "prerelease": "true" if decision.prerelease else "false",
         "targets": decision.targets,
+        "next_eligible_at": decision.next_eligible_at,
+        "wait_remaining_minutes": decision.wait_remaining_minutes,
     }
     if output_path:
         with open(output_path, "a", encoding="utf-8") as fh:
             for k, v in pairs.items():
                 fh.write(f"{k}={v}\n")
+
+
+def write_step_summary(
+    decision: AutoReleaseDecision,
+    *,
+    target_repo: str,
+    summary_path: str | None,
+) -> None:
+    if not summary_path:
+        return
+    status_label = "Triggering release" if decision.should_release else "Skipped"
+    sha_short = decision.candidate_sha[:12] if decision.candidate_sha else "-"
+    last_tag = decision.last_release_tag or "-"
+    lines = [
+        "### Auto-Release Check",
+        "",
+        "| Field | Value |",
+        "| --- | --- |",
+        f"| Decision | **{status_label}** |",
+        f"| Target Repo | `{target_repo or '-'}` |",
+        f"| Candidate SHA | `{sha_short}` |",
+        f"| Last Release | `{last_tag}` |",
+        f"| Unreleased Commits | `{decision.commit_count}` |",
+        f"| Reason | {decision.reason} |",
+    ]
+    if decision.next_eligible_at:
+        rem_part = (
+            f" (~{decision.wait_remaining_minutes}m remaining)"
+            if decision.wait_remaining_minutes
+            else ""
+        )
+        lines.append(
+            f"| Earliest Eligible Time (UTC) | `{decision.next_eligible_at}`{rem_part} |"
+        )
+    lines.append("")
+    with open(summary_path, "a", encoding="utf-8") as fh:
+        fh.write("\n".join(lines))
 
 
 def main() -> int:
@@ -573,12 +640,22 @@ def main() -> int:
         config_paths=os.environ.get("CONFIG_PATHS", "").strip() or None,
         release_workflow=os.environ.get("RELEASE_WORKFLOW", "").strip(),
     )
+    extra = (
+        f" next_eligible_at={decision.next_eligible_at}"
+        if decision.next_eligible_at
+        else ""
+    )
     print(
         f"[auto-release] should_release={decision.should_release} "
         f"sha={decision.candidate_sha[:12] if decision.candidate_sha else '-'} "
-        f"commits={decision.commit_count} reason={decision.reason}"
+        f"commits={decision.commit_count}{extra} reason={decision.reason}"
     )
     write_github_output(decision, os.environ.get("GITHUB_OUTPUT"))
+    write_step_summary(
+        decision,
+        target_repo=target_repo,
+        summary_path=os.environ.get("GITHUB_STEP_SUMMARY"),
+    )
     return 0
 
 

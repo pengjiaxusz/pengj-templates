@@ -343,6 +343,16 @@ targets = ["windows-x64"]
         self.assertIn("TARGET_APP_ID:", auto_wf)
         self.assertIn("TARGET_APP_PRIVATE_KEY:", auto_wf)
         self.assertIn("TARGET_TOKEN:", auto_wf)
+        self.assertNotIn("delay_seconds", auto_wf)
+        self.assertNotIn("chain:", auto_wf)
+        self.assertNotIn("\n  push:", auto_wf)
+
+        reusable_wf = (
+            root / ".github" / "workflows" / "scheduled-auto-release-reusable.yml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("scheduled_cadence.py sleep", reusable_wf)
+        self.assertNotIn("scheduled_cadence.py chain", reusable_wf)
+        self.assertIn("scheduled_cadence.py cleanup", reusable_wf)
 
         sweep_wf = (
             root
@@ -355,17 +365,117 @@ targets = ["windows-x64"]
         self.assertNotIn("secrets: inherit", sweep_wf)
         self.assertIn("SCCACHE_BUCKET:", sweep_wf)
 
+    def test_cooldown_and_quiet_compute_next_eligible_at(self) -> None:
+        # Cooldown active: v1.0.0 published 30m ago, cooldown=60m -> 30.0m remaining
+        api_cooldown = FakeGitHubApi(
+            {
+                "/repos/org/pub": {"default_branch": "main"},
+                "/repos/org/pub/commits/main": _make_commit(
+                    "head1234567890", "2026-12-22T07:50:00Z"
+                ),
+                "/repos/org/pub/contents/.pengj-templates/auto-release.toml?ref=head1234567890": {
+                    "content": _b64(self.default_toml)
+                },
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=in_progress&per_page=10": {
+                    "total_count": 0
+                },
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=queued&per_page=10": {
+                    "total_count": 0
+                },
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=waiting&per_page=10": {
+                    "total_count": 0
+                },
+                "/repos/org/pub/releases?per_page=30": [
+                    {
+                        "tag_name": "v1.0.0",
+                        "draft": False,
+                        "published_at": "2026-12-22T07:30:00Z",
+                    }
+                ],
+                "/repos/org/pub/commits/v1.0.0": _make_commit(
+                    "base0000000000", "2026-12-22T07:25:00Z"
+                ),
+            }
+        )
+        dec_cd = car.evaluate_auto_release(
+            target_repo="org/pub",
+            target_token="tok",
+            proxy_repo="org/pub",
+            proxy_token="tok",
+            now=self.now,
+            gh_api=api_cooldown,
+        )
+        self.assertFalse(dec_cd.should_release)
+        self.assertEqual(dec_cd.next_eligible_at, "2026-12-22T08:30:00Z")
+        self.assertEqual(dec_cd.wait_remaining_minutes, "30.0")
+
+        # Quiet window active: latest commit 5m ago, quiet=15m -> 10.0m remaining
+        api_quiet = FakeGitHubApi(
+            {
+                "/repos/org/pub": {"default_branch": "main"},
+                "/repos/org/pub/commits/main": _make_commit(
+                    "head1234567890", "2026-12-22T07:55:00Z"
+                ),
+                "/repos/org/pub/contents/.pengj-templates/auto-release.toml?ref=head1234567890": {
+                    "content": _b64(self.default_toml)
+                },
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=in_progress&per_page=10": {
+                    "total_count": 0
+                },
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=queued&per_page=10": {
+                    "total_count": 0
+                },
+                "/repos/org/pub/actions/workflows/release.yml/runs?status=waiting&per_page=10": {
+                    "total_count": 0
+                },
+                "/repos/org/pub/releases?per_page=30": [
+                    {
+                        "tag_name": "v1.0.0",
+                        "draft": False,
+                        "published_at": "2026-12-22T06:00:00Z",
+                    }
+                ],
+                "/repos/org/pub/commits/v1.0.0": _make_commit(
+                    "base0000000000", "2026-12-22T05:50:00Z"
+                ),
+                "/repos/org/pub/compare/base0000000000...head1234567890": {
+                    "ahead_by": 3,
+                    "status": "ahead",
+                    "files": [{"filename": "src/lib.rs"}],
+                    "commits": [
+                        _make_commit("c1", "2026-12-22T07:00:00Z"),
+                        _make_commit("c2", "2026-12-22T07:30:00Z"),
+                        _make_commit("c3", "2026-12-22T07:55:00Z"),
+                    ],
+                },
+            }
+        )
+        dec_q = car.evaluate_auto_release(
+            target_repo="org/pub",
+            target_token="tok",
+            proxy_repo="org/pub",
+            proxy_token="tok",
+            now=self.now,
+            gh_api=api_quiet,
+        )
+        self.assertFalse(dec_q.should_release)
+        self.assertEqual(dec_q.next_eligible_at, "2026-12-22T08:10:00Z")
+        self.assertEqual(dec_q.wait_remaining_minutes, "10.0")
+
     def test_main_falls_back_to_github_repository_and_writes_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, "gh_out")
+            summary_file = os.path.join(tmpdir, "gh_summary")
             fake_decision = car.AutoReleaseDecision(
-                should_release=True,
-                reason="ok",
+                should_release=False,
+                reason="Cooldown active (30.0m < 60m since v0.1.0)",
                 candidate_sha="abc123",
                 last_release_tag="v0.1.0",
-                commit_count=3,
+                commit_count=2,
                 prerelease=False,
                 targets="",
+                next_eligible_at="2026-12-22T08:30:00Z",
+                wait_remaining_minutes="30.0",
             )
             with (
                 mock.patch.dict(
@@ -374,6 +484,7 @@ targets = ["windows-x64"]
                         "GITHUB_REPOSITORY": "org/public-app",
                         "GITHUB_TOKEN": "gh-tok",
                         "GITHUB_OUTPUT": out_file,
+                        "GITHUB_STEP_SUMMARY": summary_file,
                     },
                     clear=True,
                 ),
@@ -389,8 +500,14 @@ targets = ["windows-x64"]
             self.assertEqual(kwargs["target_token"], "gh-tok")
             self.assertEqual(kwargs["proxy_token"], "gh-tok")
             content = Path(out_file).read_text(encoding="utf-8")
-            self.assertIn("should_release=true\n", content)
+            self.assertIn("should_release=false\n", content)
             self.assertIn("candidate_sha=abc123\n", content)
+            self.assertIn("next_eligible_at=2026-12-22T08:30:00Z\n", content)
+            self.assertIn("wait_remaining_minutes=30.0\n", content)
+            summary = Path(summary_file).read_text(encoding="utf-8")
+            self.assertIn("### Auto-Release Check", summary)
+            self.assertIn("2026-12-22T08:30:00Z", summary)
+            self.assertIn("~30.0m remaining", summary)
 
 
 if __name__ == "__main__":
