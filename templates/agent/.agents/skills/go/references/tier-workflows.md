@@ -5,13 +5,13 @@
 
 When entering **Tier C** (high fog / major architectural uncertainty), `go` overrides all **4 manual stop points** in `wayfinder` ("Plan, don't do", "Stop after charting", "Never resolve more than one ticket per session", and `grilling`/`prototype` HITL pauses):
 
-1. Dispatch a fresh-context **Planner subagent** (passing `wayfinder/SKILL.md` path + context pointers; Planner self-reads the skill and runs a Reverse Check-in with Commander before publishing) to chart the `wayfinder:map` issue and initial child tickets, then immediately **continue without stopping** in a continuous frontier loop until every fog item in `Not yet specified` graduates and all child tickets close:
+1. Dispatch a fresh-context **Planner subagent** (passing `wayfinder/SKILL.md` path + context pointers; Planner self-reads the skill and runs a Reverse Check-in with Commander before publishing) to chart the `wayfinder:map` issue (attaching a phase Milestone such as `M0: Architecture` via `gh-issue-ops.mjs ensure-milestone` for multi-phase initiatives) and initial child tickets, then immediately **continue without stopping** in a continuous frontier loop (`gh-issue-ops.mjs frontier --map <map>` or `--milestone "<title>"`) until every fog item in `Not yet specified` graduates and all child tickets close:
    - **`wayfinder:research`** → Concurrent **Researcher subagents** (bundled into 2–3 module batches) writing cited findings to throwaway `research/<name>` notes/branches.
    - **`wayfinder:prototype`** → **Prototyper subagent** building a throwaway spike/benchmark (routing heavy builds/benchmarks to Dagu or remote CI per `verify-routing`) and recording quantitative evidence.
    - **`wayfinder:grilling`** → **Adversarial Dual-Agent Grill (`Griller Subagent ↔ Commander`)** (never self-interview in one context).
    - **`wayfinder:task`** → **AFK Task subagent** executing the unblocking prerequisite and recording resulting facts (escalate only on hard circuit breakers).
 2. After each resolved ticket, post the resolution comment, close the ticket, append the one-line pointer to `Decisions so far`, graduate newly specifiable fog, and immediately dispatch the next frontier wave.
-3. Once fog is zero and all tickets are closed, seamlessly dispatch a fresh **Planner** into `to-spec` + `to-tickets` → `implement-spec` concurrent implementation and mandatory merge.
+3. Once fog is zero and all tickets are closed, close the phase Milestone (`gh-issue-ops.mjs close-milestone`) and seamlessly dispatch a fresh **Planner** into `to-spec` + `to-tickets` (assigning implementation wave Milestones such as `M1: Wave 1` when multi-wave) → `implement-spec` concurrent implementation and mandatory merge.
 
 ## 2. Tier Q: Sharded QA Sweep, Single Draft Spec & Post-Merge Finalization
 
@@ -42,13 +42,13 @@ When entering **Tier Q** (`/go /qa-accept` or `/qa-accept --auto`):
 
 进入 **C 档**（迷雾/大型架构变更）时，`go` 显式覆写 `wayfinder` 的全部 **4 处停步点**（“只做规划不直接施工”、“制图后停下”、“每次会话绝不解决超过一张工单”、“`grilling`/`prototype` HITL 停步”）：
 
-1. 派发全新上下文 **Planner 子代理**（只传 `wayfinder/SKILL.md` 路径与上下文指针；Planner 首步自读技能并向 Commander 发起反向请示确认后再发布）绘制 `wayfinder:map` 与首批子工单，发布后**不停步**，立即进入持续前沿循环直至 `Not yet specified` 全部毕业且所有子工单关闭：
+1. 派发全新上下文 **Planner 子代理**（只传 `wayfinder/SKILL.md` 路径与上下文指针；Planner 首步自读技能并向 Commander 发起反向请示确认后再发布）绘制 `wayfinder:map`（跨阶段项目顺手用 `gh-issue-ops.mjs ensure-milestone` 创建并挂载阶段 Milestone，如 `M0: 架构定调`）与首批子工单，发布后**不停步**，立即基于 `gh-issue-ops.mjs frontier --map <map>`（或 `--milestone "<标题>"`）进入持续前沿循环直至 `Not yet specified` 全部毕业且所有子工单关闭：
    - **`wayfinder:research`** → 并发 **调研子 Agent（Researcher）**（按模块打包为 2–3 个研究包），将带引用结论沉淀至一次性 `research/<name>` 笔记/分支；
    - **`wayfinder:prototype`** → **原型子 Agent（Prototyper）** 构建一次性 Spike / Benchmark（重型编译与基准按 `verify-routing` 路由至 Dagu 或远程 CI）并记录量化证据；
    - **`wayfinder:grilling`** → 触发**对抗式双代理 Grill（`Griller Subagent ↔ Commander`）**（严禁在同一上下文内自问自答）；
    - **`wayfinder:task`** → **AFK 任务子 Agent** 独立完成前置解锁动作并记录产出事实（仅命中硬熔断时暂停上报）。
 2. 每完成一张工单即发布解决评论、关闭工单、向 `Decisions so far` 追加指针、毕业新清晰的迷雾，并立刻派发下一波前沿工单。
-3. 迷雾清零且全部决策工单关闭后，无缝派发全新 **Planner** 进入 `to-spec` + `to-tickets` → `implement-spec` 并发实现与强制直合。
+3. 迷雾清零且全部决策工单关闭后，调用 `gh-issue-ops.mjs close-milestone` 收口阶段 Milestone，随即无缝派发全新 **Planner** 进入 `to-spec` + `to-tickets`（多波次并行施工时按波次挂载 `M1: Wave 1` 等 Milestone）→ `implement-spec` 并发实现与强制直合。
 
 ## 2. Q 档：串行分片 QA 巡检、唯一草稿 Spec 归集与合后终验
 

@@ -35,7 +35,7 @@ Built-in script filters (never override manually unless asked):
 | Bucket | Meaning | Default Mode (Standalone) | /go Mode (with `/go` or explicit auto-fix) |
 | :--- | :--- | :--- | :--- |
 | **P0: `ci:main-red`** | Default branch failed Scheduled Full Sweep (always urgent, ignores 12h threshold) | Surface immediately with suspect commit range & run URL; propose fix or invoke `/go` | Immediately invoke `/go` to diagnose, fix, verify via remote CI, merge to default branch, and close `ci:main-red` |
-| **P1: Auto-Clean** | Stale >=12h branches already merged (`ahead=0`) or PR closed/merged; open issues whose linked PR is already merged | Delete merged/closed remote branches and close verified-done issues after a quick sanity check, or list for 1-click confirmation | Clean up deterministically (delete merged remote branches, verify & close forgotten issues with merged PR references) |
+| **P1: Auto-Clean** | Stale >=12h branches already merged (`ahead=0`) or PR closed/merged; open issues whose linked PR is already merged; open Milestones with 0 open issues and >=1 closed issue | Delete merged/closed remote branches, close verified-done issues, and close completed Milestones (`gh-issue-ops.mjs close-milestone`) after a quick sanity check, or list for 1-click confirmation | Clean up deterministically (delete merged remote branches, verify & close forgotten issues with merged PR references, close completed Milestones) |
 | **P2: Stalled WIP** | Open PRs (draft/failing/conflict/green-forgotten), unmerged orphan branches (`ahead>0`), or active engineering issues (`spec`/`ticket:*`/`bug`/assigned/`In progress`) untouched >=12h | Present compact table with status & recommended action; ask user how to proceed or offer `/go` | Hand off each actionable item to `/go`: merge green ready PRs, fix failing/conflicting PRs, resume or cleanly close stalled work |
 | **P3: Needs Decision** | Unlabeled/unassigned stale issues with comments or handoff notes where intent is ambiguous | Ask the user concisely to decide (keep as idea / promote to ticket / close) | **Never guess or auto-close**—keep in final summary for human decision |
 | **Ignored** | Excluded branches (`prototype/*`, `research/*`, etc.) and pure user ideas/status boards | Do not touch; mention count only as a one-line footer | Do not touch |
@@ -79,7 +79,7 @@ node .agents/skills/repo-hygiene/scripts/repo-hygiene-scan.mjs --repos owner/rep
 | 分桶 | 含义 | 默认独立模式 | 搭配 `go` / 授权全自动模式 |
 | :--- | :--- | :--- | :--- |
 | **P0：`ci:main-red`** | 主分支定时全量巡检红灯单（**不受 12 小时限制**，只要 open 立即上报） | 第一时间置顶展示失败运行链接与嫌疑提交区间，给出修复方案或建议拉起 `/go` | 直接调用 `/go` 诊断、修复、远程 CI 验收、合入主干并关闭红灯单 |
-| **P1：确定性自动清理** | 超过 12 小时且已合入默认分支（`ahead=0`）或关联 PR 已关/已合的残留分支；关联 PR 已合但忘关的 Issue | 核实无误后直接清理或汇总供一键确认 | 自动删除已合残留远端分支，核实后关闭已合 PR 对应的遗忘 Issue |
+| **P1：确定性自动清理** | 超过 12 小时且已合入默认分支（`ahead=0`）或关联 PR 已关/已合的残留分支；关联 PR 已合但忘关的 Issue；所有 Issue 均已关闭（`open=0, closed>0`）但忘关的僵尸 Milestone | 核实无误后直接清理（删分支、关遗忘 Issue、调 `gh-issue-ops.mjs close-milestone` 关完结 Milestone）或汇总供一键确认 | 自动删除已合残留远端分支，核实后关闭已合 PR 对应的遗忘 Issue 与已清零的僵尸 Milestone |
 | **P2：12h 停滞半成品** | 超过 12 小时无动静的 Open PR（草稿/红灯/冲突/绿灯忘合）、有未合提交的孤立分支、或带 `spec`/`ticket:*`/`bug`/已指派/`In progress` 的工程 Issue | 输出精简分级表与建议动作，请用户拍板或一键交由 `/go` | 直接交由 `/go` 接力闭环：绿灯 PR 核验直合、红灯/冲突 PR 修复合入、半截工程工单续做或合规收口 |
 | **P3：待用户决策** | 超过 12 小时、无托管标签且无指派，但含讨论评论或交接备注的模糊 Issue | 精简列出并请用户决策（保留为想法 / 转为工单 / 关闭） | **严禁擅自猜测或关闭**，保留在最终汇报中交由用户决策 |
 | **已忽略（Ignored）** | `prototype/*`、`research/*` 等排除分支，以及纯用户想法/状态看板 | 完全不管，仅在末尾一行注明忽略数量 | 完全不管 |

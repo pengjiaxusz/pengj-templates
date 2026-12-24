@@ -116,7 +116,7 @@ User invokes with a loose idea.
 
 1. **Name the destination.** Call the Skill tool twice, for "grilling" and "domain-modeling", to pin down what this map is finding its way to: the spec, decision, or change. The destination fixes the scope, so it's settled first.
 2. **Map the frontier.** Grill again, **breadth-first** this time: fan out across the whole space rather than deep on any one thread, surfacing the open decisions and the first steps takeable now. **If this surfaces no fog** (the way to the destination is already clear, the whole journey small enough for one session), you don't need a map. Stop and ask the user how they'd like to proceed.
-3. **Create the map** (label `wayfinder:map`): Destination and Notes filled in, Decisions-so-far empty, the fog sketched into **Not yet specified**.
+3. **Create the map** (label `wayfinder:map`): Destination and Notes filled in, Decisions-so-far empty, the fog sketched into **Not yet specified**. For multi-phase or large architecture initiatives, idempotently create a phase Milestone (e.g., `M0: Architecture`) via `gh-issue-ops.mjs ensure-milestone` and attach it to the map (`--milestone`); child tickets linked via `link-sub-issue` inherit it automatically.
 4. **Create the tickets you can specify now** as child issues of the map, then wire blocking edges in a **second pass** (issues need ids before they can reference each other). Write cross-references in that pass too, with real ids: a placeholder `#<n>` auto-links to an unrelated issue. Wiring sorts them into the frontier and the blocked; everything you can't yet specify stays in the fog: the **Not yet specified** section.
 5. **Fire the research subagents.** For each `research` ticket you just created, spin up a subagent with a fresh context window that calls the Skill tool with "research" to resolve it in parallel, capturing its findings on a throwaway `research/<name>` branch with a context pointer from the ticket. Push the branch but open no PR: it is never merged.
 6. Stop: charting is one session's work; it hand-resolves nothing.
@@ -126,10 +126,10 @@ User invokes with a loose idea.
 User invokes with a map (URL or number). A ticket is **optional**: without one, you pick the next decision, not the user.
 
 1. Load the **map**: the low-res view, not every ticket body.
-2. Choose the ticket. If the user named one, use it. Otherwise take the first frontier ticket in order. **Claim it**: assign it to yourself before any work.
+2. Choose the ticket. If the user named one, use it. Otherwise run `gh-issue-ops.mjs frontier --map <map>` (or `--milestone "<title>"`) and take the first unassigned `ready` ticket in order. **Claim it**: assign it to yourself before any work.
 3. Resolve it as the type its `wayfinder:<type>` label names (see [Ticket Types](#ticket-types)). Read the label, not just the body: the body never states the type. **Zoom as needed**: fetch the full body of any related or closed ticket on demand; call the Skill tool for whichever skills the `## Notes` block names. If in doubt, call the Skill tool twice, for "grilling" and "domain-modeling".
 4. Record the resolution: post the answer as a **resolution comment**, **close** the issue, and **append a context pointer** to the map's Decisions-so-far.
-5. Add newly-surfaced tickets (create-then-wire); graduate any fog the answer has made specifiable, clearing each graduated patch from **Not yet specified** so it lives only as its new ticket. If the answer reveals that a ticket (this one or another) sits beyond the destination, **rule it out of scope** rather than resolving it on the route. If the decision invalidates other parts of the map, update or delete those tickets.
+5. Add newly-surfaced tickets (create-then-wire; child tickets automatically inherit the map's Milestone); graduate any fog the answer has made specifiable, clearing each graduated patch from **Not yet specified** so it lives only as its new ticket. If the answer reveals that a ticket (this one or another) sits beyond the destination, **rule it out of scope** rather than resolving it on the route. If the decision invalidates other parts of the map, update or delete those tickets. When fog reaches zero and every child ticket is closed, close the map and its phase Milestone (`gh-issue-ops.mjs close-milestone`) before handing off to implementation waves.
 
 The user may run unblocked tickets in parallel, so expect other sessions to be editing the tracker concurrently.
 
@@ -253,7 +253,7 @@ Wayfinder 默认是**规划**：每张工单解决一个决策；当道路彻底
 
 1. **命名终点。** 先后调用两次 Skill 工具（`"grilling"` 与 `"domain-modeling"`），把这张地图究竟要通往哪里钉死：是 spec、决策还是变更。终点决定了范围，必须最先落定。
 2. **测绘前沿。** 再次进行追问，这次采用**广度优先**：在整个空间横向展开，而不是在某一条线上钻太深，把所有待决决策以及眼下就能迈出的第一步浮出来。**如果这一步没有发现任何迷雾**（通往终点的路已经清晰，整件事小到一次会话就能装下），那你不需要地图——停下来询问用户接下来希望怎么推进。
-3. **创建地图**（标签 `wayfinder:map`）：填好 Destination 和 Notes，Decisions-so-far 留空，把迷雾草拟进 **Not yet specified**。
+3. **创建地图**（标签 `wayfinder:map`）：填好 Destination 和 Notes，Decisions-so-far 留空，把迷雾草拟进 **Not yet specified**。对跨阶段或大型架构寻路项目，顺手用 `gh-issue-ops.mjs ensure-milestone` 幂等创建阶段 Milestone（如 `M0: 架构定调`）并挂在地图上（`--milestone`），后续经 `link-sub-issue` 挂载的子工单会自动继承该 Milestone。
 4. **建出眼下就能明确表述的工单**作为地图的子 issue，然后在**第二遍**里连上阻塞边（issue 必须先有 ID 才能互相引用）。这一遍里也顺便把真实 ID 的交叉引用写上——占位符 `#<n>` 会误链接到无关 issue。连好线后自然就分出了前沿和被阻塞工单；其余尚无法明确表述的部分留在迷雾中，即 **Not yet specified** 小节。
 5. **拉起 research subagent。** 为刚刚建出的每张 `research` 工单各自拉起一个全新上下文窗口的 subagent，调用 Skill 工具执行 `"research"` 并行解决它们，把结果保存在一次性 `research/<name>` 分支上，并在工单里留下上下文指针。把分支推到远端，但**不要开 PR**：它永远不会被合并。
 6. 停下：制图本身就是一次会话的完整工作，制图阶段不顺手解决任何工单。
@@ -263,10 +263,10 @@ Wayfinder 默认是**规划**：每张工单解决一个决策；当道路彻底
 用户带着地图（URL 或编号）调用。具体工单是**可选参数**：没指定时，由你挑下一张决策工单，而不是问用户挑哪张。
 
 1. 加载**地图**：看低分辨率总览，不要一口气读完所有工单正文。
-2. 挑选工单。若用户指定了就用指定的；否则按顺序取前沿里的第一张。**认领它**：在动工前先指派给自己。
+2. 挑选工单。若用户指定了就用指定的；否则运行 `gh-issue-ops.mjs frontier --map <map>`（或 `--milestone "<标题>"`），按顺序取 `ready` 列表里的第一张未指派工单。**认领它**：在动工前先指派给自己。
 3. 按其 `wayfinder:<type>` 标签的类型去解决（见[工单类型](#工单类型ticket-types)）。务必看标签，不要只看正文——正文里从不写类型。**按需放大**：仅在需要时拉取相关工单或已关闭工单的完整正文；调用 `## Notes` 块中点名的技能。如有拿不准的，先后调用两次 Skill 工具（`"grilling"` 与 `"domain-modeling"`）。
 4. 记录解决结果：把答案发成一条**解决评论（resolution comment）**，**关闭**该 issue，并向地图的 Decisions-so-far **追加一条上下文指针**。
-5. 补建新浮现的工单（先建工单再连阻塞边）；把因为这次答案而变得清晰可拆的迷雾毕业成工单，并从 **Not yet specified** 中清掉已毕业的区块，使其只作为新工单存在。如果答案揭示某张工单（本张或另一张）已经超出终点，**将它划出范围**，不要在路线上硬解。如果该决策使地图的其他部分失效，同步更新或删除对应工单。
+5. 补建新浮现的工单（先建工单再连阻塞边；子工单自动继承地图的 Milestone）；把因为这次答案而变得清晰可拆的迷雾毕业成工单，并从 **Not yet specified** 中清掉已毕业的区块，使其只作为新工单存在。如果答案揭示某张工单（本张或另一张）已经超出终点，**将它划出范围**，不要在路线上硬解。如果该决策使地图的其他部分失效，同步更新或删除对应工单。当迷雾清零且所有子工单关闭时，关闭地图并用 `gh-issue-ops.mjs close-milestone` 收口阶段 Milestone，再交接至实现波次。
 
 用户可能会并行推进互不阻塞的工单，因此要预料到同一时间可能有其他会话也在并发修改 tracker。
 
