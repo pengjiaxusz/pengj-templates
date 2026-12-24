@@ -69,6 +69,7 @@ Avoid ambiguous "real machine" wording; strictly distinguish **Cloud Desktop Liv
   1. Never treat `exit_code == 0` alone as visual pass—verify actual rendered pixels (`screenshot`/`burst-shot`/MP4) and non-empty UIA/window state.
   2. Never silently skip missing target windows or controls—missing expected UI is an `S1` failure (`optional_when_absent: false`).
   3. Always verify both positive triggers and negative/cleanup states (e.g., close/restore/hover-out/auto-hide/uninstall cleanup).
+  4. **Desktop Pool Saturation (`0/N` Free) / No `DISPLAY` Protocol**: When desktop executors are saturated (`0/N` available) or no display session exists, **wait/retry**, dispatch `live-desktop`, or report **`BLOCKED`** with a resume anchor (`【auto-resume: ...】`). **Strictly forbid** downgrading visual/desktop acceptance to "conditional PASS" or headless unit-test PASS.
 
 ## 7. Bandwidth-Friendly Visual Delivery (`gh >= v2.107.0 --attach` & Native `user-attachments`)
 
@@ -166,6 +167,7 @@ Treat every screenshot and recording capture as a quality gate—**never blind-u
   1. 严禁只凭进程 `exit_code == 0` 判绿——必须结合真实像素截图（`screenshot`/`burst-shot`/MP4）与非空窗口/UIA 状态核验；
   2. 严禁静默跳过找不到的窗口或控件——预期元素缺失一律判 `S1` 阻断（显式 `optional_when_absent: false`）；
   3. 正反例双验：除验证正向交互生效外，必须验证关闭、还原、移出悬停、静置自动隐藏或卸载清理后的状态回收。
+  4. **桌面执行器池满载（`0/N` 空闲）或无 `DISPLAY` 处理路径**：当桌面热机池满载（`0/N` 空闲）或无可用显示会话时，应**等待重试**、拉起 `live-desktop`，或输出 **`BLOCKED`** 与续跑锚点（`【自动续跑：...】`）；**严禁**写成“有条件 PASS”或降级为无头单测 PASS。
 
 ## 7. 省流量视觉交付规范（`gh >= v2.107.0 --attach` 原生 `user-attachments`）
 
