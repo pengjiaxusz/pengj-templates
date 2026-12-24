@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Shared workflow run-log cleanup helper (with legacy sleep/chain utilities).
+"""Shared fixed-cadence throttle, run-log cleanup, and self-chaining helper.
 
-`scheduled-auto-release-reusable.yml` now uses native `on.schedule` stateless
-checks and calls `cleanup` to keep workflow run history tidy. The `sleep` and
-`chain` subcommands are retained only for backward compatibility.
+Used by `scheduled-auto-release.yml` (both public direct repos and `ci-worker`
+proxies) and `scheduled-full-sweep.yml` to run on a reliable fixed interval
+(default 30 minutes) without depending solely on GitHub Actions' best-effort
+`on.schedule` cron.
 """
 
 from __future__ import annotations

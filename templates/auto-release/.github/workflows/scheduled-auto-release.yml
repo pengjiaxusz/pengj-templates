@@ -1,7 +1,9 @@
 name: {% if options["repo_lang"] | default("zh") == "en" %}scheduled-auto-release{% else %}定时自动发版{% endif %}
 
-# {% if options["repo_lang"] | default("zh") == "en" %}Stateless scheduled auto-release sentinel (runs via native `on.schedule` every 30 minutes and manual `workflow_dispatch`; compatible with public repos using `github.token` directly and private repos proxied via `ci-worker`).{% else %}无状态定时自动发版哨兵（通过原生 `on.schedule` 每 30 分钟与手动 `workflow_dispatch` 瞬时检查；兼容公开仓直接使用 `github.token` 直跑与私有仓 `ci-worker` 代理）。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Calls the unified scheduled auto-release reusable workflow (compatible with public repos using `github.token` directly and private repos proxied via `ci-worker`).{% else %}调用统一 30 分钟定时自动发版可复用工作流（兼容公开仓直接使用 `github.token` 直跑与私有仓 `ci-worker` 代理）。{% endif %}
 on:
+  push:
+    branches: [main, master]
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
@@ -16,6 +18,16 @@ on:
         required: false
         type: boolean
         default: false
+      delay_seconds:
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Fixed-cadence wait before checking (seconds; used by self-chain, 0 = immediate){% else %}检查前固定周期等待秒数（供自链式调度传入，0 表示立即检查）{% endif %}"
+        required: false
+        type: string
+        default: "0"
+      chain:
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Chain the next fixed-cadence check after this run completes{% else %}本次运行结束后是否自链式调度下一次固定周期检查{% endif %}"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -38,6 +50,9 @@ jobs:
       dispatch_mode: templates
       force: {% raw %}${{ inputs.force || false }}{% endraw %}
       dry_run: {% raw %}${{ inputs.dry_run || false }}{% endraw %}
+      delay_seconds: {% raw %}${{ inputs.delay_seconds || '0' }}{% endraw %}
+      chain: {% raw %}${{ inputs.chain == true || github.event_name != 'workflow_dispatch' }}{% endraw %}
+      interval_seconds: {% raw %}${{ vars.AUTO_RELEASE_INTERVAL_SECONDS || '1800' }}{% endraw %}
       paused: {% raw %}${{ vars.AUTO_RELEASE_PAUSED == 'true' }}{% endraw %}
       ci_full_green_sha: {% raw %}${{ vars.CI_FULL_GREEN_SHA || '' }}{% endraw %}
       failed_sha: {% raw %}${{ vars.AUTO_RELEASE_FAILED_SHA || '' }}{% endraw %}

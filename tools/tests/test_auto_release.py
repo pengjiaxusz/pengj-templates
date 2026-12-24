@@ -343,15 +343,15 @@ targets = ["windows-x64"]
         self.assertIn("TARGET_APP_ID:", auto_wf)
         self.assertIn("TARGET_APP_PRIVATE_KEY:", auto_wf)
         self.assertIn("TARGET_TOKEN:", auto_wf)
-        self.assertNotIn("delay_seconds", auto_wf)
-        self.assertNotIn("chain:", auto_wf)
-        self.assertNotIn("\n  push:", auto_wf)
+        self.assertIn("delay_seconds", auto_wf)
+        self.assertIn("chain:", auto_wf)
+        self.assertIn("\n  push:", auto_wf)
 
         reusable_wf = (
             root / ".github" / "workflows" / "scheduled-auto-release-reusable.yml"
         ).read_text(encoding="utf-8")
-        self.assertNotIn("scheduled_cadence.py sleep", reusable_wf)
-        self.assertNotIn("scheduled_cadence.py chain", reusable_wf)
+        self.assertIn("scheduled_cadence.py sleep", reusable_wf)
+        self.assertIn("scheduled_cadence.py chain", reusable_wf)
         self.assertIn("scheduled_cadence.py cleanup", reusable_wf)
 
         sweep_wf = (
