@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -206,6 +207,7 @@ def ensure_ci_worker_registration(
     target_full = f"{owner}/{name}"
 
     code, _ = github_api("GET", f"/repos/{worker_repo}", token, allow_status=(404,))
+    forked_new = False
     if code == 404:
         worker_owner, worker_name = worker_repo.split("/", 1)
         if worker_owner.lower() != "pengjiaxusz":
@@ -217,6 +219,12 @@ def ensure_ci_worker_registration(
                 payload={"organization": worker_owner, "name": worker_name},
                 allow_status=(202, 422),
             )
+            forked_new = True
+            for _ in range(10):
+                rc, _ = github_api("GET", f"/repos/{worker_repo}", token, allow_status=(404,))
+                if rc == 200:
+                    break
+                time.sleep(2)
         else:
             raise RuntimeError(f"Expected upstream ci-worker repository {worker_repo} to exist.")
 
@@ -251,7 +259,43 @@ def ensure_ci_worker_registration(
         print(f"[repo-create] Registered {target_full} in {worker_repo} variable TARGET_REPOS.")
     else:
         print(f"[repo-create] {target_full} is already registered in {worker_repo} variable TARGET_REPOS.")
+
+    if forked_new:
+        print(
+            f"[repo-create] Note: {worker_repo} was newly forked. Complete one-time org setup:\n"
+            f"  1. Install the pengj-ci-worker-bot GitHub App on {worker_repo.split('/', 1)[0]} (grant access to private repos).\n"
+            f"  2. Configure CI_APP_ID and CI_APP_PRIVATE_KEY secrets on {worker_repo} (or org secrets).\n"
+            f"  3. Add {worker_repo} to pengjiaxusz/ci-worker/.github/workflows/sync-forks.yml for upstream sync."
+        )
     return worker_repo
+
+
+def remove_local_workflows(repo_dir: Path, worker_repo: str) -> list[str]:
+    """Remove local .github/workflows/*.yml(yaml) in private repos proxied via ci-worker.
+
+    Preserves .github/pull_request_template.md, .github/rulesets/,
+    .pengj-templates/test-partitions.toml, and .pengj-templates/ci-worker.toml.
+    """
+    workflows_dir = repo_dir / ".github" / "workflows"
+    if not workflows_dir.is_dir():
+        return []
+    removed: list[str] = []
+    for wf in sorted(workflows_dir.iterdir()):
+        if wf.is_file() and wf.suffix.lower() in (".yml", ".yaml"):
+            rel = str(wf.relative_to(repo_dir)).replace("\\", "/")
+            wf.unlink()
+            removed.append(rel)
+    if removed:
+        print(
+            f"[repo-create] Removed {len(removed)} local workflow(s) "
+            f"(proxied via {worker_repo}): {', '.join(removed)}"
+        )
+    try:
+        if not any(workflows_dir.iterdir()):
+            workflows_dir.rmdir()
+    except OSError:
+        pass
+    return removed
 
 
 def apply_matt_setup(repo_dir: Path, owner: str, name: str, skill_lang: str) -> None:
@@ -491,9 +535,16 @@ def parse_args() -> argparse.Namespace:
         help="Optional explicit ci-worker repository (defaults to <owner>/ci-worker)",
     )
     parser.add_argument(
+        "--keep-local-workflows",
         "--keep-local-gate",
+        dest="keep_local_workflows",
         action="store_true",
-        help="Keep .github/workflows/gate.yml in private repos even when ci-worker is enabled",
+        help="Keep local .github/workflows/*.yml in private repos even when ci-worker is enabled",
+    )
+    parser.add_argument(
+        "--register-ci-worker-only",
+        action="store_true",
+        help="Skip repo creation and scaffolding; only register <owner>/<name> in <owner>/ci-worker TARGET_REPOS",
     )
     parser.add_argument("--output", default=".", help="Parent directory for the new local repository")
     parser.add_argument("--cli", default="pengj-templates-cli", help="Path to pengj-templates-cli binary")
@@ -506,6 +557,30 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+
+    if args.register_ci_worker_only:
+        worker_repo = resolve_ci_worker_repo(args.owner, args.ci_worker_repo)
+        if args.dry_run:
+            print(json.dumps(
+                {
+                    "mode": "register-ci-worker-only",
+                    "repo": f"{args.owner}/{args.name}",
+                    "ci_worker_repo": worker_repo,
+                },
+                indent=2,
+            ))
+            return 0
+        if args.skip_github:
+            raise RuntimeError("--register-ci-worker-only requires GitHub API access (cannot combine with --skip-github).")
+        token = load_token()
+        ensure_ci_worker_registration(
+            owner=args.owner,
+            name=args.name,
+            token=token,
+            ci_worker_repo=args.ci_worker_repo,
+        )
+        return 0
+
     layers = args.layers or (DEFAULT_LAYERS_WORKSPACE if args.workspace else DEFAULT_LAYERS_SINGLE)
     use_ci_worker = (args.visibility == "private") if args.ci_worker is None else bool(args.ci_worker)
     layer_list = [item.strip() for item in layers.split(",") if item.strip()]
@@ -557,7 +632,7 @@ def main() -> int:
                 "blank_hello": args.blank_hello,
                 "ci_worker_enabled": use_ci_worker,
                 "ci_worker_repo": worker_repo,
-                "remove_local_gate": use_ci_worker and args.visibility == "private" and not args.keep_local_gate,
+                "remove_local_workflows": use_ci_worker and args.visibility == "private" and not args.keep_local_workflows,
                 "repo_dir": str(repo_dir),
                 "cli_cmd": cli_cmd,
                 "push": args.push,
@@ -590,11 +665,8 @@ def main() -> int:
     if args.blank_hello:
         write_blank_hello_main(repo_dir, args.skill_lang)
 
-    if use_ci_worker and args.visibility == "private" and not args.keep_local_gate:
-        local_gate = repo_dir / ".github" / "workflows" / "gate.yml"
-        if local_gate.is_file():
-            local_gate.unlink()
-            print(f"[repo-create] Removed local {local_gate.relative_to(repo_dir)} (proxied via {worker_repo}).")
+    if use_ci_worker and args.visibility == "private" and not args.keep_local_workflows:
+        remove_local_workflows(repo_dir, worker_repo)
 
     if use_ci_worker and not args.skip_github:
         ensure_ci_worker_registration(

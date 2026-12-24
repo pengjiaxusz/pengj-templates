@@ -24,7 +24,7 @@ Before creating the repository, confirm any unspecified items (skip items the us
 | :--- | :--- | :--- |
 | **Owner / Org** | Ask or infer from context (personal account vs organization) | Organization (e.g. `unbound-ui`, `DuntingProject`, `ChahuProject`) or personal |
 | **Repository Name** | `kebab-case` lowercase slug | Any valid GitHub repo name |
-| **Visibility** | `public` for open-source libraries/tools; `private` for closed apps | `public` / `private` (auto-adds `ci-worker` layer, registers in `<owner>/ci-worker` `TARGET_REPOS`, removes local `gate.yml`) |
+| **Visibility** | `public` for open-source libraries/tools; `private` for closed apps | `public` / `private` (auto-adds `ci-worker` layer, registers in `<owner>/ci-worker` `TARGET_REPOS`, removes all local `.github/workflows/*.yml` while keeping `test-partitions.toml` & `ci-worker.toml`) |
 | **Tech Stack & Layers** | Pure Rust single-crate: `common,just,gate,ci,agent,rust,rust-ci,vscode` | Multi-crate: swap `rust` -> `rust-workspace`; private repo: add `ci-worker` |
 | **Rust Toolchain & Tests** | `nightly` + `edition = "2024"` + `cargo-nextest` (mandatory) | `stable` or pinned version if explicitly required |
 | **Language Conventions** | English code + Chinese comments + Chinese commits (`--skill-lang zh --commit-zh`) | Chinese programming (`--chinese`); Full English (`--skill-lang en --no-commit-zh`) |
@@ -58,7 +58,8 @@ Key flags:
 - `--output <parent-dir>`: Local parent directory where `<repo-name>` will be scaffolded (default: current directory).
 - `--templates-dir <dir>`: Explicit path to `pengj-templates/templates` when running from source.
 - `--cli <path>`: Explicit path to `pengj-templates-cli` binary.
-- `--no-ci-worker` / `--ci-worker-repo <owner/repo>` / `--keep-local-gate`: Control automatic `ci-worker` onboarding for private repos (by default `--visibility private` appends `ci-worker`, registers `<owner>/<name>` in `<owner>/ci-worker` variable `TARGET_REPOS`, and removes redundant local `gate.yml`).
+- `--no-ci-worker` / `--ci-worker-repo <owner/repo>` / `--keep-local-workflows` (alias `--keep-local-gate`): Control automatic `ci-worker` onboarding for private repos (by default `--visibility private` appends `ci-worker`, registers `<owner>/<name>` in `<owner>/ci-worker` variable `TARGET_REPOS`, and removes all local `.github/workflows/*.yml` to avoid private Actions minute burn).
+- `--register-ci-worker-only`: For existing private repositories (e.g. after running `pengj-templates-cli apply`), skip repo creation/scaffolding and directly register `<owner>/<name>` in `<owner>/ci-worker` variable `TARGET_REPOS`.
 - `--dry-run`: Preview every step and planned command without creating remote or local files.
 
 ## 3. Post-Creation Verification
@@ -79,7 +80,7 @@ Key flags:
 | :--- | :--- | :--- |
 | **归属账号 / 组织** | 结合上下文推断或询问（个人账号或所属组织） | 组织（如 `unbound-ui`、`DuntingProject`、`ChahuProject`）或个人账号 |
 | **仓库命名** | 全小写 `kebab-case`（如 `unbound-installer`） | 任意合法 GitHub 仓库名 |
-| **可见性** | 开源工具/库默认 `public`；闭源业务默认 `private` | `public`（开源）/ `private`（私有；自动追加 `ci-worker` 层、移除本仓 `gate.yml` 并登记到 `<owner>/ci-worker` 的 `TARGET_REPOS`） |
+| **可见性** | 开源工具/库默认 `public`；闭源业务默认 `private` | `public`（开源）/ `private`（私有；自动追加 `ci-worker` 层、清理本仓所有 `.github/workflows/*.yml` 以免消耗私有仓分钟数、保留 `test-partitions.toml` 与 `ci-worker.toml` 并登记到 `<owner>/ci-worker` 的 `TARGET_REPOS`） |
 | **技术栈与模板层** | 纯 Rust 单仓：`common,just,gate,ci,agent,rust,rust-ci,vscode` | 多 crate 工作区改用 `rust-workspace`；非 Rust 仓省略 `rust*` |
 | **Rust 工具链与测试** | **`nightly` + `edition = "2024"` + `cargo-nextest`（强制默认）** | 仅在强兼容要求时指定 `stable` 或固定版本号 |
 | **语言规范** | **英文代码 + 中文注释 + 中文提交**（`--skill-lang zh --commit-zh`） | 中文编程加 `--chinese`；纯英文项目用 `--skill-lang en --no-commit-zh` |
@@ -112,7 +113,8 @@ python3 .agents/skills/repo-create/scripts/create-repo.py \
 - `--no-commit-zh`：改为英文提交规范。
 - `--output <父目录>`：本地生成仓库的父目录（默认当前目录）。
 - `--templates-dir <目录>` / `--cli <可执行文件路径>`：源码态调试时显式指定模板目录与 `pengj-templates-cli` 路径。
-- `--no-ci-worker` / `--ci-worker-repo <owner/repo>` / `--keep-local-gate`：控制私有仓自动接入 `ci-worker` 行为（默认 `--visibility private` 自动追加 `ci-worker` 层、注册到 `<owner>/ci-worker` 的 `TARGET_REPOS`，并移除本仓冗余 `gate.yml`）。
+- `--no-ci-worker` / `--ci-worker-repo <owner/repo>` / `--keep-local-workflows`（兼容别名 `--keep-local-gate`）：控制私有仓自动接入 `ci-worker` 行为（默认 `--visibility private` 自动追加 `ci-worker` 层、注册到 `<owner>/ci-worker` 的 `TARGET_REPOS`，并清理本仓所有 `.github/workflows/*.yml` 避免消耗私有仓 Actions 分钟数）。
+- `--register-ci-worker-only`：面向已有老仓（如刚执行完 `pengj-templates-cli apply`），跳过建仓与脚手架，仅将 `<owner>/<name>` 一键注册到 `<owner>/ci-worker` 的 `TARGET_REPOS`。
 - `--dry-run`：只打印建仓计划与将执行的步骤，不改动远端与本地文件。
 
 ## 3. 建仓后验收
