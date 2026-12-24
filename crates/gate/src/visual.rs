@@ -95,8 +95,12 @@ pub struct VisualReport {
     pub coverage_violations: Vec<String>,
     /// 第 3 层（PR `ui_paths` 联动）违规列表。
     pub linkage_violations: Vec<String>,
+    /// 第 4 层（PR 视觉交付证据 `user-attachments` / `[skip-visual: ...]`）违规列表。
+    pub evidence_violations: Vec<String>,
     /// 命中第 3 层豁免时记录的理由。
     pub exemption_reason: Option<String>,
+    /// 命中第 4 层 `[skip-visual: ...]` 豁免时记录的理由。
+    pub skip_visual_reason: Option<String>,
     /// 收集到的合法采图脚本相对路径（POSIX 风格）。
     pub script_paths: BTreeSet<String>,
 }
@@ -107,6 +111,7 @@ impl VisualReport {
         !self.shell_violations.is_empty()
             || !self.coverage_violations.is_empty()
             || !self.linkage_violations.is_empty()
+            || !self.evidence_violations.is_empty()
     }
 }
 
@@ -180,6 +185,7 @@ pub fn evaluate_in(
             .unwrap_or_default();
         let script_paths = report.script_paths.clone();
         check_layer3_ui_linkage(&manifest, &changed, &script_paths, &pr_body, &mut report);
+        check_layer4_visual_evidence(&manifest, &changed, &pr_body, &mut report);
     }
 
     Ok(report)
@@ -196,11 +202,17 @@ pub fn report_and_exit_code(report: &VisualReport) -> u8 {
     for msg in &report.linkage_violations {
         eprintln!("[gate] visual layer-3: {msg}");
     }
+    for msg in &report.evidence_violations {
+        eprintln!("[gate] visual layer-4: {msg}");
+    }
     if report.has_failures() {
         1
     } else {
         if let Some(reason) = &report.exemption_reason {
             println!("[gate] visual layer-3 exempted via [visual-scenes-unchanged: {reason}]");
+        }
+        if let Some(reason) = &report.skip_visual_reason {
+            println!("[gate] visual layer-4 exempted via [skip-visual: {reason}]");
         }
         0
     }
@@ -715,6 +727,100 @@ pub fn check_layer3_ui_linkage(
         .collect();
     report.linkage_violations.push(format!(
         "changed file(s) matched ui_paths without updating {MANIFEST_FILE} or capture script(s), and PR body lacks [visual-scenes-unchanged: <reason>]: {}",
+        list.join(", ")
+    ));
+}
+
+/// 从 PR 正文或合并后的 PR 评论文本中提取 `[skip-visual: <理由>]` 声明。
+pub fn parse_skip_visual_exemption(text: &str) -> Option<String> {
+    let needle = "[skip-visual:";
+    let lower = text.to_ascii_lowercase();
+    let start = lower.find(needle)?;
+    let after = &text[start + needle.len()..];
+    let end = after.find(']')?;
+    let reason = after[..end].trim();
+    if reason.is_empty() {
+        return None;
+    }
+    Some(reason.to_string())
+}
+
+/// 检查文本中是否包含有效的 GitHub 原生 `user-attachments` 图片/视频链接。
+///
+/// 裸 Issue 引用（如 `#618`）与原型预览链接（如 `static-previews`）一律不算数。
+pub fn has_user_attachments_evidence(text: &str) -> bool {
+    let prefix = "https://github.com/user-attachments/";
+    let mut rest = text;
+    while let Some(pos) = rest.find(prefix) {
+        let after = &rest[pos + prefix.len()..];
+        if let Some(asset) = after.strip_prefix("assets/") {
+            let id_len = asset
+                .bytes()
+                .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
+                .count();
+            if id_len > 0 {
+                return true;
+            }
+        } else if let Some(files) = after.strip_prefix("files/") {
+            let digits_len = files.bytes().take_while(u8::is_ascii_digit).count();
+            if digits_len > 0 && files.as_bytes().get(digits_len) == Some(&b'/') {
+                let name = &files[digits_len + 1..];
+                let name_len = name
+                    .bytes()
+                    .take_while(|b| {
+                        !b.is_ascii_whitespace()
+                            && !matches!(*b, b')' | b'"' | b'\'' | b'>' | b']')
+                    })
+                    .count();
+                if name_len > 0 {
+                    return true;
+                }
+            }
+        }
+        rest = after;
+    }
+    false
+}
+
+/// 执行第 4 层 `ui_paths` 视觉交付证据硬门禁（纯函数，便于单元测试）。
+///
+/// 只要改动命中 `ui_paths`，必须存在真实 `https://github.com/user-attachments/...` 附件链接
+/// 或显式 `[skip-visual: <理由>]`；仅引用旧 Issue（如 `#618`）或 HTML 原型链接会被拦截。
+pub fn check_layer4_visual_evidence(
+    manifest: &VisualManifest,
+    changed: &[ChangedFile],
+    pr_text: &str,
+    report: &mut VisualReport,
+) {
+    if manifest.ui_paths.is_empty() || changed.is_empty() {
+        return;
+    }
+    let matched_ui: Vec<&str> = changed
+        .iter()
+        .filter(|file| {
+            manifest
+                .ui_paths
+                .iter()
+                .any(|pattern| glob_matches(pattern, &file.path))
+        })
+        .map(|file| file.path.as_str())
+        .collect();
+    if matched_ui.is_empty() {
+        return;
+    }
+
+    if let Some(reason) = parse_skip_visual_exemption(pr_text) {
+        report.skip_visual_reason = Some(reason);
+        return;
+    }
+
+    if has_user_attachments_evidence(pr_text) {
+        return;
+    }
+
+    let list: Vec<&str> = matched_ui.into_iter().take(10).collect();
+    report.evidence_violations.push(format!(
+        "changed file(s) matched ui_paths without valid GitHub user-attachments evidence or [skip-visual: <reason>] (bare Issue or prototype links do not count): {}",
         list.join(", ")
     ));
 }
@@ -1583,5 +1689,97 @@ ui_paths = ["src/ui/**", "crates/*-ui/**"]
         assert!(!glob_matches("crates/*-ui/**", "crates/core/src/lib.rs"));
         assert!(glob_matches("**/button.rs", "button.rs"));
         assert!(glob_matches("**/button.rs", "a/b/button.rs"));
+    }
+
+    #[test]
+    fn layer4_blocks_pr633_style_ui_pr_without_user_attachments() {
+        let manifest = parse_manifest(
+            r#"
+ui_paths = ["launcher/src/ui/**"]
+"#,
+        )
+        .unwrap();
+        let pr633_files = vec![
+            ChangedFile {
+                status: 'M',
+                path: "launcher/src/ui/全局壳层/mod.rs".to_string(),
+            },
+            ChangedFile {
+                status: 'A',
+                path: "launcher/src/ui/全局壳层/页面骨架原语.rs".to_string(),
+            },
+        ];
+
+        // 回放 PR #633 正文：仅引用 #618 / #632 与原型链接，0 张 user-attachments、无 [skip-visual: ...] -> 必须拦截
+        let pr633_body = r#"
+### 4. 原型、QA 验收与异步框架缺口说明
+- 原型截图与控件映射参考：#618
+- Parity QA 实机与语义一致性验收报告：#632
+- 在线原型预览：https://pengjiaxusz.github.io/static-previews/p/20261223-abcdef123456/index.html
+- 参考链接：https://github.com/ChahuProject/chahu-render-debugger/issues/618
+"#;
+        let mut r_blocked = VisualReport::default();
+        check_layer4_visual_evidence(&manifest, &pr633_files, pr633_body, &mut r_blocked);
+        assert!(r_blocked.has_failures());
+        assert_eq!(r_blocked.evidence_violations.len(), 1);
+        assert!(r_blocked.evidence_violations[0].contains("user-attachments"));
+
+        // 空 [skip-visual: ] 不得放行
+        let mut r_empty_skip = VisualReport::default();
+        check_layer4_visual_evidence(&manifest, &pr633_files, "[skip-visual:   ]", &mut r_empty_skip);
+        assert!(r_empty_skip.has_failures());
+
+        // 有效 [skip-visual: <理由>] -> 放行
+        let mut r_skip = VisualReport::default();
+        check_layer4_visual_evidence(
+            &manifest,
+            &pr633_files,
+            "[skip-visual: pure refactor without pixel change]",
+            &mut r_skip,
+        );
+        assert!(!r_skip.has_failures());
+        assert_eq!(
+            r_skip.skip_visual_reason.as_deref(),
+            Some("pure refactor without pixel change")
+        );
+
+        // 有效 user-attachments/assets/<id> 链接 -> 放行
+        let mut r_asset = VisualReport::default();
+        check_layer4_visual_evidence(
+            &manifest,
+            &pr633_files,
+            "![shell](https://github.com/user-attachments/assets/abc123-def456-7890)",
+            &mut r_asset,
+        );
+        assert!(!r_asset.has_failures());
+
+        // 有效 user-attachments/files/<id>/<name> 链接 -> 放行
+        let mut r_file = VisualReport::default();
+        check_layer4_visual_evidence(
+            &manifest,
+            &pr633_files,
+            "https://github.com/user-attachments/files/1234567/shell.webp",
+            &mut r_file,
+        );
+        assert!(!r_file.has_failures());
+
+        // 无效 user-attachments 前缀（无 ID）-> 拦截
+        let mut r_bad_url = VisualReport::default();
+        check_layer4_visual_evidence(
+            &manifest,
+            &pr633_files,
+            "https://github.com/user-attachments/assets/",
+            &mut r_bad_url,
+        );
+        assert!(r_bad_url.has_failures());
+
+        // 未命中 ui_paths 的纯文档改动 -> 放行
+        let doc_only = vec![ChangedFile {
+            status: 'M',
+            path: "docs/README.md".to_string(),
+        }];
+        let mut r_doc = VisualReport::default();
+        check_layer4_visual_evidence(&manifest, &doc_only, "", &mut r_doc);
+        assert!(!r_doc.has_failures());
     }
 }

@@ -70,6 +70,7 @@ For Rust changes, also review against `clippy::all` / `clippy::pedantic` idioms,
 - **Scroll / Sticky Geometry Test Rule (Hard Standard)**: Tests covering scroll offsets, sticky headers, or geometric positioning MUST assert real screen-coordinate deltas before/after scroll and explicit container boundary relations—never tautological self-equality or parent-child containment alone.
 - **Breaking-Refactor Cleanup Checklist**: Whenever a diff deletes public constants, config fields, or hooks, inspect adjacent `///` doc comments (preventing orphaned comments from attaching to the next item), `let _ =` dead fixture fields, and stale test names.
 - **UI Governance & Unauthorized Custom-Styling Check (Hard Standard)**: Whenever the diff touches UI paths (e.g., `.github/visual-manifest.toml` `ui_paths` or view/widget files), verify adherence to the matched `ui-design` (and enabled framework design skill such as `unbound-ui-design`) rules, and flag any ad-hoc low-level custom styling or widget bypasses that lack an explicitly approved `🔴` entry in the Feasibility Mapping Ledger.
+- **Hollow Implementation / Fake Wiring Check (`Critical`, Spec & UI Axis)**: Flag any new shell component or skeleton primitive that is only defined, only `pub use`-reexported (masking Rust `dead_code`), or only has config/width fields read without being mounted into the main render tree as **`Critical`**. For large UI PRs, spot-check substantive layout changes on core high-frequency pages with `git diff -w`.
 - **Exemption Guard Hoisting**: For boolean predicates with mode/state exemptions (e.g., `!= InteractiveMenu`), verify the exemption guard sits in an outer `&&` so sibling `||` branches cannot short-circuit and bypass it.
 
 ### 4. Spawn both sub-agents in parallel
@@ -173,6 +174,7 @@ issue tracker 的配置应当已经提供给你；如果没有，请提示用户
 - **滚动/吸顶几何测试硬规范**：覆盖滚动偏移、吸顶表头或几何定位的测试，必须断言滚动前后的真实屏幕坐标差值（delta）与明确的容器边界关系，严禁仅写同义自等或单纯父子包含断言。
 - **破坏性重构清理核对清单**：每当 diff 删除公开常量、配置字段或钩子时，必须同步检查紧邻的 `///` 文档注释（避免孤立注释错误附着到下一项）、`let _ =` 废弃测试夹具字段以及过时的测试命名。
 - **UI 规范与禁止私自自定义样式核查（硬规范）**：凡 diff 触及 UI 路径（如 `.github/visual-manifest.toml` 的 `ui_paths` 或视图/控件源码），必须对照命中的 `ui-design`（及已启用的框架设计技能如 `unbound-ui-design`）逐项核验，并直接拦截任何未在《控件映射与偏差账本》中获得明确 `🔴` 人工授权却绕过标准控件手绘野生样式的改动。
+- **空心实现 / 假接线核查（`Critical`，Spec 与 UI 轴）**：凡新增壳层组件或骨架原语仅定义、仅做 `pub use` 重导出（掩盖 Rust `dead_code`），或仅读取配置/宽度字段而未真正挂载进主渲染树，一律标 **`Critical`**。大 PR 按 `git diff -w` 抽检核心高频页的实质布局改动。
 - **豁免条件置顶**：对于包含模式或状态豁免的布尔谓词（如 `!= InteractiveMenu`），必须核查豁免守卫位于外层 `&&` 中，防止同级 `||` 分支短路绕过豁免。
 
 ### 4. 并行拉起两个 sub-agent
