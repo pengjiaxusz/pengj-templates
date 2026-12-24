@@ -25,21 +25,25 @@ Every user-manageable entity (presets, rules, entries, tags, profiles, filters, 
 
 ### `§9.2` User Control, Reversibility & Zero Dead Ends
 - **Clean Escape**: Every modal, drawer, popover, wizard, or inline edit mode MUST offer an obvious, lossless exit (`Cancel`, `Esc`, or outside click where safe) that restores prior state via an isolated draft—never mutating live state before confirmation.
+- **No Unsolicited Context Hijack**: Secondary or global utility entries (such as an "Update" action in a toolbar overflow menu) MUST NOT abruptly navigate the entire main viewport away from the user's current context. Present a lightweight anchored popover or mini-dialog with immediate summary/actions first, and let the user explicitly opt in to navigate to the full page.
 - **Forgiveness & Destructive Safety**: Irreversible or high-impact destructive actions (deleting user data, resetting configuration, clearing lists) MUST provide either **Undo** (preferred for low-latency reversible actions) or a **clear confirmation** naming the exact object affected.
 - **Zero State Traps**: No screen, step, or empty state may trap the user without a clear next action or way back.
 
 ### `§9.3` Visibility of System Status & Single-Channel Feedback
-- **Perceptible Outcome**: Every user action MUST produce immediate, unambiguous feedback (in-place state change, loading indicator with preserved layout width, or single-channel status/toast on async completion).
+- **Perceptible Immediate Outcome (Zero UI Freeze)**: Every user click MUST produce an immediate, unambiguous response in the same frame (in-place state change, loading indicator with preserved layout width, or single-channel status/toast). When a confirmation dialog triggers an async or potentially slow operation (such as undo/rollback or migration), **dismiss the confirmation dialog immediately** and enter an explicit in-progress/waiting state right away—even before the backend responds. Never leave the confirmation dialog open or freeze the UI waiting for I/O.
 - **Dirty vs. Saved Clarity**: Make it unmistakable whether changes apply immediately (instant-apply) or require explicit saving (Save/Cancel bar with dirty indicator). Never silently discard unsaved edits on tab switch, dialog close, or navigation.
+- **Non-Intrusive Background Diagnostics**: Background hangs, watchdog warnings, or external user-initiated process termination (such as killing the process from a console) MUST NOT interrupt the user with intrusive native modal dialogs while they work elsewhere. Log crashes/abrupt exits silently for inspection in a dedicated settings diagnostics view, and route recovery/export actions through a calm fallback entry (e.g., system tray menu).
 
 ### `§9.4` Conceptual Model & Control Semantic Fidelity
 - **One Control, One Honest Meaning**:
-  - A **Switch / Toggle** only controls live binary on/off state—never side-effect navigation, modal deletion, or multi-choice cycling.
+  - A **Switch / Toggle** only controls live binary on/off state—never side-effect navigation, modal deletion, or multi-choice cycling. Stateful icon buttons (such as window pin / always-on-top) MUST visually distinguish active vs. inactive states with clearly different icons, not an identical glyph.
+  - **Menu & Popover Purity (No In-Place Layout Morphing)**: Keep overflow menus and utility popovers pure—never expand large multi-option lists (such as a full language list) inline inside the menu and distort its layout. Route multi-choice selections to a dedicated sub-popover/submenu/dialog; simple binary/cycle state toggles may stay in place. Every interactive option MUST provide a clear hover state.
   - **Create** and **Edit** flows must clearly distinguish dialog title, initial values, and primary CTA verb.
   - **Keyboard & Focus Predictability**: `Enter` submits/confirms where expected, `Esc` cancels, and `Blur` behavior (auto-save vs. revert) stays consistent across the entire application.
 
-### `§9.5` Error Prevention & Self-Healing Boundaries
+### `§9.5` Error Prevention, Overlay Isolation & Self-Healing Boundaries
 - **Prevent Before Punishing**: Constrain invalid inputs early (inline validation, range bounds, duplicate checks) rather than letting users fill an entire form only to fail on submit.
+- **Window Chrome & Overlay Event Isolation**: Application-level drawers, popovers, and modals MUST NOT cover OS/window-level caption controls (minimize, maximize, close) or allow pointer/hover events to bleed through to underlying window chrome. Independent overlay layers (such as corner task notifications vs. utility popovers) MUST NOT deform or squeeze one another, nor let page-level dividers paint over higher-tier floating notifications.
 - **Explain Disabled States**: When a primary or expected action is disabled, make the reason discoverable (helper text or tooltip)—never leave users guessing why a button is dead.
 - **Resilient Edge Handling**: Empty strings, duplicate names, rapid double-clicks, and failed async requests must degrade gracefully with actionable recovery (retry / keep user input intact).
 
