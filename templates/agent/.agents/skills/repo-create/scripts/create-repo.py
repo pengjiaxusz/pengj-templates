@@ -188,6 +188,72 @@ def ensure_triage_labels(owner: str, name: str, token: str, skill_lang: str = "z
     print(f"[repo-create] Ensured {len(MANAGED_LABELS)} managed labels ({skill_lang}) on {owner}/{name}.")
 
 
+def resolve_ci_worker_repo(owner: str, override: str = "") -> str:
+    if override.strip():
+        return override.strip()
+    return f"{owner}/ci-worker"
+
+
+def ensure_ci_worker_registration(
+    owner: str,
+    name: str,
+    token: str,
+    ci_worker_repo: str = "",
+) -> str:
+    """Ensure `<owner>/ci-worker` exists (forking upstream for new orgs) and
+    register `<owner>/<name>` in its `TARGET_REPOS` Actions variable."""
+    worker_repo = resolve_ci_worker_repo(owner, ci_worker_repo)
+    target_full = f"{owner}/{name}"
+
+    code, _ = github_api("GET", f"/repos/{worker_repo}", token, allow_status=(404,))
+    if code == 404:
+        worker_owner, worker_name = worker_repo.split("/", 1)
+        if worker_owner.lower() != "pengjiaxusz":
+            print(f"[repo-create] Forking pengjiaxusz/ci-worker into {worker_repo}...")
+            github_api(
+                "POST",
+                "/repos/pengjiaxusz/ci-worker/forks",
+                token,
+                payload={"organization": worker_owner, "name": worker_name},
+                allow_status=(202, 422),
+            )
+        else:
+            raise RuntimeError(f"Expected upstream ci-worker repository {worker_repo} to exist.")
+
+    var_path = f"/repos/{worker_repo}/actions/variables/TARGET_REPOS"
+    vcode, vdata = github_api("GET", var_path, token, allow_status=(404,))
+    existing: list[str] = []
+    if vcode == 200 and isinstance(vdata, dict):
+        raw_val = str(vdata.get("value") or "")
+        for line in raw_val.splitlines():
+            for item in line.replace(",", " ").split():
+                item = item.strip()
+                if item and item.lower() not in {e.lower() for e in existing}:
+                    existing.append(item)
+
+    if target_full.lower() not in {e.lower() for e in existing}:
+        existing.append(target_full)
+        new_value = "\n".join(existing)
+        if vcode == 404:
+            github_api(
+                "POST",
+                f"/repos/{worker_repo}/actions/variables",
+                token,
+                payload={"name": "TARGET_REPOS", "value": new_value},
+            )
+        else:
+            github_api(
+                "PATCH",
+                var_path,
+                token,
+                payload={"name": "TARGET_REPOS", "value": new_value},
+            )
+        print(f"[repo-create] Registered {target_full} in {worker_repo} variable TARGET_REPOS.")
+    else:
+        print(f"[repo-create] {target_full} is already registered in {worker_repo} variable TARGET_REPOS.")
+    return worker_repo
+
+
 def apply_matt_setup(repo_dir: Path, owner: str, name: str, skill_lang: str) -> None:
     docs_agents = repo_dir / "docs" / "agents"
     docs_adr = repo_dir / "docs" / "adr"
@@ -407,6 +473,28 @@ def parse_args() -> argparse.Namespace:
         action="store_false",
         help="Keep default template src/main.rs",
     )
+    parser.add_argument(
+        "--ci-worker",
+        action="store_true",
+        default=None,
+        help="Include ci-worker layer and register in owner's ci-worker TARGET_REPOS (default: auto for private repos)",
+    )
+    parser.add_argument(
+        "--no-ci-worker",
+        dest="ci_worker",
+        action="store_false",
+        help="Disable automatic ci-worker layer and registration for private repos",
+    )
+    parser.add_argument(
+        "--ci-worker-repo",
+        default="",
+        help="Optional explicit ci-worker repository (defaults to <owner>/ci-worker)",
+    )
+    parser.add_argument(
+        "--keep-local-gate",
+        action="store_true",
+        help="Keep .github/workflows/gate.yml in private repos even when ci-worker is enabled",
+    )
     parser.add_argument("--output", default=".", help="Parent directory for the new local repository")
     parser.add_argument("--cli", default="pengj-templates-cli", help="Path to pengj-templates-cli binary")
     parser.add_argument("--templates-dir", default="", help="Optional explicit templates directory")
@@ -419,6 +507,12 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     layers = args.layers or (DEFAULT_LAYERS_WORKSPACE if args.workspace else DEFAULT_LAYERS_SINGLE)
+    use_ci_worker = (args.visibility == "private") if args.ci_worker is None else bool(args.ci_worker)
+    layer_list = [item.strip() for item in layers.split(",") if item.strip()]
+    if use_ci_worker and "ci-worker" not in layer_list:
+        layer_list.append("ci-worker")
+    layers = ",".join(layer_list)
+    worker_repo = resolve_ci_worker_repo(args.owner, args.ci_worker_repo) if use_ci_worker else ""
     output_dir = Path(args.output).resolve()
     repo_dir = output_dir / args.name
 
@@ -461,6 +555,9 @@ def main() -> int:
                 "matt_setup": args.matt_setup,
                 "delete_branch_on_merge": args.delete_branch_on_merge,
                 "blank_hello": args.blank_hello,
+                "ci_worker_enabled": use_ci_worker,
+                "ci_worker_repo": worker_repo,
+                "remove_local_gate": use_ci_worker and args.visibility == "private" and not args.keep_local_gate,
                 "repo_dir": str(repo_dir),
                 "cli_cmd": cli_cmd,
                 "push": args.push,
@@ -492,6 +589,20 @@ def main() -> int:
 
     if args.blank_hello:
         write_blank_hello_main(repo_dir, args.skill_lang)
+
+    if use_ci_worker and args.visibility == "private" and not args.keep_local_gate:
+        local_gate = repo_dir / ".github" / "workflows" / "gate.yml"
+        if local_gate.is_file():
+            local_gate.unlink()
+            print(f"[repo-create] Removed local {local_gate.relative_to(repo_dir)} (proxied via {worker_repo}).")
+
+    if use_ci_worker and not args.skip_github:
+        ensure_ci_worker_registration(
+            owner=args.owner,
+            name=args.name,
+            token=token,
+            ci_worker_repo=args.ci_worker_repo,
+        )
 
     if args.push:
         if not (repo_dir / ".git").exists():

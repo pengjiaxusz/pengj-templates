@@ -131,6 +131,9 @@ pub struct CiWorkerGate {
     /// 是否在 `gate` 中运行 `cargo fmt --check`（默认 true）
     #[serde(default = "default_true")]
     pub rustfmt: bool,
+    /// 可选：PR 轻量门禁附加执行的自定义命令列表（适用于非 Rust 或自定义校验）
+    #[serde(default)]
+    pub commands: Vec<String>,
 }
 
 impl Default for CiWorkerGate {
@@ -138,6 +141,7 @@ impl Default for CiWorkerGate {
         Self {
             enabled: true,
             rustfmt: true,
+            commands: Vec::new(),
         }
     }
 }

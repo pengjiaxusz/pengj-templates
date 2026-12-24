@@ -6,11 +6,10 @@
 # the configuration below belongs to this project and is never overwritten.
 #
 # How it works:
-#   - Pair this private repository with a zero-diff public fork of `pengjiaxusz/ci-worker`
-#     under the same GitHub organization (`<org>/ci-worker-<repo>` or `<org>/ci-worker`).
-#   - Configure Actions Secrets in that fork: `TARGET_REPO` and `TARGET_APP_ID` +
-#     `TARGET_APP_PRIVATE_KEY` (recommended: isolated 5,000+/h GitHub App quota bucket),
-#     with optional `TARGET_TOKEN` fallback.
+#   - Register this private repo in the owner's public `ci-worker` (`<org>/ci-worker`
+#     or `pengjiaxusz/ci-worker` for personal private repos) via Actions Variable
+#     `TARGET_REPOS` (multi-repo newline/comma list) or legacy Secret `TARGET_REPO`,
+#     paired with `TARGET_APP_ID` + `TARGET_APP_PRIVATE_KEY` (or `TARGET_TOKEN`).
 #   - When triggered (`repository_dispatch` `run-ci` or `gh workflow run ci-run.yml`), the
 #     worker reads this file at the target SHA, expands a dynamic GitHub Actions matrix,
 #     runs every selected job, and reports native Commit Statuses (`ci/<job.id>`).
@@ -37,7 +36,7 @@
 #   default_branch      — optional default branch name override (defaults to GitHub repo's default branch)
 #   save_cache_branches — optional list of branch names allowed to write/update CI caches (defaults to `[default_branch]`)
 #   full_run_paths      — optional path/glob patterns whose changes force a full CI run (bypassing `job.paths` filtering)
-#   [gate]              — optional `{ enabled = true, rustfmt = true }`
+#   [gate]              — optional `{ enabled = true, rustfmt = true, commands = [...] }`
 #
 # Available fields per `[[job]]`:
 #   id                   — unique job identifier (ASCII `[a-z0-9_-]`, reported as `ci/<id>`)
@@ -127,10 +126,10 @@
 # 【本块由模板托管】update 只替换 START/END 之间的说明，块以下的配置归项目所有，永不被覆盖。
 #
 # 工作方式：
-#   - 在同 GitHub 组织下从上游 `pengjiaxusz/ci-worker` 创建零差异公开 Fork
-#     （命名优先 `<org>/ci-worker-<repo>`，单主力私有库组织可简称 `<org>/ci-worker`）。
-#   - 该 Fork 仓库配置 Actions Secrets：`TARGET_REPO` 与推荐的 `TARGET_APP_ID` +
-#     `TARGET_APP_PRIVATE_KEY`（独立 5,000+/h GitHub App 配额桶，可选保留 `TARGET_TOKEN` 回退），禁止改代码。
+#   - 在所属账号或组织的公开 `ci-worker` 仓库（`<org>/ci-worker`，个人私有仓直接复用
+#     `pengjiaxusz/ci-worker`）的 Actions Variable `TARGET_REPOS`（多仓换行/逗号列表，兼容旧
+#     Secret `TARGET_REPO`）中登记本仓，配合组织级 `TARGET_APP_ID` + `TARGET_APP_PRIVATE_KEY`
+#     （或 `TARGET_TOKEN`）即可零新增 Secret 代理执行，禁止改动 `ci-worker` 代码。
 #   - 触发后（`repository_dispatch` `run-ci` 或 `gh workflow run ci-run.yml`），代理仓按目标
 #     SHA 读取本文件，展开动态 GitHub Actions 矩阵并逐项回写原生 Commit Status（`ci/<job.id>`）。
 #   - PR 评论快捷指令（由 `ci-watch.yml` 监听并严格校验写权限）：在 PR 下评论
@@ -153,7 +152,7 @@
 #   default_branch      —— 可选，默认主分支名覆盖（默认自动读取 GitHub 仓库默认分支）
 #   save_cache_branches —— 可选，允许写入/刷新 CI 缓存的分支名列表（默认 `[default_branch]`）
 #   full_run_paths      —— 可选，命中时强制触发全量 CI（跳过 `job.paths` 过滤）的路径/glob 列表
-#   [gate]              —— 可选，`{ enabled = true, rustfmt = true }`
+#   [gate]              —— 可选，`{ enabled = true, rustfmt = true, commands = [...] }`
 #
 # 每个 `[[job]]` 可用字段：
 #   id                   —— 作业唯一标识（ASCII `[a-z0-9_-]`，回写为 `ci/<id>`）
