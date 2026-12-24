@@ -10,11 +10,15 @@ import {
   DEFAULT_PRIVATE_REPO_KEYWORDS,
   assembleTicketBody,
   buildCreateTicketInput,
+  computeFrontier,
   formatAcceptanceCriteria,
   loadPrivateRepoKeywords,
+  matchMilestoneRef,
+  normalizeMilestone,
   parseArgs,
   parseNumberList,
   preflightCreateIssue,
+  resolveEffectiveMilestoneNumber,
   resolveLabelsFlag,
   resolveSpecIdFlag,
   resolveTicketLabels,
@@ -1078,3 +1082,169 @@ test("verify-spec accepts --issue as a compatible alias for --spec", () => {
   // --spec remains primary when both are passed
   assert.equal(resolveSpecIdFlag({ spec: "314", issue: "999" }), "314");
 });
+
+// ---------------------------------------------------------------------------
+// Milestone & Frontier workflow (ADR-0018)
+// ---------------------------------------------------------------------------
+
+test("normalizeMilestone, matchMilestoneRef, and resolveEffectiveMilestoneNumber handle numbers, titles, and inheritance", () => {
+  assert.equal(normalizeMilestone(null), null);
+  assert.deepEqual(normalizeMilestone({ number: 3, title: "M0: Arch" }), { number: 3, title: "M0: Arch" });
+  assert.deepEqual(normalizeMilestone(5), { number: 5, title: null });
+  assert.deepEqual(normalizeMilestone("M1: Wave 1"), { number: null, title: "M1: Wave 1" });
+
+  const milestones = [
+    { number: 1, title: "M0: Architecture", state: "open" },
+    { number: 2, title: "M1: Wave 1", state: "open" },
+  ];
+  assert.equal(matchMilestoneRef(milestones, "1")?.number, 1);
+  assert.equal(matchMilestoneRef(milestones, "m1: wave 1")?.number, 2);
+  assert.equal(matchMilestoneRef(milestones, "none"), null);
+  assert.equal(matchMilestoneRef(milestones, "M99"), null);
+
+  assert.equal(
+    resolveEffectiveMilestoneNumber({ explicitMilestone: 2, parentMilestone: { number: 1 } }),
+    2
+  );
+  assert.equal(
+    resolveEffectiveMilestoneNumber({ explicitMilestone: null, parentMilestone: { number: 1 } }),
+    1
+  );
+  assert.equal(
+    resolveEffectiveMilestoneNumber({
+      explicitMilestone: null,
+      parentMilestone: { number: 1 },
+      noInheritMilestone: true,
+    }),
+    null
+  );
+  assert.equal(
+    resolveEffectiveMilestoneNumber({ explicitMilestone: null, parentMilestone: null }),
+    null
+  );
+});
+
+test("validateSpecBundle enforces sub-ticket Milestone only when parent spec has a Milestone", () => {
+  const baseSpec = {
+    number: 100,
+    title: "spec(engine): milestone gate test",
+    body: makeEnglishSpecBody(),
+    labels: ["spec"],
+    status: "Todo",
+    assignees: ["alice"],
+  };
+  const validSub = {
+    number: 101,
+    title: "feat(engine): [1/1] implement core",
+    body: makeTicketBody({ includeParent: true }),
+    labels: ["ticket:feat"],
+    status: "Todo",
+    assignees: [],
+  };
+
+  // Zero-config: parent has no Milestone -> sub-ticket without Milestone passes
+  const noMs = validateSpecBundle(baseSpec, [validSub]);
+  assert.equal(noMs.ok, true, `Without parent milestone should pass: ${JSON.stringify(noMs)}`);
+
+  // Parent has Milestone -> sub-ticket missing Milestone fails
+  const missingSubMs = validateSpecBundle(
+    { ...baseSpec, milestone: { number: 1, title: "M1: Wave 1" } },
+    [validSub]
+  );
+  assert.equal(missingSubMs.ok, false);
+  assert.ok(
+    missingSubMs.tickets[0].violations.some((v) => v.includes("missing a Milestone") && v.includes("set-milestone")),
+    `Expected missing Milestone violation, got: ${missingSubMs.tickets[0].violations.join("; ")}`
+  );
+
+  // Parent has Milestone and sub-ticket has Milestone -> passes (even if sub-ticket is in a different wave Milestone)
+  const withSubMs = validateSpecBundle(
+    { ...baseSpec, milestone: { number: 1, title: "M1: Wave 1" } },
+    [{ ...validSub, milestone: { number: 2, title: "M2: Wave 2" } }]
+  );
+  assert.equal(withSubMs.ok, true);
+  assert.deepEqual(withSubMs.spec.milestone, { number: 1, title: "M1: Wave 1" });
+  assert.deepEqual(withSubMs.tickets[0].milestone, { number: 2, title: "M2: Wave 2" });
+});
+
+test("computeFrontier separates containers, ready, blocked, and waiting_human and computes progress", () => {
+  const issues = [
+    {
+      number: 36,
+      title: "Architecture Map",
+      state: "open",
+      labels: [{ name: "wayfinder:map" }],
+      sub_issues_summary: { total: 4, completed: 1, percent_completed: 25 },
+      issue_dependencies_summary: { blocked_by: 0, total_blocked_by: 0 },
+    },
+    {
+      number: 37,
+      title: "Research done",
+      state: "closed",
+      labels: [{ name: "wayfinder:research" }],
+      issue_dependencies_summary: { blocked_by: 0, total_blocked_by: 0 },
+    },
+    {
+      number: 41,
+      title: "Ready grilling",
+      state: "open",
+      labels: [{ name: "wayfinder:grilling" }],
+      issue_dependencies_summary: { blocked_by: 0, total_blocked_by: 0 },
+    },
+    {
+      number: 42,
+      title: "Blocked grilling",
+      state: "open",
+      labels: [{ name: "wayfinder:grilling" }],
+      issue_dependencies_summary: { blocked_by: 1, total_blocked_by: 1 },
+    },
+    {
+      number: 43,
+      title: "Human decision needed",
+      state: "open",
+      labels: [{ name: "ticket:feat" }, { name: "ready-for-human" }],
+      issue_dependencies_summary: { blocked_by: 0, total_blocked_by: 0 },
+    },
+    {
+      number: 99,
+      title: "PR should be ignored",
+      state: "open",
+      pull_request: { url: "https://example.com/pr/99" },
+    },
+  ];
+
+  const frontier = computeFrontier(issues, { scope: { kind: "milestone" } });
+  assert.deepEqual(frontier.progress, { total: 5, open: 4, closed: 1, percent_completed: 20 });
+  assert.deepEqual(frontier.leaf_progress, { total: 4, open: 3, closed: 1, percent_completed: 25 });
+  assert.deepEqual(frontier.counts, { ready: 1, blocked: 1, waiting_human: 1, containers: 1 });
+  assert.deepEqual(frontier.ready.map((i) => i.number), [41]);
+  assert.deepEqual(frontier.blocked.map((i) => i.number), [42]);
+  assert.deepEqual(frontier.waiting_human.map((i) => i.number), [43]);
+  assert.deepEqual(frontier.containers.map((i) => i.number), [36]);
+});
+
+test("Milestone and frontier commands validate allowed flags and reject unknown flags", () => {
+  assert.doesNotThrow(() =>
+    validateCommandFlags("ensure-milestone", { title: "M0: Arch", description: "Phase 0" })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("set-milestone", { issue: "36,37", milestone: "M0: Arch" })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("set-milestone", { issue: "36", clear: true })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("close-milestone", { milestone: "M0: Arch" })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("frontier", { milestone: "M0: Arch", json: true })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("link-sub-issue", { parent: "36", child: "41", "no-inherit-milestone": true })
+  );
+  assert.throws(
+    () => validateCommandFlags("frontier", { bogus: "1" }),
+    /Unknown flag/
+  );
+});
+

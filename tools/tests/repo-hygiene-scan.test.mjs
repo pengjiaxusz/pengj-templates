@@ -17,6 +17,7 @@ import {
   classifyBranch,
   extractIssueNumberFromBranchName,
   classifyIssue,
+  classifyMilestone,
   classifyPr,
   computeAgeHours,
   formatMarkdownReport,
@@ -1196,3 +1197,56 @@ test("repo-hygiene-scan.mjs enables GraphQL-Features: sub_issues and queries par
   assert.ok(src.includes('"GraphQL-Features": "sub_issues"'));
   assert.ok(src.includes("parent { number state }"));
 });
+
+test("classifyMilestone detects stale completed open milestones as P1_auto_clean and renders in report", () => {
+  const cfg = mergeHygieneConfig();
+  const ctx = { nowMs: FIXED_NOW_MS, config: cfg };
+
+  const activeWithOpen = classifyMilestone(
+    { number: 1, title: "M0: Arch", openIssues: 2, closedIssues: 4, updatedAt: hoursAgoIso(48) },
+    ctx
+  );
+  assert.equal(activeWithOpen.bucket, "active");
+  assert.equal(activeWithOpen.reason, "milestone_has_open_issues");
+
+  const emptyNew = classifyMilestone(
+    { number: 2, title: "M1: Wave 1", openIssues: 0, closedIssues: 0, updatedAt: hoursAgoIso(48) },
+    ctx
+  );
+  assert.equal(emptyNew.bucket, "active");
+  assert.equal(emptyNew.reason, "milestone_empty_new");
+
+  const recentCompleted = classifyMilestone(
+    { number: 3, title: "M0: Just finished", openIssues: 0, closedIssues: 5, updatedAt: hoursAgoIso(2) },
+    ctx
+  );
+  assert.equal(recentCompleted.bucket, "active");
+  assert.equal(recentCompleted.reason, "within_stale_window");
+
+  const zombie = classifyMilestone(
+    { number: 4, title: "M0: Forgotten", openIssues: 0, closedIssues: 9, updatedAt: hoursAgoIso(24) },
+    ctx
+  );
+  assert.equal(zombie.bucket, "P1_auto_clean");
+  assert.equal(zombie.reason, "milestone_all_issues_closed");
+  assert.equal(zombie.suggestedAction, "close_milestone");
+
+  const report = scanRepoData(
+    {
+      repo: "org/repo",
+      defaultBranch: "main",
+      issues: [],
+      prs: [],
+      branches: [],
+      milestones: [
+        { number: 4, title: "M0: Forgotten", openIssues: 0, closedIssues: 9, updatedAt: hoursAgoIso(24) },
+      ],
+    },
+    { nowMs: FIXED_NOW_MS }
+  );
+  assert.equal(report.counts.P1_auto_clean, 1);
+  const md = formatMarkdownReport(report);
+  assert.ok(md.includes("Milestone #4: M0: Forgotten"));
+  assert.ok(md.includes("close_milestone"));
+});
+
