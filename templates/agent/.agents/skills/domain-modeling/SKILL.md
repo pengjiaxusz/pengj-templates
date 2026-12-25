@@ -55,6 +55,10 @@ When the user uses a term that conflicts with the existing language in `GLOSSARY
 
 When the user uses vague or overloaded terms, propose a precise canonical term. "You're saying 'account': do you mean the Customer or the User? Those are different things."
 
+### Guard cross-layer naming boundaries
+
+Keep shared/upstream framework vocabulary loyal to its own abstraction (form or capability), never leaking downstream product or business-specific terms upward (e.g., name an upstream host preset `BareSurface` rather than `GameSurface`, keeping game-specific semantics in the downstream engine facade).
+
 ### Discuss concrete scenarios
 
 When domain relationships are being discussed, stress-test them with specific scenarios. Invent scenarios that probe edge cases and force the user to be precise about the boundaries between concepts.
@@ -124,6 +128,10 @@ If any of the three is missing, skip the ADR. Use the format in [ADR-FORMAT.md](
 ### 打磨模糊语言
 
 当用户使用含糊或过载的词汇时，提议一个精确的规范术语：“你一直在说 'account'：你指的是 Customer 还是 User？这是两回事。”
+
+### 严守跨层命名边界
+
+公共层与上游框架的术语必须忠于自身抽象（形态或能力），严禁把下游具体产品或业务语境反向泄漏到上游命名（例如上游宿主预设应命名为中性的 `BareSurface` 而非 `GameSurface`，把游戏专属语义留在下游引擎门面）。
 
 ### 讨论具体场景
 

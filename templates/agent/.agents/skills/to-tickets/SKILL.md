@@ -43,6 +43,8 @@ Break the work into **tracer bullet** tickets.
 
 **Same-Boundary Bundling (`go` mode)**: When running under `/go` (or multi-subagent parallel execution), if multiple small defects or edits live inside the **same crate**, share the **same `giant_file_locks` write lock**, or touch the **same configuration file family**—and their combined scope fits comfortably inside a single subagent context window—you MUST bundle them into **1 ticket**. Never split them into fragmented micro-tickets that multiply orchestrator wakeups, PR rebases, and merge step overhead.
 
+**Right-Sized Parallelism for Multi-Agent Execution**: Balance bundling against concurrency—when a spec spans distinct modules or file-disjoint seams that can each be verified independently, fan them out into parallel same-layer tickets wired with exact native `blocked_by` edges so multi-agent orchestrators (such as `/go` or `/bus`) can maximize real throughput. Keep ticket counts faithful to the task's natural dependency topology: never serialize genuinely independent tracks, and never artificially shred a single coupled change into high-conflict fragments just to inflate parallelism.
+
 **Doc-Closure Bundling Rule**: Pure documentation-closure work—such as drafting/superseding ADRs or syncing `GLOSSARY.md` terms—**defaults to being folded into the final implementation ticket** rather than split into a standalone docs-only ticket (split it out only when the documentation scope is substantial or independent of the code implementation cycle).
 
 Give each ticket its **blocking edges**: the other tickets that must complete before it can start. A ticket with no blockers can start immediately.
@@ -150,6 +152,8 @@ issue tracker 与标签词汇表应当已经提供给你；如果没有，请提
 </vertical-slice-rules>
 
 **`go` 模式下的同边界合包规则**：在 `/go`（或多子代理并发编排）模式下，当**同一个 crate**、**同一把巨型文件写锁（`giant_file_locks`）**或**同一类配置文件**中存在多个小缺陷/小改动，且合计体量可轻松装入单个子代理上下文窗口时，**必须合包为 1 张工单**。严禁拆成零碎微工单，避免放大主代理唤醒、冲突变基与合 PR 的步数开销。
+
+**面向多 Agent 并行的适中粒度原则**：合包与并行需保持平衡——在保证每张工单可独立验证、文件边界无写冲突的前提下，优先按真实模块边界与原生 `blocked_by` 依赖边拉宽同层并发度，让 `/go` 或 `/bus` 多 Agent 真正并行跑起来；同时确保工单数量贴合任务真实拓扑，既不把天然独立的轨道压成串行浪费算力，也绝不为了凑并行数把紧密耦合的改动强拆成高冲突碎片。
 
 **纯文档收口合包规则**：纯 ADR 起草/替代或 `GLOSSARY.md` 术语同步等文档收口工作，**默认并入最后一张实现工单**一并交付，不单独拆出纯文档工单（仅当文档改动体量巨大或独立于代码实现周期时才单独拆单）。
 

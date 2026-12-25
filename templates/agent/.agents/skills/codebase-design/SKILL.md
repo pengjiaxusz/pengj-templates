@@ -69,6 +69,9 @@ When designing an interface, ask:
 - **The deletion test.** Imagine deleting the module. If complexity vanishes, it was a pass-through. If complexity reappears across N callers, it was earning its keep.
 - **The interface is the test surface.** Callers and tests cross the same seam. If you want to test *past* the interface, the module is probably the wrong shape.
 - **One adapter means a hypothetical seam. Two adapters means a real one.** Don't introduce a seam unless something actually varies across it.
+- **Compose capabilities instead of hardcoding product enums.** When multiple host modes or hybrid variants coexist, make an explicit capability struct the single source of truth, derive a small set of named presets from it, and allow explicit field overrides rather than encoding upper-layer product forms into a closed base-layer enum.
+- **Pair Pit-of-Success defaults with an explicit escape hatch.** Harden the primary entry point with explicit parameters and tight facades so misuse fails at compile time, while preserving a clear, explicit low-level escape hatch so advanced or hybrid callers are never boxed in.
+- **Layer customization in three tiers (configure -> extend -> raw contract).** When a shared module faces divergent customization needs, avoid both rigid black boxes and forcing callers to rebuild from scratch: offer (1) built-in configuration first, (2) extension slots or override callbacks second, and (3) a stable read-only raw data contract as the final fallback.
 
 ## Designing for testability
 
@@ -179,6 +182,9 @@ Good interfaces make testing natural:
 - **删除测试（The deletion test）。** 想象把该模块删掉。如果复杂度凭空消失，说明它只是个透传层；如果复杂度在 N 个调用方处重新冒出来，说明它物有所值。
 - **接口即测试面。** 调用方与测试跨越同一道接缝。如果你总想穿透接口去测里面的东西，说明模块形状大概画错了。
 - **一个适配器是假想接缝，两个适配器才是真接缝。** 除非真的有东西会在接缝两端发生变化，否则不要硬造接缝。
+- **能力组合优先于闭合业务枚举。** 多形态或混合场景共存时，用显式细粒度能力结构体作为唯一事实源，再派生少量通用命名预设并支持显式字段覆写，不要把上层产品形态硬编码进底层闭合枚举。
+- **防呆默认与显式逃生舱成对出现。** 默认入口通过显式参数与收紧门面在编译期拦住误用，同时保留清晰、显式的底层逃生舱，确保高级或混合场景不被锁死。
+- **定制能力按三层阶梯分层（可配置 → 可扩展 → 原始契约）。** 通用模块面临差异化定制需求时，避免“死板黑盒”和“逼调用方从零重写”两极端：首选 L1 内置可配置，次选 L2 扩展槽位/回调覆写，最后保留 L3 稳定只读原始契约兜底。
 
 ## 面向可测试性设计
 

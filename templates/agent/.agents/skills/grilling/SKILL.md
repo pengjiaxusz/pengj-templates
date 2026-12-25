@@ -35,6 +35,14 @@ Finding _facts_ is your job, never the user's. When a frontier question needs a 
 
 The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
 
+## Decision-Quality & Horizon Rules
+
+Apply these three rules in every round (both interactive `/grill-me` and `/go` adversarial Grill):
+
+- **Dissolve conflicts with a better third option (never default to workarounds or amputations)**: When two requirements collide (e.g., zero gameplay interference vs. full debug tooling, borderless immersion vs. window controls), do not settle for binary trade-offs, ugly bypass patches, or stripping capabilities via `debug_assertions`. First search one level up for an interaction or mechanism design that satisfies both sides cleanly.
+- **Zoom out past the immediate single point, then contain scope**: Never tunnel-vision on the single surface symptom in front of you. Scan three rings before locking a design: (1) *horizontal adjacent scenarios* (hybrid modes or other host callers that could break the model), (2) *vertical shared/upstream debt* (root causes worth fixing once in a shared layer instead of patching downstream), and (3) *lifecycle phases* (dev, AI-first headless automation, early debug-enabled builds, and final release). Settle foundational contracts now; group broader future themes into separate tracked issues so they neither get lost nor bloat the current wave.
+- **Verify granularity consistency**: Whenever a proposal spans potentially conflicting scopes (whole-window vs. local region, compile-time feature vs. runtime state, global default vs. explicit override), spell out the exact runtime mechanism and scope boundary—never wave it away with vague phrasing.
+
 ## /go Adversarial Dual-Agent Mode (Griller Subagent ↔ Commander)
 
 All interactive human-interview rules above remain unchanged for manual `/grill-me` invocations. When spawned as a fresh-context **Griller Subagent** under **`go`**:
@@ -76,6 +84,14 @@ All interactive human-interview rules above remain unchanged for manual `/grill-
 查明*事实*是你的职责，而不是用户的。当某个前沿问题需要从环境（文件系统、工具等）中获取事实时，派发一个全新上下文窗口的 sub-agent 去查找；不要向用户询问你自己能查到的信息。同时不要阻塞：正在进行的探索属于未定前提，只有依赖该结果的下游问题才需等待 sub-agent 返回，其余前沿问题立即在本轮提出。*决策*属于用户：把每个决策交由用户拍板并等待回复。
 
 当前沿为空时，会话结束：设计树上的每条分支都已遍历，没有任何内容被悄然假设。在用户确认双方已达成共识之前，不要擅自行动。
+
+## 方案质量与广角视野规则
+
+每一轮追问与推荐（人工 `/grill-me` 与 `/go` 对抗式 `Griller` 均适用）必须遵守以下三条：
+
+- **消解矛盾优先于绕过或阉割（先找更好的第三方案）**：当两个诉求冲突时（如常规态零干扰 vs 保留完整调试工具、无边框沉浸 vs 窗口拖动关闭），不要急着给“砍掉一边”或“加临时绕过补丁（如拿 `debug_assertions` 一刀切）”的二选一；先往上跳一层，寻找能通过交互或机制创新同时满足两边、直接消解矛盾的更好方案。
+- **跳出眼前单点做三圈扫描，同时收得住范围**：严禁把注意力钉死在眼前这一个问题上，拍板前顺手扫三圈——① **横向相邻场景**（有没有混合态或其他宿主调用方会打穿当前设计）；② **纵向公共层与历史债**（有没有可顺手在公共上游统一根治的同源问题，避免只在下游打补丁）；③ **全生命周期阶段**（开发期、AI-First 无头自动化验收、早期带调试发布、正式发行）。扫出的问题中，影响当前根基契约的当下拍板；属于更大远期共性课题的归拢另建单挂账，确保当前接口不堵死未来，也不混进当前波次拖慢主线。
+- **作用粒度必须自洽讲透**：凡涉及“整窗 vs 局部”“编译期 feature vs 运行期状态”“全局默认 vs 显式覆写”等潜在张力，必须把真实运行机理与作用边界拆明白，禁止用模糊术语带过。
 
 ## /go 对抗式双代理模式（Griller Subagent ↔ Commander）
 
