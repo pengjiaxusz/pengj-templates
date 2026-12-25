@@ -1,0 +1,119 @@
+---
+name: skill-evolver
+description: >-
+{%- if options["repo_lang"] == "en" %}
+  Dedicated fresh-context subagent / async bus-relay skill for upstream-first engineering & UI skill self-iteration: distills human critiques, S0/S1 regressions, or recurring QA/review/tooling failures into first-principles rules or static lint gates, updates the upstream single source of truth (template repo, static gate, or upstream framework repo—never patching downstream .agents/skills/ directly), enforces lazy triggering and anti-bloat deduplication, hot-syncs back into the active downstream workspace, and returns a <= 5-line receipt.
+  Triggers: /skill-evolver, skill-evolver, ui-skill-evolver, evolve skill, distill lesson, self-iterate skill.
+{%- else %}
+  面向独立全新上下文子代理或异步 `bus relay` 会话的上游优先通用技能自我迭代引擎（整合升级自原 `ui-skill-evolver`）：将人类批评、S0/S1 回归或反复出现的 QA/评审/工具链盲区按第一性原理蒸馏为静态门禁规则或通用技能条款，直接更新顶层模板仓、静态门禁或上游框架真源（严禁就地魔改下游 `.agents/skills/`），内置懒触发、置信度门槛与去重防膨胀护栏，热同步回当前活跃下游工作区供下一轮即时生效，并仅回传 `≤ 5` 行精炼回执。
+  Triggers: /skill-evolver, skill-evolver, ui-skill-evolver, 技能自我迭代, UI 规范进化, 工程门禁进化, 蒸馏设计教训.
+{%- endif %}
+---
+
+<!-- PENGJ_TEMPLATE_START -->
+{% if options["repo_lang"] == "en" -%}
+# Skill Evolver — Unified Upstream Self-Iteration Subagent
+
+Turns recurring engineering failures, gate escapes, and human critiques (both general engineering and UI/UX) into permanent, first-principles upgrades in the **upstream single source of truth**—without polluting the main working agent's context or blocking active `/goal` / `/go` pipelines.
+
+## 1. Isolation & Invocation Contract
+
+- **Always a Dedicated Fresh Context (Zero Main-Loop Blocking)**: Never run upstream skill editing, template syncing, or cross-repo git operations inside the main feature/refactor/goal agent. Dispatch either a fresh `Local Subagent` (under `/go`) or fire-and-forget via `bus relay --weight small` (under `/goal`), passing only a **<= 10-line Lesson Payload**:
+  ```markdown
+  - Domain: <gate_tooling | workflow | ui_design | framework>
+  - Source: <human_critique | independent_judge | ux_critic | parity_qa | code_review | ci_failure>
+  - Severity & Recurrence: <S0/S1/S2> | <first_seen | recurring_N_times>
+  - Phenomenon: <1-2 sentences describing the defect, escape, or repeated friction>
+  - Evidence Pointer: <Issue/PR URL, CI run, or screenshot path>
+  - Active Downstream Workspace: <path + current branch (optional if async)>
+  ```
+- **Ultra-Short Return Receipt**: Retire immediately after returning **<= 5 lines**:
+  - Updated upstream repo & commit/PR
+  - Distilled static gate or skill rule added/merged
+  - Hot-sync status for active downstream workspace (`SYNCED` | `SKIPPED`)
+
+## 2. Lazy Trigger & Confidence Gate (Prevent Token Waste & Upstream Pollution)
+
+Clean, one-shot green runs incur **0 evolution tokens**. Before touching any upstream repo, pass the confidence gate:
+- **Direct Human Critique (`human_critique`)**: Highest confidence—admit directly to first-principles distillation.
+- **Automated Signals (`independent_judge`, `ux_critic`, `parity_qa`, `code_review`, `ci_failure`)**: Admit **only** when severity is **`S0/S1`** OR the same root cause recurred **`>= 2` times** across pages, rounds, or retries. One-off minor glitches belong in the local repo Issue only—never pollute upstream templates.
+
+## 3. First-Principles Distillation (Three Steps)
+
+### Step 1 — Abstract Phenomenon to First Principles
+- **Hard Ban on Project-Specific Hacks**: Never encode single-page or single-repo special cases into general skills (e.g., "don't put button X on the bottom right of page Y").
+- Ask *why* the failure escaped (missing invariant, blind spot in verification, broken symmetry, or missing feedback loop) and anchor concisely to established authorities when applicable (e.g., Ousterhout for module depth; Kent Beck for TDD; Don Norman, Alan Cooper, Nielsen, BJ Fogg, *Refactoring UI* for UI appearance & behavior).
+
+### Step 2 — Route to the Exact Upstream Single Source of Truth
+**Never edit downstream `.agents/skills/` in place** (they are template projections overwritten on the next sync). Route strictly by category:
+
+| Rule Category | Upstream Single Source of Truth | Preferred Artifact |
+| :--- | :--- | :--- |
+| Mechanically checkable invariants (hardcoded colors, banned primitives, commit/lang/lockfile rules, test layout) | Template static gate (`crates/gate`) / CI lint / framework checker | **Static gate / lint first** (shrink prose to a 1-line pointer) |
+| General engineering workflow, review, QA, verification, or multi-agent blind spots | Top-level template repo (`go`, `goal`, `code-review`, `qa-accept`, `verify-routing`) or `agent-bus` | Tighten gate / checklist item |
+| Cross-framework UI visual/interaction principles or antipatterns | Top-level template repo (`ui-design` L0: `14-antipatterns.md`, `13-audit-rubric.md`, or matching shard) | Concise principle + good/bad contrast |
+| Framework-specific widget selection, density, overlay, or API constraints | Framework template layer (e.g., `unbound-ui-design`) or upstream UI/engine repo | Matching framework reference shard |
+
+### Step 3 — Deduplicate, Prevent Bloat & Keep Traceability
+1. **Read Before Writing, Merge Over Append**: If an equivalent principle already exists in the target shard, **tighten/refine the existing clause** instead of appending redundant paragraphs.
+2. **Code Over Prose**: Guard document token budgets; whenever a rule is promoted into a static gate or lint script, replace long prose explanations with a single pointer line.
+3. **Traceable Attribution**: Every upstream commit/PR must cite the originating Issue/PR evidence pointer so any miscalibrated rule can be reverted cleanly.
+
+## 4. Dual-Speed Distribution (Hot-Sync Now, Cascade Later)
+
+1. **Hot-Sync (Immediate, Active Downstream Workspace Only)**: Once merged upstream, sync into the **currently active downstream workspace** via `template-sync` / `subrepo-sync` so the next round immediately benefits.
+2. **Fleet-Wide Cascade (Batched, Zero PR Spam)**: Never broadcast a PR to all 20+ repos for a single distilled rule; batch fleet-wide propagation at milestone closeout or scheduled sync waves (`discover-dependents.mjs` + `template-sync`).
+{%- else -%}
+# Skill Evolver — 统一上游技能与门禁自我迭代专员
+
+将反复踩坑的工程缺陷、门禁漏网问题与人类 UI/体验吐槽，按第一性原理沉淀回**上游单一真源**；全程在独立全新上下文子代理或异步 `bus relay` 会话中运行，绝不污染或阻塞主工作流。
+
+## 1. 隔离与派单契约
+
+- **强制独立全新上下文（零阻塞主线）**：严禁在主开发、重构或 `/goal` 总控内直接切仓改模板、跑同步或处理跨仓 git。`/go` 下派发独立 `Local Subagent`，`/goal` 下通过 `bus relay --weight small` 异步甩出，仅传 **≤ 10 行结构化经验包**：
+  ```markdown
+  - 领域：<gate_tooling | workflow | ui_design | framework>
+  - 来源：<human_critique | independent_judge | ux_critic | parity_qa | code_review | ci_failure>
+  - 严重度与复现：<S0/S1/S2> | <首次 | 复现 N 次>
+  - 现象：<1–2 句描述哪里坏、丑、漏检或反复踩坑>
+  - 证据指针：<Issue/PR URL、CI 链接或截图路径>
+  - 当前活跃下游工作区：<路径 + 当前分支（异步甩出时可选）>
+  ```
+- **极简回执即毁**：完成后立即销毁，仅回传 **≤ 5 行回执**：
+  - 更新的上游仓库与 Commit/PR
+  - 新增/合并的静态门禁或规则摘要
+  - 当前活跃下游仓热同步状态（`SYNCED` | `SKIPPED`）
+
+## 2. 懒触发与置信度门槛（省 Token 防污染）
+
+一次验绿、无异常的轮次 **0 进化开销**。动上游真源前必须通过置信度门槛：
+- **人类直接批评 / 设计意见（`human_critique`）**：**最高置信度，直接准入**第一性原理蒸馏。
+- **AI 裁判 / QA / 审查 / CI 信号**：**仅当**严重度为 **`S0/S1`**，或同一根因跨页面/跨轮次/跨重试复现 **`≥ 2` 次**时才准入上游；单次偶发小瑕疵只记在当前仓 Issue，严禁污染顶层模板。
+
+## 3. 第一性原理蒸馏三步法
+
+### 第 1 步 — 现象抽象为第一性原理
+- **硬禁令**：严禁把单页/单项目的特例写进通用技能（如“别把某某页按钮放右下角”或“某某文件加一行判断”）。
+- 追问根因：为什么门禁没拦住、为什么审稿漏了、为什么界面外观或行为别扭？抽象到第一性原理不变量，并优先锚定业界公认经典（工程架构锚定 Ousterhout / Kent Beck；UI 外观与行为锚定 Don Norman、Alan Cooper、Nielsen、BJ Fogg、*Refactoring UI*），以极低 Token 唤醒专业直觉。
+
+### 第 2 步 — 精准路由至上游单一真源
+**严禁就地修改下游仓 `.agents/skills/`**（它们是模板/子仓投影，下次同步即被覆盖）。按归属精准落盘：
+
+| 规则类别 | 上游单一真源 | 首选落盘形态 |
+| :--- | :--- | :--- |
+| 可机械判定的不变量（硬编码色、禁用原语、提交/语言/锁文件规范、测试布局等） | 模板静态门禁（`crates/gate`）/ CI lint / 框架静态检查脚本 | **静态门禁 / lint 优先**（文档侧缩减为一行指针） |
+| 通用工程工作流、审查、QA、验收或多代理协同盲区 | 顶层模板仓（`go`、`goal`、`code-review`、`qa-accept`、`verify-routing`）或 `agent-bus` | 收紧对应门禁或核对项 |
+| 跨框架通用 UI 视觉/交互原则或反模式 | 顶层模板仓（`ui-design` L0：`14-antipatterns.md`、`13-audit-rubric.md` 或对应分片） | 精炼原则 + 正反例对照 |
+| 特定框架控件选型、密度、浮层或 API 约束 | 顶层模板仓对应框架层（如 `unbound-ui-design`）或上游 UI/引擎框架仓 | 对应框架设计参考分片 |
+
+### 第 3 步 — 去重防膨胀与归因溯源
+1. **先读后写、合并优先**：若目标分片已有同类原则，优先**强化/精炼旧条款**而非盲目追加重复条目。
+2. **代码优先于文字**：守住技能文档 Token 预算；凡已下沉为静态门禁/lint 的条款，同步删减冗余说明文字。
+3. **归因溯源**：上游 commit/PR 必须附带来源 Issue/PR 指针，确保规则写偏时可一键定位回滚。
+
+## 4. 双速分发策略（当下热生效，收口再级联）
+
+1. **热同步（立即生效，仅当前活跃下游仓）**：上游合入后，立即通过 `template-sync` / `subrepo-sync` 同步回**当前活跃下游工作区**，让下一轮子代理或下一轮 `/goal` 立刻吃到新规则。
+2. **联邦全量级联（延后合批，杜绝刷屏 PR）**：严禁每蒸馏 1 条小规则就给全账号二十余仓发 PR；其余未活跃下游仓的传播统一延后至大任务里程碑收口或批量同步波次（`discover-dependents.mjs` + `template-sync`）。
+{%- endif %}
+<!-- PENGJ_TEMPLATE_END -->

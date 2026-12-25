@@ -41,7 +41,7 @@ Every subagent **slot at initial spawn and upon replacement** must start in a **
 | **Reviewer** | Self-read `code-review`; run independent review + Architecture Health Gate on integration diff (for medium/large PRs, dispatch 2–3 concurrent Reviewers split by dimension such as architecture/logic vs. tests/gates/UI); externalize full review and return <= 15-line receipt | Read-only fresh context on integration branch |
 | **Fixer** | Address all Reviewer findings cleanly in one focused pass; MUST `git fetch && git rebase` before pushing. CI failure log retrieval and root-cause diagnosis are handled directly by the active subagent, returning only a concise root-cause summary to Commander; for tricky or non-deterministic failures self-read `diagnosing-bugs/SKILL.md` by pointer, and if log inspection saturates context, persist a `handoff` under trigger 3 and swap to a fresh successor before rewriting | Integration branch worktree |
 | **Intent Extractor / UX Critic / Feasibility Mapper / Parity QA** | Execute one isolated clean-room stage of `ui-refactor` (legacy behavior extraction, Playwright interactive critique, 3-state framework mapping + async `ui-gap` Issue, or real-app parity QA) | Strictly 1 fresh context per stage/round (never reused) |
-| **Skill Evolver** | Self-read `ui-skill-evolver`; distill `<= 10`-line Lesson Payload into upstream single source of truth (or static gate) and hot-sync active downstream workspace | Dedicated fresh context isolated from main orchestrator |
+| **Skill Evolver** | Self-read `skill-evolver`; distill `<= 10`-line Lesson Payload into upstream single source of truth (or static gate) and hot-sync active downstream workspace | Dedicated fresh context isolated from main orchestrator |
 | **Downstream Propagator** | Sync/adapt/verify/merge **1 downstream repository** (format fixes MUST run `devbox --run-id <ID> fmt-diff --workdir <repo>`, auto-fetching and applying locally without hand-parsing stdout with regex) | Strictly 1 repo = 1 fresh context (never reused across repos) |
 
 ## 3. Step-Budget Compression, Worker Pool, Slot Isolation & Forced Handoff Triggers
@@ -177,7 +177,7 @@ The main orchestrator passes **only the handoff file path**, target `SKILL.md` p
 | **Reviewer（独立审查）** | 首步自读 `code-review`，对集成分支 diff 执行独立审查与架构健康度门禁（中大型 PR 按维度并发派发 2–3 个只读 Reviewer，如架构/逻辑 vs 测试/门禁/UI 规范）；完整审查清单落盘并回传 ≤ 15 行回执 | 集成分支只读全新上下文 |
 | **Fixer（集中修复）** | 一次性清零 Reviewer 提出的全部问题；推送前强制 `git fetch && git rebase`。CI 失败日志拉取与根因诊断一律由当前子代理承担，仅向 Commander 回传精炼根因摘要；遇疑难或非确定性故障按指针自读 `diagnosing-bugs/SKILL.md`，若日志阅读饱和则按事中接力规则 3 落盘 `handoff` 换新再改写 | 集成分支 worktree |
 | **Intent Extractor / UX Critic / Feasibility Mapper / Parity QA（净室 UI 重构专员）** | 自读 `ui-refactor`，各自独立承担净室需求提炼、Playwright 交互评审、三态控件映射（含异步 `ui-gap` 留单）或实机保真 QA | 严格每阶段/每轮全新上下文（严禁复用） |
-| **Skill Evolver（上游技能进化专员）** | 自读 `ui-skill-evolver`，接收 `≤ 10` 行经验包，按第一性原理更新上游真源/静态门禁并热同步当前活跃下游仓，仅回传 `≤ 5` 行回执 | 独立全新上下文（与主工作区彻底隔离） |
+| **Skill Evolver（上游技能进化专员）** | 自读 `skill-evolver`，接收 `≤ 10` 行经验包，按第一性原理更新上游真源/静态门禁并热同步当前活跃下游仓，仅回传 `≤ 5` 行回执 | 独立全新上下文（与主工作区彻底隔离） |
 | **Downstream Propagator（下游传播）** | 负责 **1 个下游仓库** 的同步、破坏性适配、CI 验收与直合主分支（格式化修正统一执行 `devbox --run-id <ID> fmt-diff --workdir <repo>`，自动拉取并本地应用，勿手写 stdout 正则解析） | 严格 1 仓 1 全新上下文（严禁跨仓复用） |
 
 ## 3. 步数压缩、固定槽位池、跨技能槽位隔离与强制接力触发线
