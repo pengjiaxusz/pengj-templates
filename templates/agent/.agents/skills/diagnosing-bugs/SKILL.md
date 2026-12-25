@@ -119,6 +119,8 @@ Tool preference:
 
 ## Phase 5: Fix + regression test
 
+**Fix the underlying layer first (Pit of Success).** Before patching a callsite, ask whether the root cause lives in an underlying framework, engine, or shared module—and if the caller genuinely misused it, ask *why* the underlying API, defaults, or silent failure mode made that misuse easy. Harden the underlying layer (safer defaults, tighter type/API contracts, or explicit error surfacing) alongside fixing the caller so the same class of mistake cannot quietly recur.
+
 Write the regression test **before the fix**, but only if there is a **correct seam** for it.
 
 A correct seam is one where the test exercises the **real bug pattern** as it occurs at the call site. If the only available seam is too shallow (single-caller test when the bug needs multiple callers, unit test that can't replicate the chain that triggered the bug), a regression test there gives false confidence.
@@ -263,6 +265,8 @@ Before reporting or acting on any performance number, verify these checks agains
 **性能分支：** 对于性能回归，打日志通常走错了方向。应先建立基线测量（计时夹具、`performance.now()`、profiler、查询计划），再做二分。先测量，再修复。
 
 ## 阶段 5：修复 + 回归测试
+
+**底层根因与防呆设计优先（Pit of Success）。** 动手修调用方前，先追问根因是否位于底层框架、引擎或公共模块；即便确属上层用错，也要继续追问**为何底层 API、默认行为或静默失败机制如此容易让人用错**。同步加固底层（更安全的默认值、更严的类型/契约约束或显式报错）再修调用方，防止同类错误悄悄复发。
 
 **在写修复之前先写回归测试**，但前提是存在**正确的接缝**。
 

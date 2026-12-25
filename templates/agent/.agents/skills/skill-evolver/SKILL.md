@@ -45,19 +45,21 @@ Clean, one-shot green runs incur **0 evolution tokens**. Before touching any ups
 - Ask *why* the failure escaped (missing invariant, blind spot in verification, broken symmetry, or missing feedback loop) and anchor concisely to established authorities when applicable (e.g., Ousterhout for module depth; Kent Beck for TDD; Don Norman, Alan Cooper, Nielsen, BJ Fogg, *Refactoring UI* for UI appearance & behavior).
 
 ### Step 2 — Route to the Exact Upstream Single Source of Truth
-**Never edit downstream `.agents/skills/` in place** (they are template projections overwritten on the next sync). Route strictly by category:
+**Never edit downstream `.agents/skills/` in place** (they are template projections overwritten on the next sync). Follow the strict artifact priority pyramid—**(1) Underlying framework/engine Pit-of-Success defaults & API hardening (eliminate the bug class at the root, including when caller misuse exposed an easy-to-misuse API) > (2) Static gate / zero-token runtime invariant or sensory probe (auto-catch without LLM cost) > (3) Concise skill prose**—and route strictly by category:
 
 | Rule Category | Upstream Single Source of Truth | Preferred Artifact |
 | :--- | :--- | :--- |
-| Mechanically checkable invariants (hardcoded colors, banned primitives, commit/lang/lockfile rules, test layout) | Template static gate (`crates/gate`) / CI lint / framework checker | **Static gate / lint first** (shrink prose to a 1-line pointer) |
-| General engineering workflow, review, QA, verification, or multi-agent blind spots | Top-level template repo (`go`, `goal`, `code-review`, `qa-accept`, `verify-routing`) or `agent-bus` | Tighten gate / checklist item |
+| Underlying defaults, easy-to-misuse APIs, or cross-layer leaks (e.g., silent failures, framework defaults colliding with game/app windows) | Upstream UI/engine framework repo or shared runtime crate | **Pit-of-Success default/API hardening first** (make wrong usage unrepresentable or fail loudly) |
+| Mechanically checkable static or runtime invariants (lints, hardcoded colors, audio/input/window sensory probes, commit/lang/lockfile rules) | Template static gate (`crates/gate`) / CI lint / framework runtime invariant probe | **Static gate or 0-token runtime probe first** (shrink prose to a 1-line pointer) |
+| General engineering workflow, review, QA, verification, or multi-agent blind spots | Top-level template repo (`AGENTS.md`, `go`, `goal`, `code-review`, `qa-accept`, `verify-routing`) or `agent-bus` | Tighten gate / checklist item |
 | Cross-framework UI visual/interaction principles or antipatterns | Top-level template repo (`ui-design` L0: `14-antipatterns.md`, `13-audit-rubric.md`, or matching shard) | Concise principle + good/bad contrast |
 | Framework-specific widget selection, density, overlay, or API constraints | Framework template layer (e.g., `unbound-ui-design`) or upstream UI/engine repo | Matching framework reference shard |
 
-### Step 3 — Deduplicate, Prevent Bloat & Keep Traceability
+### Step 3 — Deduplicate, Prevent Bloat & Verify Against the Failure
 1. **Read Before Writing, Merge Over Append**: If an equivalent principle already exists in the target shard, **tighten/refine the existing clause** instead of appending redundant paragraphs.
-2. **Code Over Prose**: Guard document token budgets; whenever a rule is promoted into a static gate or lint script, replace long prose explanations with a single pointer line.
+2. **Code Over Prose**: Guard document token budgets; whenever a rule is promoted into underlying defaults, a static gate, or a runtime probe, replace long prose explanations with a single pointer line.
 3. **Traceable Attribution**: Every upstream commit/PR must cite the originating Issue/PR evidence pointer so any miscalibrated rule can be reverted cleanly.
+4. **Verify Against the Originating Failure**: Whenever an evolution updates underlying defaults, a static gate, or a runtime/test probe, run it against the triggering failure case (or minimal counterexample) before closing to prove it genuinely catches or eliminates the defect.
 
 ## 4. Dual-Speed Distribution (Hot-Sync Now, Cascade Later)
 
@@ -97,19 +99,21 @@ Clean, one-shot green runs incur **0 evolution tokens**. Before touching any ups
 - 追问根因：为什么门禁没拦住、为什么审稿漏了、为什么界面外观或行为别扭？抽象到第一性原理不变量，并优先锚定业界公认经典（工程架构锚定 Ousterhout / Kent Beck；UI 外观与行为锚定 Don Norman、Alan Cooper、Nielsen、BJ Fogg、*Refactoring UI*），以极低 Token 唤醒专业直觉。
 
 ### 第 2 步 — 精准路由至上游单一真源
-**严禁就地修改下游仓 `.agents/skills/`**（它们是模板/子仓投影，下次同步即被覆盖）。按归属精准落盘：
+**严禁就地修改下游仓 `.agents/skills/`**（它们是模板/子仓投影，下次同步即被覆盖）。严格遵循落盘优先级金字塔——**① 底层框架/引擎防呆默认行为与 API 加固（Pit of Success，即便表面是上层用错也优先从底层根源消灭） > ② 静态门禁或零 Token 运行时感官/不变量探针（机器自动拦截） > ③ 精炼技能文字**——并按归属精准落盘：
 
 | 规则类别 | 上游单一真源 | 首选落盘形态 |
 | :--- | :--- | :--- |
-| 可机械判定的不变量（硬编码色、禁用原语、提交/语言/锁文件规范、测试布局等） | 模板静态门禁（`crates/gate`）/ CI lint / 框架静态检查脚本 | **静态门禁 / lint 优先**（文档侧缩减为一行指针） |
-| 通用工程工作流、审查、QA、验收或多代理协同盲区 | 顶层模板仓（`go`、`goal`、`code-review`、`qa-accept`、`verify-routing`）或 `agent-bus` | 收紧对应门禁或核对项 |
+| 底层默认行为缺陷、易误用 API 或跨层泄漏（如静默失效、桌面框架默认菜单/热键撞车游戏窗口） | 上游 UI/引擎框架仓或公共运行时库 | **底层防呆与默认行为加固优先**（让错误用法写不出来或显式报错） |
+| 可机械判定的静态或运行时不变量（硬编码色、禁用原语、音频/输入/窗口感官探针、提交/语言/锁文件规范等） | 模板静态门禁（`crates/gate`）/ CI lint / 框架运行时不变量探针 | **静态门禁或零 Token 运行时探针优先**（文档侧缩减为一行指针） |
+| 通用工程工作流、审查、QA、验收或多代理协同盲区 | 顶层模板仓（`AGENTS.md`、`go`、`goal`、`code-review`、`qa-accept`、`verify-routing`）或 `agent-bus` | 收紧对应门禁或核对项 |
 | 跨框架通用 UI 视觉/交互原则或反模式 | 顶层模板仓（`ui-design` L0：`14-antipatterns.md`、`13-audit-rubric.md` 或对应分片） | 精炼原则 + 正反例对照 |
 | 特定框架控件选型、密度、浮层或 API 约束 | 顶层模板仓对应框架层（如 `unbound-ui-design`）或上游 UI/引擎框架仓 | 对应框架设计参考分片 |
 
-### 第 3 步 — 去重防膨胀与归因溯源
+### 第 3 步 — 去重防膨胀、归因溯源与反例自证
 1. **先读后写、合并优先**：若目标分片已有同类原则，优先**强化/精炼旧条款**而非盲目追加重复条目。
-2. **代码优先于文字**：守住技能文档 Token 预算；凡已下沉为静态门禁/lint 的条款，同步删减冗余说明文字。
+2. **代码优先于文字**：守住技能文档 Token 预算；凡已下沉为底层默认防呆、静态门禁或运行时探针的条款，同步删减冗余说明文字。
 3. **归因溯源**：上游 commit/PR 必须附带来源 Issue/PR 指针，确保规则写偏时可一键定位回滚。
+4. **反例自证有效**：凡通过底层防呆、静态门禁或运行时/测试探针落盘的进化，收工前必须拿触发本次进化的翻车现场（或最小反例）实测验证其确实能够稳定拦截或根治，杜绝空转进化。
 
 ## 4. 双速分发策略（当下热生效，收口再级联）
 

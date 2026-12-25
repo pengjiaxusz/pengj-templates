@@ -35,6 +35,7 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
 
 - **Ignore Code Volume as an Excuse**: Agents produce and refactor code rapidly. Choose the cleanest long-term architecture even if it touches many files or requires rewriting a subsystem.
 - **Architecture Health Gate (Fix Rot On Contact)**: During both design and independent `code-review`, explicitly test: *"Does this change leave behind special cases, duct tape, or awkward abstractions?"* If yes, expand the plan to refactor the root cause cleanly instead of patching around it.
+- **Underlying-First & Pit-of-Success Gate (Caller Misuse = Underlying Design Flaw)**: Whenever fixing a bug, silent failure, or cross-layer conflict (e.g., framework defaults leaking into an app/game, silent no-op actions, missing audio), trace down to the underlying framework, engine, or shared abstraction first. Even when the immediate trigger is caller misuse, treat "easy to misuse or silently fail" as an underlying design defect—harden defaults, type/API contracts, or explicit error reporting at the base layer (propagating downstream as needed) instead of leaving fragile callsite workarounds.
 - **Zero Compatibility Layers (Non-Database)**:
   - Outside production databases or persistent user-data schemas, **do not** introduce backward-compatibility shims, deprecated aliases, or legacy fallback branches.
   - Break APIs/configs/templates cleanly, remove dead code immediately, and cascade updates to all accessible downstream repositories (see `cross-repo-topology.md`).
@@ -103,6 +104,7 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
 
 - **不因代码量大而妥协**：当前是 Agent 编码时代，重构工作量不再是妥协理由；面对“省事的补丁”与“长期更干净的架构”，一律选后者。
 - **架构健康度门禁（触及即根治）**：在设计阶段与独立 `code-review` 阶段都必须拷问——“这么改完之后，模块里是不是多了特判、补丁或别扭的胶水？”只要答案是“是”，就**不妥协，直接把根因重构纳入本次任务**。
+- **底层优先与防呆门禁（用法错 = 底层设计错，Pit of Success）**：修复任意缺陷、静默失效或跨层冲突（如框架默认行为泄漏、死按钮无反馈、静音断链）时，必须优先向底层框架、引擎或公共抽象溯源；即便直接诱因是上层用错，也将“容易用错或允许静默失效”视为底层设计缺陷，优先在底层加固默认行为、类型/API 契约或显式报错（并按需级联适配下游），严禁在调用层堆砌脆弱补丁。
 - **非数据库零兼容层**：
   - 除生产数据库与持久化用户数据迁移外，**绝不**保留向后兼容层、废弃别名或旧接口过渡分支；
   - 直接做干净的破坏性变更、当场删除旧实现，并把受影响的关联下游仓库一同改造更新（见 `cross-repo-topology.md`）；
