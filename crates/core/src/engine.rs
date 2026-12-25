@@ -3199,24 +3199,38 @@ mod tests {
             .collect();
 
         let expected_present = [
+            "caveman",
             "code-review",
             "codebase-design",
+            "dagu",
             "diagnosing-bugs",
             "domain-modeling",
             "git-workflow",
+            "go",
+            "goal",
+            "grilling",
+            "handoff",
             "implement",
             "implement-spec",
             "improve-codebase-architecture",
+            "mcp-bootstrap",
+            "patch-handoff",
             "pr",
             "prototype",
+            "repo-create",
+            "repo-hygiene",
             "research",
+            "six-thinking-hats",
+            "skill-evolver",
             "tdd",
+            "template-sync",
             "to-spec",
             "to-tickets",
             "triage",
             "ui-design",
             "ui-refactor",
             "unslop",
+            "verify-routing",
             "write-docs",
             "write-just",
         ];
@@ -3233,25 +3247,19 @@ mod tests {
         }
 
         let forbidden = [
-            "dagu",
-            "verify-routing",
-            "mcp-bootstrap",
-            "patch-handoff",
-            "six-thinking-hats",
-            "go",
-            "goal",
-            "skill-evolver",
-            "caveman",
+            "ask-matt",
+            "setup-matt-pocock-skills",
             "bque",
             "delta-release",
             "subrepo-sync",
             "dependency-migrate",
+            "qa-accept",
             "unbound-ui-design",
         ];
         for skill in forbidden {
             assert!(
                 !persisted.contains(skill),
-                "默认生成 [agent, rust] 不应包含个人/无关层技能 {skill}，实际: {persisted:?}"
+                "默认生成 [agent, rust] 不应包含排除或未启用层技能 {skill}，实际: {persisted:?}"
             );
             assert!(
                 !proj.join(format!(".agents/skills/{skill}")).exists(),
@@ -3322,22 +3330,16 @@ mod tests {
 
         let proj = tmp.join("legacy_demo");
         let legacy_redundant = [
-            "dagu",
-            "caveman",
             "ask-matt",
+            "setup-matt-pocock-skills",
             "bque",
             "delta-release",
-            "go",
-            "goal",
-            "verify-routing",
-            "mcp-bootstrap",
-            "patch-handoff",
-            "six-thinking-hats",
             "subrepo-sync",
             "dependency-migrate",
+            "qa-accept",
         ];
         // 前置校验：老项目磁盘与 manifest 确实带有这些冗余技能（模板中位于 agent 层）
-        for skill in ["dagu", "caveman", "ask-matt", "bque", "go", "goal"] {
+        for skill in ["ask-matt", "setup-matt-pocock-skills", "bque", "qa-accept"] {
             assert!(
                 proj.join(format!(".agents/skills/{skill}/SKILL.md"))
                     .is_file(),
@@ -3348,7 +3350,7 @@ mod tests {
         // 不传 reset_skills 时常规 update 不会自动删掉已持久化在 manifest 里的冗余技能
         let normal_upd = update_project(&templates, &proj).unwrap();
         assert!(normal_upd.removed.is_empty());
-        assert!(proj.join(".agents/skills/dagu/SKILL.md").is_file());
+        assert!(proj.join(".agents/skills/ask-matt/SKILL.md").is_file());
 
         // 启用 reset_skills 后：重置为已启用层默认技能，磁盘未修改冗余技能及空目录被彻底移除
         let reset_upd = update_project_with_options(
