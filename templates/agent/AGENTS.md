@@ -20,8 +20,8 @@
 - **Commit before reply**: Stage only your own paths and commit & push them before replying (conventional commit: `type(scope): subject`). When the worktree carries someone else's uncommitted edits, commit your part without pushing or touching those files; for multi-repo changes, commit children before the parent pointer.
 {%- endif %}
 - **Project skills**: Repository engineering and workflow skills live in `.agents/skills/`; read the matching `SKILL.md` before executing specialized tasks.
-- **Repository primary language & CI gate**: Configured via `repo_lang` (`zh` | `en`) in `.pengj-templates/manifest.json` and `.pengj-templates/gate.toml`, unifying documentation, commit subjects, and GitHub Actions workflow language (`pengj-templates-cli gate check-ci-lang`).
-- **UI copy leak redline**: Never expose internal dev info (ADR/Issue/PR IDs, internal file paths, database/engine names, or engineering jargon) in user-facing UI copy; keep debug details in logs/dev tools (`pengj-templates-cli gate check-ui-copy`).
+- **Repository primary language**: Keep documentation, commit subjects, and GitHub Actions workflows consistently in English.
+- **UI copy redline**: Never expose internal dev info (ADR/Issue/PR IDs, internal file paths, database/engine names, or engineering jargon) in user-facing UI copy; keep debug details in logs or dev tools.
 - **Code comments**: Comments must be in English.
 {%- if 'gate' in layers %}
 {%- if not options["chinese_programming"] %}
@@ -65,8 +65,8 @@
 - **回复前提交**：验证通过后只提交自己改的路径，按所在仓库提交流程 commit & push 再回复（约定式提交：`type(scope): 中文摘要`）；工作区还有别人未提交的改动时只提交不推送也不触碰那些文件；跨仓改动逐仓分别提交，先子仓后父仓指针。
 {%- endif %}
 - **项目技能索引**：本仓专属工程与工作流技能位于 `.agents/skills/`，命中对应任务时先阅读对应 `SKILL.md`。
-- **仓库主语言与 CI 语言门禁**：由 `.pengj-templates/manifest.json` 与 `.pengj-templates/gate.toml` 的 `repo_lang`（`zh` | `en`）统一驱动文档文案、提交主题与 GitHub Actions 工作流语言（`pengj-templates-cli gate check-ci-lang`）。
-- **UI 文案防泄露红线**：禁止面向用户的 UI 文案泄露开发态内部信息（ADR/Issue/PR 编号、内部文件路径、数据库/引擎名与架构工程黑话），调试细节仅限日志或开发者工具（`pengj-templates-cli gate check-ui-copy`）。
+- **仓库主语言**：文档文案、提交主题与 GitHub Actions 工作流统一保持中文。
+- **UI 文案防泄露红线**：禁止面向用户的 UI 文案泄露开发态内部信息（ADR/Issue/PR 编号、内部文件路径、数据库/引擎名与架构工程黑话），调试细节仅限日志或开发者工具。
 - **代码注释**：注释强制中文，专有名词保留英文。
 {%- if 'gate' in layers %}
 {%- if not options["chinese_programming"] %}
