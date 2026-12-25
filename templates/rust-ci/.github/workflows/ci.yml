@@ -15,6 +15,11 @@ on:
         required: false
         type: string
         default: ""
+      partition_timeouts:
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Per-partition timeout overrides (`partition=minutes`, comma-separated; defaults to 15m){% else %}分区作业超时覆盖（`分区名=分钟` 逗号列表；未点名的分区回落模板默认 15 分钟）{% endif %}"
+        required: false
+        type: string
+        default: ""
 
 # {% if options["repo_lang"] | default("zh") == "en" %}Ad-hoc targeted runs use an isolated concurrency group so they never cancel regular full CI runs.{% else %}定向调试重跑使用独立并发组，避免打断正在进行的全量手动 CI。{% endif %}
 concurrency:
@@ -33,3 +38,4 @@ jobs:
       submodules: {% if "subrepo" in layers %}true{% else %}false{% endif %}
       jobs: {% raw %}${{ inputs.jobs || '' }}{% endraw %}
       test_filter: {% raw %}${{ inputs.test_filter || '' }}{% endraw %}
+      partition_timeouts: {% raw %}${{ inputs.partition_timeouts || '' }}{% endraw %}

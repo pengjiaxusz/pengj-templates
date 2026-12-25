@@ -65,8 +65,8 @@ Key flags:
 ## 3. Post-Creation Verification
 
 1. Confirm local checks pass: `cargo fmt --check`, `pengj-templates-cli gate check`, `pengj-templates-cli check-lang --dir .`, and `cargo nextest run` (when local compilation is permitted).
-2. Confirm remote GitHub Actions (`gate` and `Rust Workspace CI`) pass on `main`.
-3. Confirm repository settings: Issues enabled, `delete_branch_on_merge = true`, and triage labels present.
+2. Confirm `gate` passes on `main`, and verify `cache-warmer.yml`, `scheduled-full-sweep.yml`, and `live-desktop.yml` (auto-wired to `cache-base`) are intact (`ci.yml` is `workflow_dispatch`-only by default; trigger manually only when full fallback verification is needed).
+3. Confirm repository settings: Issues enabled, `delete_branch_on_merge = true`, and triage labels present; for multi-crate workspaces (>= 4-5 crates), split `[[partition]]` in `.pengj-templates/test-partitions.toml` and enable `cargo-hakari` (`.config/hakari.toml`).
 {% else %}
 # 新建仓库与初始化引导（`repo-create`）
 
@@ -120,7 +120,7 @@ python3 .agents/skills/repo-create/scripts/create-repo.py \
 ## 3. 建仓后验收
 
 1. 本地核验：`cargo fmt --check`、`pengj-templates-cli gate check`、`pengj-templates-cli check-lang --dir .`，在允许本地编译的环境下跑 `cargo nextest run`。
-2. 远端核验：确认 `main` 分支上的 `gate` 与 `Rust 工作区 CI` 全部变绿。
-3. 仓库设置核验：确认 GitHub Issues 已开启、合并后自动删除分支已开启、5 个分诊标签已创建。
+2. 远端核验：确认 `main` 分支上的 `gate` 变绿，且 `cache-warmer.yml`、`scheduled-full-sweep.yml`、`live-desktop.yml`（默认自动拉取本仓 `cache-base` 依赖基线）均完整保留（`ci.yml` 默认仅 `workflow_dispatch` 按需兜底，不再随每次推送自动全量运行）。
+3. 仓库设置与工作区提速核验：确认 GitHub Issues 已开启、合并后自动删除分支已开启、5 个分诊标签已创建；多 crate 工作区达到 `>= 4–5` 个 crate 时及时在 `.pengj-templates/test-partitions.toml` 拆分 `[[partition]]` 并接入 `cargo-hakari`（`.config/hakari.toml`）。
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->

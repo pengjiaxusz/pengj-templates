@@ -95,3 +95,5 @@ jobs:
       transport: {% raw %}${{ inputs.transport || 'auto' }}{% endraw %}
       idle_timeout_minutes: {% raw %}${{ inputs.idle_timeout_minutes || '45' }}{% endraw %}
       max_duration_minutes: {% raw %}${{ inputs.max_duration_minutes || '330' }}{% endraw %}
+      cache_base_repo: {% raw %}${{ github.repository }}{% endraw %}
+      cache_base_tag: cache-base
