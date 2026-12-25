@@ -248,6 +248,7 @@ fn rust_ci_template_renders_reusable_callers_in_both_languages() {
         );
         assert!(ci_yml.contains("jobs:"));
         assert!(ci_yml.contains("test_filter:"));
+        assert!(ci_yml.contains("partition_timeouts:"));
         assert!(ci_yml.contains("workflow_dispatch:"));
         assert!(!ci_yml.contains("\n  push:"));
         assert!(!ci_yml.contains("\n  pull_request:"));
@@ -305,6 +306,8 @@ fn rust_ci_template_renders_reusable_callers_in_both_languages() {
         assert!(live_yml.contains("os_mode:"));
         assert!(live_yml.contains("enable_desktop:"));
         assert!(live_yml.contains("cargo_incremental:"));
+        assert!(live_yml.contains("cache_base_repo:"));
+        assert!(live_yml.contains("cache_base_tag: cache-base"));
         assert!(!live_yml.contains("startup_cmd"));
 
         let audit = audit_generated(&proj, lang_enum);

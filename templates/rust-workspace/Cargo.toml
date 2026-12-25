@@ -42,3 +42,24 @@ opt-level = 0
 [profile.test.package."*"]
 opt-level = 2
 debug = 0
+
+# {% if options["repo_lang"] | default("zh") == "en" %}Three-tier Release profiles: `[profile.release]` uses fast incremental parallel builds (lto=off, CGU=16, debug=0) for daily verification; `[profile.rel-diag]` restores line-tables-only for crash backtraces; `[profile.dist]` enables parallel ThinLTO and symbol stripping for formal releases.{% else %}三档 Release 分流：`[profile.release]` 面向日常本地验证（关闭跨 crate LTO、16 路 CGU 并行、开启增量与 debug=0）；`[profile.rel-diag]` 保留行号表用于崩溃堆栈排查；`[profile.dist]` 面向正式发包启用并行 ThinLTO 与符号剥离。{% endif %}
+[profile.release]
+lto = "off"
+codegen-units = 16
+incremental = true
+debug = 0
+panic = "unwind"
+strip = false
+
+[profile.rel-diag]
+inherits = "release"
+debug = "line-tables-only"
+
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+incremental = false
+debug = 0
+strip = true
