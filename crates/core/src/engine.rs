@@ -1559,6 +1559,8 @@ fn clean_empty_parent_dirs(file_path: &Path, project_dir: &Path) {
 pub struct UpdateOptions {
     /// 强制对齐纯受管技能资产（无托管块的工具技能或脚本），直接拉平覆盖为最新模板并刷新清单
     pub sync_skills: bool,
+    /// 重置 `options["skills"]` 为当前已启用层的默认技能集合，并清理磁盘上不再属于默认集合的未修改技能文件
+    pub reset_skills: bool,
 }
 
 /// 按 manifest 记录把模板的最新内容同步到已生成的项目（默认选项）
@@ -1615,6 +1617,9 @@ pub fn update_project_with_options(
             .list_skills()
             .map(|list| list.into_iter().map(|s| s.name).collect())
             .unwrap_or_default();
+        if options.reset_skills {
+            manifest.options.remove("skills");
+        }
         if !manifest.options.contains_key("skills") {
             let defaults = default_skills_for_layers(&ordered, &metas, &available_skills);
             if !defaults.is_empty() {
@@ -3288,6 +3293,133 @@ mod tests {
             .filter_map(|v| v.as_str().map(str::to_string))
             .collect();
         assert_eq!(after_set, persisted);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn update_project_with_reset_skills_cleans_legacy_redundant_skills() {
+        let templates = real_templates();
+        let tmp = std::env::temp_dir().join(format!(
+            "pengj-reset-skills-{}-{}",
+            std::process::id(),
+            unique_id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        // 模拟老项目：manifest.options["skills"] 写死了全部历史技能（含个人编排/无关层技能）
+        let all_legacy_skills: Vec<String> = templates
+            .list_skills()
+            .unwrap()
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        let mut legacy_opts = BTreeMap::new();
+        legacy_opts.insert("skills".to_string(), serde_json::json!(all_legacy_skills));
+        let layers = vec!["agent".to_string(), "rust".to_string()];
+        generate(&templates, "legacy_demo", &layers, legacy_opts, &tmp).unwrap();
+
+        let proj = tmp.join("legacy_demo");
+        let legacy_redundant = [
+            "dagu",
+            "caveman",
+            "ask-matt",
+            "bque",
+            "delta-release",
+            "go",
+            "goal",
+            "verify-routing",
+            "mcp-bootstrap",
+            "patch-handoff",
+            "six-thinking-hats",
+            "subrepo-sync",
+            "dependency-migrate",
+        ];
+        // 前置校验：老项目磁盘与 manifest 确实带有这些冗余技能（模板中位于 agent 层）
+        for skill in ["dagu", "caveman", "ask-matt", "bque", "go", "goal"] {
+            assert!(
+                proj.join(format!(".agents/skills/{skill}/SKILL.md"))
+                    .is_file(),
+                "老项目初始应包含历史冗余技能 {skill}"
+            );
+        }
+
+        // 不传 reset_skills 时常规 update 不会自动删掉已持久化在 manifest 里的冗余技能
+        let normal_upd = update_project(&templates, &proj).unwrap();
+        assert!(normal_upd.removed.is_empty());
+        assert!(proj.join(".agents/skills/dagu/SKILL.md").is_file());
+
+        // 启用 reset_skills 后：重置为已启用层默认技能，磁盘未修改冗余技能及空目录被彻底移除
+        let reset_upd = update_project_with_options(
+            &templates,
+            &proj,
+            &UpdateOptions {
+                reset_skills: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            !reset_upd.removed.is_empty(),
+            "reset_skills 应清理冗余技能文件"
+        );
+        assert!(
+            reset_upd.conflicted.is_empty(),
+            "未修改的冗余技能不应报冲突: {:?}",
+            reset_upd.conflicted
+        );
+
+        let manifest = ProjectManifest::load(&proj).unwrap();
+        let persisted: BTreeSet<String> = manifest.options["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+
+        for skill in legacy_redundant {
+            assert!(
+                !persisted.contains(skill),
+                "reset_skills 后 manifest 不应保留冗余技能 {skill}"
+            );
+            assert!(
+                !proj.join(format!(".agents/skills/{skill}")).exists(),
+                "reset_skills 后磁盘不应残留冗余技能目录 {skill}"
+            );
+            assert!(
+                !manifest.files.keys().any(|k| k
+                    .replace('\\', "/")
+                    .contains(&format!(".agents/skills/{skill}/"))),
+                "reset_skills 后 manifest.files 不应残留冗余技能条目 {skill}"
+            );
+        }
+
+        for core_skill in [
+            "code-review",
+            "git-workflow",
+            "implement",
+            "tdd",
+            "write-docs",
+            "write-just",
+        ] {
+            assert!(
+                persisted.contains(core_skill),
+                "reset_skills 后应保留已启用层核心技能 {core_skill}"
+            );
+            assert!(
+                proj.join(format!(".agents/skills/{core_skill}/SKILL.md"))
+                    .is_file(),
+                "reset_skills 后磁盘应保留核心技能文件 {core_skill}/SKILL.md"
+            );
+        }
+
+        // 二次常规 update 完全幂等
+        let again = update_project(&templates, &proj).unwrap();
+        assert!(again.created.is_empty());
+        assert!(again.updated.is_empty());
+        assert!(again.removed.is_empty());
+        assert!(again.conflicted.is_empty());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -6059,7 +6191,10 @@ description = \"x\"
         let rep_no_sync = update_project_with_options(
             &templates,
             &proj_dir,
-            &UpdateOptions { sync_skills: false },
+            &UpdateOptions {
+                sync_skills: false,
+                ..Default::default()
+            },
         )
         .unwrap();
         assert!(
@@ -6074,7 +6209,10 @@ description = \"x\"
         let rep_sync = update_project_with_options(
             &templates,
             &proj_dir,
-            &UpdateOptions { sync_skills: true },
+            &UpdateOptions {
+                sync_skills: true,
+                ..Default::default()
+            },
         )
         .unwrap();
         assert!(
@@ -6489,7 +6627,10 @@ body
             &templates,
             &add_dir,
             &["bque".to_string()],
-            &UpdateOptions { sync_skills: false },
+            &UpdateOptions {
+                sync_skills: false,
+                ..Default::default()
+            },
         )
         .unwrap();
         assert!(

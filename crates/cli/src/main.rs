@@ -101,6 +101,9 @@ enum Command {
         /// 纯受管技能资产与脚本直接对齐覆盖（即使无托管块也不判定为冲突）
         #[arg(long)]
         sync_skills: bool,
+        /// 重置 options["skills"] 为当前已启用层的默认技能集合，并清理磁盘上未修改的冗余技能
+        #[arg(long)]
+        reset_skills: bool,
     },
     /// 给已纳管项目增量加层（合并层清单后按新层重渲染，不做全量重纳管）
     AddLayer {
@@ -906,6 +909,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             dir,
             dirs,
             sync_skills,
+            reset_skills,
         } => {
             let targets = match dirs {
                 Some(ds) if !ds.is_empty() => ds,
@@ -918,7 +922,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                         d.display()
                     );
                 }
-                cmd_update(&templates, d, sync_skills)?;
+                cmd_update(&templates, d, sync_skills, reset_skills)?;
             }
             Ok(())
         }
@@ -1169,8 +1173,12 @@ fn cmd_update(
     templates: &pengj_core::Templates,
     dir: &Path,
     sync_skills: bool,
+    reset_skills: bool,
 ) -> anyhow::Result<()> {
-    let opts = pengj_core::UpdateOptions { sync_skills };
+    let opts = pengj_core::UpdateOptions {
+        sync_skills,
+        reset_skills,
+    };
     let report = pengj_core::update_project_with_options(templates, dir, &opts)
         .with_context(|| format!("更新项目 {} 失败", dir.display()))?;
     println!(
@@ -1231,7 +1239,10 @@ fn cmd_add_layer(
     if layers.is_empty() {
         anyhow::bail!("必须指定至少一个层，如 --layers just,bque");
     }
-    let opts = pengj_core::UpdateOptions { sync_skills };
+    let opts = pengj_core::UpdateOptions {
+        sync_skills,
+        ..Default::default()
+    };
     let report = pengj_core::add_layers_to_project(templates, dir, layers, &opts)
         .with_context(|| format!("增量加层 {} 失败", dir.display()))?;
 
@@ -2620,9 +2631,7 @@ fn cmd_test_part(cmd: TestPartCommand) -> anyhow::Result<()> {
             let crates = pengj_core::discover_workspace(&dir)?;
             let affected_set: std::collections::BTreeSet<String> =
                 plan.affected_packages.iter().cloned().collect();
-            let has_user_filter = extra_args
-                .iter()
-                .any(|a| a == "-E" || a == "--filter-expr");
+            let has_user_filter = extra_args.iter().any(|a| a == "-E" || a == "--filter-expr");
 
             for part in &plan.partitions {
                 let effective_part =
@@ -2837,6 +2846,46 @@ mod migration_cli_tests {
                 assert!(json);
             }
             _ => panic!("应解析为 Command::Migration"),
+        }
+    }
+
+    #[test]
+    fn update子命令参数解析支持reset_skills() {
+        let cli = Cli::try_parse_from([
+            "pengj-templates-cli",
+            "update",
+            "--dir",
+            "/tmp/demo",
+            "--reset-skills",
+            "--sync-skills",
+        ])
+        .expect("应成功解析 update --reset-skills 参数");
+        match cli.command {
+            Command::Update {
+                dir,
+                sync_skills,
+                reset_skills,
+                ..
+            } => {
+                assert_eq!(dir, PathBuf::from("/tmp/demo"));
+                assert!(sync_skills);
+                assert!(reset_skills);
+            }
+            _ => panic!("应解析为 Command::Update"),
+        }
+
+        let default_cli = Cli::try_parse_from(["pengj-templates-cli", "update"])
+            .expect("应成功解析默认 update 参数");
+        match default_cli.command {
+            Command::Update {
+                sync_skills,
+                reset_skills,
+                ..
+            } => {
+                assert!(!sync_skills);
+                assert!(!reset_skills);
+            }
+            _ => panic!("应解析为 Command::Update"),
         }
     }
 }
