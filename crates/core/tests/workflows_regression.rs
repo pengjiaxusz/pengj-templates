@@ -495,7 +495,7 @@ fn migration_system_templates_render_and_pass_bilingual_audit() {
 
         let go_skill = std::fs::read_to_string(proj.join(".agents/skills/go/SKILL.md"))
             .expect("应生成 go 技能");
-        assert!(go_skill.contains("discover-dependents.mjs --upstream"));
+        assert!(go_skill.contains("references/cross-repo-topology.md"));
 
         let topology_ref = std::fs::read_to_string(
             proj.join(".agents/skills/go/references/cross-repo-topology.md"),
