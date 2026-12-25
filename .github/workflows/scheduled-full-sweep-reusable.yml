@@ -190,6 +190,13 @@ jobs:
           ref: ${{ needs.check-watermark.outputs.head_sha }}
           submodules: ${{ inputs.submodules && 'recursive' || 'false' }}
 
+      - name: Restore Git commit mtime
+        shell: bash
+        run: |
+          if [ -f scripts/restore-git-mtime.py ]; then
+            python3 scripts/restore-git-mtime.py
+          fi
+
       - name: Configure Linux swap for heavy workspace builds
         shell: bash
         run: |
@@ -283,6 +290,13 @@ jobs:
         with:
           ref: ${{ needs.check-watermark.outputs.head_sha }}
           submodules: ${{ inputs.submodules && 'recursive' || 'false' }}
+
+      - name: Restore Git commit mtime
+        shell: pwsh
+        run: |
+          if (Test-Path scripts/restore-git-mtime.py) {
+            python scripts/restore-git-mtime.py
+          }
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@master

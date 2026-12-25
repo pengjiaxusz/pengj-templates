@@ -372,6 +372,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: ${{ inputs.submodules }}
+      - name: 按需恢复 Git 提交时间戳
+        run: |
+          if [ -f scripts/restore-git-mtime.py ]; then
+            python3 scripts/restore-git-mtime.py
+          fi
       - name: 按需安装 Linux 构建依赖
         env:
           EXTRA_APT: ${{ inputs.extra_apt_packages }}
@@ -491,6 +496,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: ${{ inputs.submodules }}
+      - name: 按需恢复 Git 提交时间戳
+        run: |
+          if [ -f scripts/restore-git-mtime.py ]; then
+            python3 scripts/restore-git-mtime.py
+          fi
       - name: 安装 pengj-templates-cli
         run: |
           CLI_LOG="$(mktemp)"
@@ -691,6 +701,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: ${{ inputs.submodules }}
+      - name: 按需恢复 Git 提交时间戳
+        shell: pwsh
+        run: |
+          if (Test-Path scripts/restore-git-mtime.py) {
+            python scripts/restore-git-mtime.py
+          }
       - name: 安装并锁定 Rust 工具链
         uses: dtolnay/rust-toolchain@stable
         with:

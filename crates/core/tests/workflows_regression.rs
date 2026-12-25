@@ -141,6 +141,7 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
     assert!(rust_ci.contains("NEXTEST_SHOW_PROGRESS:"));
     assert!(rust_ci.contains("linux-test-${{ matrix.partition || matrix.name }}"));
     assert!(rust_ci.contains("matrix.shard_arg"));
+    assert!(rust_ci.contains("scripts/restore-git-mtime.py"));
 
     let adhoc = std::fs::read_to_string(wf_dir.join("adhoc-run-reusable.yml"))
         .expect("缺少 adhoc-run-reusable.yml");
@@ -309,6 +310,25 @@ fn rust_ci_template_renders_reusable_callers_in_both_languages() {
         assert!(live_yml.contains("cache_base_repo:"));
         assert!(live_yml.contains("cache_base_tag: cache-base"));
         assert!(!live_yml.contains("startup_cmd"));
+
+        let closure_py = std::fs::read_to_string(proj.join("scripts/affected_closure.py"))
+            .expect("应生成 scripts/affected_closure.py");
+        assert!(closure_py.contains("--self-test"));
+        assert!(closure_py.contains("test-partitions.toml"));
+        assert!(!closure_py.contains("{%"));
+        assert!(!closure_py.contains("{{"));
+
+        let mtime_py = std::fs::read_to_string(proj.join("scripts/restore-git-mtime.py"))
+            .expect("应生成 scripts/restore-git-mtime.py");
+        assert!(mtime_py.contains("--self-test"));
+        assert!(mtime_py.contains("restore_workspace_mtime"));
+        assert!(!mtime_py.contains("{%"));
+        assert!(!mtime_py.contains("{{"));
+
+        let rust_ci_just = std::fs::read_to_string(proj.join(".pengj-templates/just/rust-ci.just"))
+            .expect("应生成 .pengj-templates/just/rust-ci.just");
+        assert!(rust_ci_just.contains("test-affected-closure"));
+        assert!(rust_ci_just.contains("restore-git-mtime"));
 
         let audit = audit_generated(&proj, lang_enum);
         assert!(

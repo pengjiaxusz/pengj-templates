@@ -159,6 +159,13 @@ jobs:
           submodules: ${{ inputs.submodules }}
           persist-credentials: false
 
+      - name: Restore Git commit mtime
+        shell: bash
+        run: |
+          if [ -f scripts/restore-git-mtime.py ]; then
+            python3 scripts/restore-git-mtime.py
+          fi
+
       - name: Install zstd and optional apt dependencies
         shell: bash
         env:
@@ -258,6 +265,13 @@ jobs:
         with:
           submodules: ${{ inputs.submodules }}
           persist-credentials: false
+
+      - name: Restore Git commit mtime
+        shell: pwsh
+        run: |
+          if (Test-Path scripts/restore-git-mtime.py) {
+            python scripts/restore-git-mtime.py
+          }
 
       - name: Install locked Rust toolchain
         uses: dtolnay/rust-toolchain@stable

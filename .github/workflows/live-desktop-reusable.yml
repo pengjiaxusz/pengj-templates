@@ -297,6 +297,22 @@ jobs:
           submodules: ${{ inputs.submodules }}
           persist-credentials: false
 
+      - name: Restore Git commit mtime (Linux)
+        if: needs.resolve.outputs.os_mode == 'linux'
+        shell: bash
+        run: |
+          if [ -f target/scripts/restore-git-mtime.py ]; then
+            python3 target/scripts/restore-git-mtime.py --root target
+          fi
+
+      - name: Restore Git commit mtime (Windows)
+        if: needs.resolve.outputs.os_mode == 'windows'
+        shell: pwsh
+        run: |
+          if (Test-Path target/scripts/restore-git-mtime.py) {
+            python target/scripts/restore-git-mtime.py --root target
+          }
+
       - name: Configure Linux swap & memory-safe Cargo concurrency
         if: needs.resolve.outputs.os_mode == 'linux'
         shell: bash

@@ -1,5 +1,5 @@
 name = "Rust CI"
-description = "Rust 分区并发 CI 与本机按需测试：声明式测试分区表、按 Cargo 反向依赖图动态调度的 GitHub Actions 矩阵、rust-cache + sccache 双层缓存、过期 PR 缓存定时清理与本机 test-part / test-affected 配方"
+description = "Rust 分区并发 CI 与本机按需测试：声明式测试分区表、按 Cargo 反向依赖图动态调度的 GitHub Actions 矩阵、rust-cache + sccache 双层缓存、过期 PR 缓存定时清理、通用化增量闭包与 Git mtime 恢复脚本（scripts/affected_closure.py、scripts/restore-git-mtime.py）与本机 test-part / test-affected / test-affected-closure 配方"
 depends = ["common", "just", "ci"]
 
 # 更新黑名单：`.pengj-templates/test-partitions.toml` 的分区清单归项目所有，模板不覆盖。
