@@ -77,6 +77,7 @@
 ## 跨平台云端热机池（Live DevBox Pool）与传统冷启动 CI 裁撤指引
 
 - **热机池替代传统重型冷启动 CI**：`rust-ci` 层提供薄调用壳 `.github/workflows/live-desktop.yml`（委托上游 `pengjiaxusz/pengj-templates/.github/workflows/live-desktop-reusable.yml@main` 与 `pengjiaxusz/ci-worker@main` 控制桥），统一支持 Linux（`ubuntu-24.04`：默认无头快编、可选 `Xvfb` + `openbox` + Mesa Lavapipe 真实图形桌面）与 Windows（`windows-2025`：纯编译或 Lavapipe + VDD 双屏桌面）。
+- **随 `rust-ci` 层默认继承的两个高杠杆加速脚本（`templates/rust-ci/scripts/`）**：新建或 `update` 接入 `rust-ci` 层的 Rust 仓库自动同步 `scripts/affected_closure.py`（零硬编码反向依赖闭包增量测试，自动读取 `.pengj-templates/test-partitions.toml` 的 `exclude_from_tests` / `prebuild_packages` / `full_run_paths` 与 `cargo-hakari` 占位包，配套 `just test-affected-closure`）与 `scripts/restore-git-mtime.py`（将主仓及已初始化子模块受控文件 mtime 归一化到各自 `HEAD` 提交时间戳，消除缓存恢复后 `build.rs` 误触级联重编，配套 `just restore-git-mtime` 且已接入各可复用工作流在 checkout 后自动按需执行）。
 - **核心默认行为**：会话内强制开启 `CARGO_INCREMENTAL=1` 并停用 `RUSTC_WRAPPER=sccache`，通过租约制状态机（`idle` / `leased` / `draining`）在多任务间复用已预热的本地 `target/`；支持 20 分钟智能空闲自动关机（命令执行期暂停计时）、330 分钟（5.5 小时）软上限优雅轮换（`max_duration_reached`），并在 `if: always()` 退出阶段仅按 `Cargo.lock` 哈希回写第三方依赖缓存（严禁缓存工作区 `incremental` 目录）。
 - **传统冷启动 CI（`ci.yml`）裁撤步骤**：
   1. 在下游仓库接入或刷新 `live-desktop.yml`（公开仓）或同步 `ci-worker`（私有仓）并验证热机池 `acquire` → 增量改错/桌面验收 → 原地 `merge_main` 终检 → `release` 闭环。

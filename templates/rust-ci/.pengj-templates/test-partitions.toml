@@ -6,7 +6,7 @@
 # the configuration below belongs to this project and is never overwritten.
 #
 # How it works:
-#   - Local: `just test-part <name>` / `just test-affected` / `just list-partitions`
+#   - Local: `just test-part <name>` / `just test-affected` / `just test-affected-closure` / `just list-partitions`
 #   - CI: `pengj-templates-cli test-part plan --format gha-matrix` expands transitive reverse
 #     dependencies from `Cargo.toml` and schedules only affected partitions in parallel.
 #   - Zero-config default: if no `[[partition]]` is defined below, every non-excluded workspace
@@ -33,7 +33,7 @@
 # 【本块由模板托管】update 只替换 START/END 之间的说明，块以下的配置归项目所有，永不被覆盖。
 #
 # 工作方式：
-#   - 本机：`just test-part <分区名>` / `just test-affected` / `just list-partitions`
+#   - 本机：`just test-part <分区名>` / `just test-affected` / `just test-affected-closure` / `just list-partitions`
 #   - CI：`pengj-templates-cli test-part plan --format gha-matrix` 读取 `Cargo.toml` 反向依赖图，
 #     自动计算受影响分区并以并行矩阵调度。
 #   - 零配置默认：下方若未声明任何 `[[partition]]`，所有非排除工作区包自动归入单个 `default` 分区。

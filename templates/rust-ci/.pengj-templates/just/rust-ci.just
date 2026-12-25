@@ -30,6 +30,22 @@ test-affected *ARGS:
 test-affected *ARGS:
     @{{ shared_sh() }}pengj-templates-cli test-part affected --dir . --profile pr {% raw %}{{ARGS}}{% endraw %}
 
+# {% if options["repo_lang"] | default("zh") == "en" %}Run transitive reverse-dependency closure tests via scripts/affected_closure.py (supports --dry-run / --base <ref> / --crates <pkg...> / --profile <name>){% else %}跨 crate 反向依赖闭包增量测试：通过 scripts/affected_closure.py 计算受改动影响的反向依赖闭包并运行精准 nextest（支持 --dry-run / --base <ref> / --crates <pkg...> / --profile <name>）{% endif %}
+[windows]
+test-affected-closure *ARGS:
+    @{{ shared_win() }}python scripts/affected_closure.py{% if "bque" in layers %} --bque{% endif %} {% raw %}{{ARGS}}{% endraw %}
+[unix]
+test-affected-closure *ARGS:
+    @{{ shared_sh() }}python3 scripts/affected_closure.py {% raw %}{{ARGS}}{% endraw %}
+
+# {% if options["repo_lang"] | default("zh") == "en" %}Normalize tracked Git file mtimes (root + initialized submodules) to HEAD commit timestamps to avoid build.rs cache invalidation{% else %}将 Git 主仓库及已初始化子模块的受控文件 mtime 恢复为各自 HEAD 提交时间戳，消除 build.rs 缓存误触重建{% endif %}
+[windows]
+restore-git-mtime *ARGS:
+    @python scripts/restore-git-mtime.py {% raw %}{{ARGS}}{% endraw %}
+[unix]
+restore-git-mtime *ARGS:
+    @python3 scripts/restore-git-mtime.py {% raw %}{{ARGS}}{% endraw %}
+
 # {% if options["repo_lang"] | default("zh") == "en" %}Run clippy (--no-deps) only on exact crates affected by local changes (supports --dry-run / --base <ref>){% else %}按需静态检查：基于 Cargo 反向依赖图仅对精确受本地改动影响的 crate 执行 clippy --no-deps（支持 --dry-run / --base <ref>）{% endif %}
 [windows]
 clippy-affected *ARGS:
