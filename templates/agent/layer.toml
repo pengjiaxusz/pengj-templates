@@ -1,7 +1,27 @@
 name = "Agent"
 description = "AI 编码助手规范（AGENTS.md）：按所选层与选项生成 rust / 中文编程等编码约定"
 depends = ["common"]
-skills = ["go", "goal", "reframe", "in-your-own-words", "sharpen", "how", "why", "unslop", "ui-design", "ui-refactor", "skill-evolver"]
+skills = [
+  "code-review",
+  "codebase-design",
+  "diagnosing-bugs",
+  "domain-modeling",
+  "git-workflow",
+  "implement",
+  "implement-spec",
+  "improve-codebase-architecture",
+  "pr",
+  "prototype",
+  "research",
+  "tdd",
+  "to-spec",
+  "to-tickets",
+  "triage",
+  "ui-design",
+  "ui-refactor",
+  "unslop",
+  "write-docs",
+]
 
 # 更新黑名单：`.pengj-templates/migrations.toml` 的 [[upstream]] 条目归项目所有，模板不覆盖。
 # 但文件头部的受管说明块（PENGJ_TEMPLATE_START/END）仍随模板刷新，确保说明与契约保持同步。

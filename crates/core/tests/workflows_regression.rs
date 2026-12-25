@@ -444,6 +444,8 @@ fn migration_system_templates_render_and_pass_bilingual_audit() {
     for (lang_str, lang_enum, name) in [("zh", Lang::Zh, "mig_zh"), ("en", Lang::En, "mig_en")] {
         let mut options = BTreeMap::new();
         options.insert("skill_lang".to_string(), json!(lang_str));
+        // go 为显式勾选的跨仓编排技能，此处显式纳入以一并校验其拓扑脚本与参考文档渲染
+        options.insert("skills".to_string(), json!(["go"]));
         if lang_str == "en" {
             options.insert("commit_zh".to_string(), json!(false));
         }

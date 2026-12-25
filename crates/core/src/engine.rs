@@ -221,6 +221,16 @@ impl Templates {
         self.resolve_layers(&selected)
     }
 
+    /// 计算缺省 `options["skills"]` 时按已启用层聚合的默认技能清单。
+    fn default_skills_for_layers(
+        &self,
+        ordered: &[String],
+        available: &BTreeSet<String>,
+    ) -> Result<Vec<String>> {
+        let metas = self.layer_metas()?;
+        Ok(default_skills_for_layers(ordered, &metas, available))
+    }
+
     /// 把已启用层声明的配套技能并入已持久化的技能清单，返回本次补入的技能名。
     ///
     /// 四个入口（生成 / 纳管 / 更新 / 增量加层）都走这一条路径，注入结果因此一致。
@@ -385,18 +395,42 @@ const ACCUMULATE_FILES: &[&str] = &[".gitignore", ".gitattributes"];
 /// 未在列表中的技能整目录跳过（选项缺失时包含全部，向后兼容）。
 const SKILLS_ROOT: &str = ".agents/skills";
 
-/// 基线技能：只要选用 agent 层就始终随项目生成，不因用户勾选而缺失。
+/// 基线技能：默认置空，不再向所有项目强制注入个人基建或跨仓编排技能。
 ///
-/// 这些技能承担的是「项目离开模板仓库后仍能自举」的能力，一旦缺失，
-/// 项目只能回头找外部工具才能完成校验，与技能本身的设计目标相悖。
-/// 显式传空技能列表（`skills: []`）视为完全不要技能，此时不注入基线。
-const BASELINE_SKILLS: &[&str] = &[
-    "dagu",
-    "mcp-bootstrap",
-    "patch-handoff",
-    "six-thinking-hats",
-    "verify-routing",
-];
+/// 项目默认技能改为按已启用层在各自 `layer.toml` 中的 `skills` 声明聚合；
+/// 需要个人编排、远程算力或元治理技能的项目通过 `options["skills"]` 显式勾选。
+const BASELINE_SKILLS: &[&str] = &[];
+
+/// 按已启用层聚合默认技能列表（供缺省 `options["skills"]` 时使用）。
+///
+/// 汇总 `ordered` 中各层 `layer.toml` 声明的 `skills`，并按 `available` 过滤；
+/// 仅当全部已启用层均未声明 `skills` 时回落为全部可用技能，以兼容精简单测夹具。
+fn default_skills_for_layers(
+    ordered: &[String],
+    metas: &BTreeMap<String, LayerMeta>,
+    available: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut declared = BTreeSet::new();
+    let mut any_layer_declared = false;
+    for layer in ordered {
+        let Some(meta) = metas.get(layer) else {
+            continue;
+        };
+        if !meta.skills.is_empty() {
+            any_layer_declared = true;
+            for skill in &meta.skills {
+                if available.contains(skill) {
+                    declared.insert(skill.clone());
+                }
+            }
+        }
+    }
+    if any_layer_declared {
+        declared.into_iter().collect()
+    } else {
+        available.iter().cloned().collect()
+    }
+}
 
 /// 从选项解析选中的技能集合；`None` 表示未指定（包含全部技能，向后兼容）
 fn selected_skills(options: &BTreeMap<String, serde_json::Value>) -> Option<BTreeSet<String>> {
@@ -1086,15 +1120,17 @@ pub fn generate(
     let mut options = options;
     crate::manifest::normalize_language_options(&mut options);
     if ordered.iter().any(|l| l == "agent") {
-        let all_skills: Vec<String> = templates
+        let available: BTreeSet<String> = templates
             .list_skills()?
             .into_iter()
             .map(|s| s.name)
             .collect();
-        if !options.contains_key("skills") && !all_skills.is_empty() {
-            options.insert("skills".to_string(), serde_json::json!(all_skills));
+        if !options.contains_key("skills") {
+            let defaults = templates.default_skills_for_layers(&ordered, &available)?;
+            if !defaults.is_empty() {
+                options.insert("skills".to_string(), serde_json::json!(defaults));
+            }
         }
-        let available: BTreeSet<String> = all_skills.into_iter().collect();
         // 用户显式勾选的技能名可能已从模板删除，先裁剪再补基线/联动技能
         migrate_skills_option(&mut options, &available);
         ensure_baseline_skills(&mut options, &available);
@@ -1195,15 +1231,17 @@ pub fn adopt_project(
     let ordered = templates.resolve_layers_with_linkage(selected)?;
     let mut options = options;
     if ordered.iter().any(|l| l == "agent") {
-        let all_skills: Vec<String> = templates
+        let available: BTreeSet<String> = templates
             .list_skills()?
             .into_iter()
             .map(|s| s.name)
             .collect();
-        if !options.contains_key("skills") && !all_skills.is_empty() {
-            options.insert("skills".to_string(), serde_json::json!(all_skills));
+        if !options.contains_key("skills") {
+            let defaults = templates.default_skills_for_layers(&ordered, &available)?;
+            if !defaults.is_empty() {
+                options.insert("skills".to_string(), serde_json::json!(defaults));
+            }
         }
-        let available: BTreeSet<String> = all_skills.into_iter().collect();
         // 用户显式勾选的技能名可能已从模板删除，先裁剪再补基线/联动技能
         migrate_skills_option(&mut options, &available);
         ensure_baseline_skills(&mut options, &available);
@@ -1578,11 +1616,11 @@ pub fn update_project_with_options(
             .map(|list| list.into_iter().map(|s| s.name).collect())
             .unwrap_or_default();
         if !manifest.options.contains_key("skills") {
-            let all_skills: Vec<String> = available_skills.iter().cloned().collect();
-            if !all_skills.is_empty() {
+            let defaults = default_skills_for_layers(&ordered, &metas, &available_skills);
+            if !defaults.is_empty() {
                 manifest
                     .options
-                    .insert("skills".to_string(), serde_json::json!(all_skills));
+                    .insert("skills".to_string(), serde_json::json!(defaults));
             }
         } else {
             dropped_skills = migrate_skills_option(&mut manifest.options, &available_skills);
@@ -2127,9 +2165,9 @@ pub fn audit_project(
             .map(|list| list.into_iter().map(|s| s.name).collect())
             .unwrap_or_default();
         if !options.contains_key("skills") {
-            let all_skills: Vec<String> = available_skills.iter().cloned().collect();
-            if !all_skills.is_empty() {
-                options.insert("skills".to_string(), serde_json::json!(all_skills));
+            let defaults = default_skills_for_layers(&ordered, &metas, &available_skills);
+            if !defaults.is_empty() {
+                options.insert("skills".to_string(), serde_json::json!(defaults));
             }
         } else {
             // 巡检只做本地影子裁剪，不回写 manifest（audit 必须只读）
@@ -3039,10 +3077,12 @@ mod tests {
         let set = selected_skills(&opts).unwrap();
         assert!(set.contains("commit") && set.contains("caveman") && !set.contains("grill-me"));
         assert!(
-            set.contains("mcp-bootstrap")
-                && set.contains("six-thinking-hats")
-                && set.contains("verify-routing"),
-            "基线技能应随任意非空技能选择一并生效"
+            !set.contains("dagu")
+                && !set.contains("mcp-bootstrap")
+                && !set.contains("patch-handoff")
+                && !set.contains("six-thinking-hats")
+                && !set.contains("verify-routing"),
+            "BASELINE_SKILLS 已置空，不应再向显式选择强制注入个人基建技能"
         );
     }
 
@@ -3059,21 +3099,27 @@ mod tests {
 
     #[test]
     fn ensure_baseline_skills_updates_persisted_option() {
-        let expected = [
+        let available: BTreeSet<String> = [
             "caveman",
             "dagu",
             "mcp-bootstrap",
             "patch-handoff",
             "six-thinking-hats",
             "verify-routing",
-        ];
-        let available: BTreeSet<String> = expected.iter().map(|s| s.to_string()).collect();
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let mut opts = BTreeMap::new();
         opts.insert("skills".to_string(), serde_json::json!(["caveman"]));
         ensure_baseline_skills(&mut opts, &available);
         let arr = opts["skills"].as_array().unwrap();
         let names: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
-        assert_eq!(names, expected);
+        assert_eq!(
+            names,
+            vec!["caveman"],
+            "BASELINE_SKILLS 已置空，不应强制补入个人基建技能"
+        );
 
         // 模板里没有该技能时不应凭空写入
         let empty_available = BTreeSet::new();
@@ -3081,6 +3127,169 @@ mod tests {
         opts2.insert("skills".to_string(), serde_json::json!(["caveman"]));
         ensure_baseline_skills(&mut opts2, &empty_available);
         assert_eq!(opts2["skills"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn default_skills_for_layers_aggregates_declared_and_falls_back_when_undeclared() {
+        let available: BTreeSet<String> = ["code-review", "write-just", "go", "bque"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let metas = metas_with_skills(&[
+            ("common", &[]),
+            ("agent", &["code-review", "nonexistent"]),
+            ("just", &["write-just"]),
+            ("bque", &["bque"]),
+        ]);
+        let ordered = vec![
+            "common".to_string(),
+            "agent".to_string(),
+            "just".to_string(),
+        ];
+        assert_eq!(
+            default_skills_for_layers(&ordered, &metas, &available),
+            vec!["code-review".to_string(), "write-just".to_string()],
+            "应仅聚合已启用层声明且存在于模板的技能，不带入未启用层或未声明技能"
+        );
+
+        // 全部已启用层均未声明 skills 时回落为全部可用技能（兼容精简单测夹具）
+        let undeclared_metas = metas_with_skills(&[("common", &[]), ("agent", &[])]);
+        assert_eq!(
+            default_skills_for_layers(
+                &["common".to_string(), "agent".to_string()],
+                &undeclared_metas,
+                &available,
+            ),
+            vec![
+                "bque".to_string(),
+                "code-review".to_string(),
+                "go".to_string(),
+                "write-just".to_string(),
+            ],
+            "所有已启用层均未声明 skills 时应回落为全部可用技能"
+        );
+    }
+
+    #[test]
+    fn default_skills_for_agent_and_rust_excludes_personal_and_unselected_layer_skills() {
+        let templates = real_templates();
+        let tmp = std::env::temp_dir().join(format!(
+            "pengj-default-skills-agent-rust-{}-{}",
+            std::process::id(),
+            unique_id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let layers = vec!["agent".to_string(), "rust".to_string()];
+        generate(&templates, "demo", &layers, BTreeMap::new(), &tmp).unwrap();
+
+        let proj = tmp.join("demo");
+        let manifest = ProjectManifest::load(&proj).unwrap();
+        let persisted: BTreeSet<String> = manifest.options["skills"]
+            .as_array()
+            .expect("manifest 应持久化默认 skills 清单")
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+
+        let expected_present = [
+            "code-review",
+            "codebase-design",
+            "diagnosing-bugs",
+            "domain-modeling",
+            "git-workflow",
+            "implement",
+            "implement-spec",
+            "improve-codebase-architecture",
+            "pr",
+            "prototype",
+            "research",
+            "tdd",
+            "to-spec",
+            "to-tickets",
+            "triage",
+            "ui-design",
+            "ui-refactor",
+            "unslop",
+            "write-docs",
+            "write-just",
+        ];
+        for skill in expected_present {
+            assert!(
+                persisted.contains(skill),
+                "默认生成 [agent, rust] 应包含技能 {skill}，实际: {persisted:?}"
+            );
+            assert!(
+                proj.join(format!(".agents/skills/{skill}/SKILL.md"))
+                    .is_file(),
+                "默认生成 [agent, rust] 应在磁盘产出技能文件 {skill}/SKILL.md"
+            );
+        }
+
+        let forbidden = [
+            "dagu",
+            "verify-routing",
+            "mcp-bootstrap",
+            "patch-handoff",
+            "six-thinking-hats",
+            "go",
+            "goal",
+            "skill-evolver",
+            "caveman",
+            "bque",
+            "delta-release",
+            "subrepo-sync",
+            "dependency-migrate",
+            "unbound-ui-design",
+        ];
+        for skill in forbidden {
+            assert!(
+                !persisted.contains(skill),
+                "默认生成 [agent, rust] 不应包含个人/无关层技能 {skill}，实际: {persisted:?}"
+            );
+            assert!(
+                !proj.join(format!(".agents/skills/{skill}")).exists(),
+                "默认生成 [agent, rust] 不应在磁盘产出技能目录 {skill}"
+            );
+        }
+
+        // audit 与 update 在 manifest 缺失 options["skills"] 时也应沿用同一按层聚合逻辑
+        let mut no_skills_manifest = manifest.clone();
+        no_skills_manifest.options.remove("skills");
+        no_skills_manifest.save(&proj).unwrap();
+
+        let audit = audit_project(&templates, &proj, false).unwrap();
+        assert!(
+            !audit.has_violations,
+            "缺省 skills 的 audit 不应报违规: {:?}",
+            audit.items
+        );
+        assert!(
+            !audit
+                .items
+                .iter()
+                .any(|i| i.status == AuditFileStatus::MissingOnDisk),
+            "缺省 skills 的 audit 不应将未启用层/个人技能报为缺失: {:?}",
+            audit.items
+        );
+
+        let upd = update_project(&templates, &proj).unwrap();
+        assert!(
+            upd.created.is_empty(),
+            "缺省 skills 的 update 不应补灌个人/未启用层技能: {:?}",
+            upd.created
+        );
+        let after_upd = ProjectManifest::load(&proj).unwrap();
+        let after_set: BTreeSet<String> = after_upd.options["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+        assert_eq!(after_set, persisted);
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
