@@ -12,7 +12,8 @@
 {%- if 'rust-workspace' in layers %}
 - **Dependency feature unification (`cargo-hakari`)**: Whenever `.config/hakari.toml` exists and you change `Cargo.toml` dependencies, workspace members, or a submodule affecting `Cargo.lock`, run `just hakari` (`cargo hakari generate && cargo hakari manage-deps -y`) before committing; pure `.rs` edits do not require it.
 {%- endif %}
-- **Root-cause & Pit-of-Success first (underlying over callsite)**: Whenever fixing any bug, refactoring UI, or resolving silent failures (e.g., no audio, unresponsive buttons, framework-default leaks), always diagnose and fix the underlying framework, engine, or shared module first. Even when the immediate trigger is caller misuse, treat "easy to misuse or silently fail" as an underlying design flaw—harden the underlying defaults, type/API contracts, or explicit error surfacing so wrong usage cannot easily recur, rather than merely patching the business callsite.
+- **Root-cause & Pit-of-Success first (underlying over callsite)**: Whenever fixing any bug, refactoring UI, or resolving silent failures (e.g., no audio, unresponsive buttons, framework-default leaks), always diagnose and fix the underlying framework, engine, or shared module first. Even when the immediate trigger is caller misuse, treat "easy to misuse or silently fail" as an underlying design flaw—harden the underlying type/API contracts, fail-safe invariants, or explicit error surfacing so wrong usage cannot easily recur, rather than merely patching the business callsite.
+- **Explicit over implicit (no silent defaults)**: Prefer explicit declarations, required parameters, and unambiguous state transitions across configs, API contracts, and function signatures over implicit defaults, hidden conventions, or silent fallbacks; surface missing required inputs or invalid states immediately via type constraints or fail-fast errors rather than guessing or silently recovering.
 {%- if 'subrepo' in layers %}
 - **Dependency migration ledger**: Whenever `.pengj-templates/migrations.toml` exists and any registered upstream has `current_ref != last_migrated_ref`, invoke `dependency-migrate` to consume pending `docs/migrations/*.md` entries in `(old_ref, new_ref]`, adapt host code, and advance the watermark; never bump upstream dependencies inside unrelated feature or bugfix PRs.
 {%- endif %}
@@ -57,7 +58,8 @@
 {%- if 'rust-workspace' in layers %}
 - **第三方依赖特性统一（`cargo-hakari`）**：若仓库存在 `.config/hakari.toml`，仅在修改 `Cargo.toml` 依赖、增删工作区成员或升级子模块导致 `Cargo.lock` 变动时，提交前运行 `just hakari`（`cargo hakari generate && cargo hakari manage-deps -y`）；纯 `.rs` 源码改动无需运行。
 {%- endif %}
-- **底层根因与防呆设计优先（Pit of Success）**：修复任意缺陷、重构 UI 或排查静默失效（如无声音、点击无响应、框架默认行为泄漏）时，一律优先排查并根治底层框架、引擎或公共模块；即便直接诱因属于“上层调用方用错了”，也将其视为底层设计缺陷——同步加固底层默认行为、类型/API 契约或显式报错，使错误用法难以再写出且同类问题不再复发，严禁只在业务调用层打补丁了事。
+- **底层根因与防呆设计优先（Pit of Success）**：修复任意缺陷、重构 UI 或排查静默失效（如无声音、点击无响应、框架默认行为泄漏）时，一律优先排查并根治底层框架、引擎或公共模块；即便直接诱因属于“上层调用方用错了”，也将其视为底层设计缺陷——同步加固底层类型/API 契约、防呆不变量或显式报错，使错误用法难以再写出且同类问题不再复发，严禁只在业务调用层打补丁了事。
+- **显式优于隐式（拒绝隐式默认值）**：配置、API 契约、状态流转与函数参数一律优先显式声明与必填传参，拒绝模糊的隐式默认值、隐式约定与静默 fallback；缺失必需信息或输入非法时，直接通过类型约束或 Fail-Fast 显式报错，绝不靠猜测或隐式默认值悄悄兜底。
 {%- if 'subrepo' in layers %}
 - **依赖迁移账本**：只要仓库存在 `.pengj-templates/migrations.toml` 且任一已登记上游满足 `current_ref != last_migrated_ref`，按 `dependency-migrate` 消化 `(old_ref, new_ref]` 区间内的全部 `docs/migrations/*.md` 账本条目并推进水位线；无关功能或修 bug PR 中严禁擅自 bump 上游依赖。
 {%- endif %}
