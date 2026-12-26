@@ -17,7 +17,7 @@
 
 - **约定式提交**：`type(scope): 中文标题`（type/scope 英文小写，规则见 `.pengj-templates/gate.toml`；由 `crates/gate` 校验）。
 - **回复前提交门禁**：凡本轮对话改动文件且通过验证，必须在向用户输出最终回复前完成语义拆分、commit 与 `git push`（无关改动拆分多次提交）。
-- **Rust 规范**：`snake_case` / `CamelCase` / `SCREAMING_SNAKE_CASE`，文档注释中文；使用 `anyhow::Result` / `CoreError`（禁用裸 `unwrap`/`panic`）；CLI 公开类型派生 `Debug, Clone, serde::Serialize`。
+- **Rust 规范**：`snake_case` / `CamelCase` / `SCREAMING_SNAKE_CASE`，禁止写代码与文档注释（仅保留 `// SAFETY:`）；使用 `anyhow::Result` / `CoreError`（禁用裸 `unwrap`/`panic`）；CLI 公开类型派生 `Debug, Clone, serde::Serialize`。
 
 ## 模块红线与实现指针
 
@@ -52,7 +52,7 @@
 - **项目技能索引**：本仓专属工程与工作流技能位于 `.agents/skills/`，命中对应任务时先阅读对应 `SKILL.md`。
 - **仓库主语言**：文档文案、提交主题与 GitHub Actions 工作流统一保持中文。
 - **UI 文案防泄露红线**：禁止面向用户的 UI 文案泄露开发态内部信息（ADR/Issue/PR 编号、内部文件路径、数据库/引擎名与架构工程黑话），调试细节仅限日志或开发者工具。
-- **代码注释**：注释强制中文，专有名词保留英文。
+- **禁止代码注释**：禁止在源码中编写任何解释性注释（含 `//`、`/* */` 实现注释及 `///`、`//!` 文档注释），优先通过清晰命名、类型约束与函数拆分让代码自解释；仅允许保留 `// SAFETY:`（`unsafe` 不变量说明）及工具/门禁必需标记（如 `lang-ok` / `lang-allow`、模板托管块标记）。
 <!-- PENGJ_TEMPLATE_END -->
 
 ## Agent skills
