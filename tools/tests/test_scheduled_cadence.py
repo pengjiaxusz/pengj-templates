@@ -164,6 +164,80 @@ class TestScheduledCadence(unittest.TestCase):
             {"ref": "main", "inputs": {"delay_seconds": "1800", "chain": "true"}},
         )
 
+    def test_dispatch_next_run_skips_when_chain_disabled_or_paused(self) -> None:
+        calls: list[tuple[str, str]] = []
+
+        def fake_req(method: str, path: str, token: str, payload=None):
+            calls.append((method, path))
+            return 204, None
+
+        self.assertFalse(
+            sc.dispatch_next_run(
+                proxy_repo="org/app",
+                workflow="scheduled-auto-release.yml",
+                token="tok",
+                target_repo="org/app",
+                interval_seconds=1800,
+                chain_enabled=False,
+                request_fn=fake_req,
+                log_fn=lambda _: None,
+            )
+        )
+        self.assertFalse(
+            sc.dispatch_next_run(
+                proxy_repo="org/app",
+                workflow="scheduled-auto-release.yml",
+                token="tok",
+                target_repo="org/app",
+                interval_seconds=1800,
+                paused=True,
+                request_fn=fake_req,
+                log_fn=lambda _: None,
+            )
+        )
+        self.assertEqual(calls, [])
+
+    def test_main_chain_respects_chain_enabled_false_and_missing_vars(self) -> None:
+        import os
+        from unittest import mock
+
+        captured: list[dict] = []
+
+        def fake_dispatch(**kwargs):
+            captured.append(kwargs)
+            return False
+
+        env = {
+            "PROXY_REPO": "org/app",
+            "PROXY_TOKEN": "tok",
+            "TARGET_REPO": "org/app",
+            "CHAIN_ENABLED": "false",
+        }
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(sc, "dispatch_next_run", side_effect=fake_dispatch),
+        ):
+            rc = sc.main(["chain", "--workflow", "scheduled-auto-release.yml"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(captured), 1)
+        self.assertFalse(captured[0]["chain_enabled"])
+        self.assertFalse(captured[0]["paused"])
+
+        env_default = {
+            "PROXY_REPO": "org/app",
+            "PROXY_TOKEN": "tok",
+            "TARGET_REPO": "org/app",
+        }
+        with (
+            mock.patch.dict(os.environ, env_default, clear=True),
+            mock.patch.object(sc, "dispatch_next_run", side_effect=fake_dispatch),
+        ):
+            rc = sc.main(["chain", "--workflow", "scheduled-auto-release.yml"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(captured), 2)
+        self.assertTrue(captured[1]["chain_enabled"])
+        self.assertFalse(captured[1]["paused"])
+
     def test_dispatch_next_run_logs_fallback_on_error(self) -> None:
         def fake_req(method: str, path: str, token: str, payload=None):
             if method == "GET":
