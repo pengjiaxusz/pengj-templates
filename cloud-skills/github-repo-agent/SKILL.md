@@ -42,6 +42,7 @@ description: 在可联网的云端沙箱环境中接入并操作 GitHub 仓库�
     - **云端沙盒与免编译环境红线**：只要处于云端沙盒（`PENGJ_CLOUD_SANDBOX=1`）或非 CI 虚拟机且 `CPU <= 2 核`、总物理内存 `<= 4 GiB` 或可用内存 `< 3 GiB` 时，**严禁本地执行任何编译、测试与静态检查**（包括 `cargo check`/`clippy`/`test`/`nextest`/`build`/`fmt`、`rustfmt`、`rustc`、`just check`/`test`/`gate-check` 等——检查也一律不在本地跑）；本地沙盒仅做读码、改码与 Git 操作，全部检查、编译与测试通过 `devbox --run-id <RUN_ID> sync-exec --workdir . "<cmd>"`（单往返 gzip 增量同步 + 远端执行，免频繁 `git push`）交由云端热机池执行。
     - **按可见性路由 CI**：**公开仓库**推送后直接走自身 GitHub Actions CI；**私有仓库**自动按 `<org>/ci-worker-<repo>` → `<org>/ci-worker` 查找同组织零差异公开代理仓触发验证并轮询原生 Commit Status（`ci/*`）。
     - **按需升级本机 Dagu**：远程 CI 为默认路由；仅当需要 GPU/Vulkan/Win11 真机视觉、Benchmark 或用户明确指定本机时，才经 `references/dagu-remote-runner.md` 调用 Dagu（写代码留云端、共享 `target/`、worktree 失败保留就地复用、串行排队）。
+- **云端网关不可用时的平滑降级与自动切回**：若会话同时挂载了远程代码网关（MCP）且该网关因配额耗尽、过载或传输层 5xx/断连不可用，可按凭证持久化规范自动降级至内置沙盒命令行续跑（仅在无状态只读接口仍可用时保留走网关），**严禁因降级而突破云端沙盒免本地编译红线**；合并同阶段命令以减少交互审批频次，并在冷却期结束后自动探活切回主网关。
 - **主从协同与写测分离**：主 Agent 仅负责拆解、契约收口与最终汇报；探索、并行纯编码、CI/Dagu 单点验收与独立 diff 审查优先委派子 Agent。严禁多个并行子 Agent 同时编译或并发打 Dagu。
 - **PR 与 Issue 闭环**：若目标仓库已配备 `ship` / `pr` / `git-workflow`，按仓库流程执行；否则按 `references/pr-issue-lifecycle.md` 兜底（开工建 Issue 与 Draft PR，验收通过后转正合并并关闭 Issue；除非用户要求留待人工 Review 或受分支保护限制）。
 - **多仓库/子模块单向隔离**：允许同级联调，但发往框架/子仓库的 Issue、PR 与 Commit 严禁泄漏主仓库信息；涉及 submodule 时先合子仓再更新父仓指针。
