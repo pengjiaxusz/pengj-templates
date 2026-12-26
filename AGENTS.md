@@ -21,7 +21,7 @@
 
 ## 模块红线与实现指针
 
-- **提交门禁（`crates/gate`）**：零第三方依赖；规则集中在 `crates/gate/src/config.rs`、`commit.rs`、`lang_guard.rs`、`prepush.rs`（语料见 `crates/gate/tests/commit_corpus.jsonl`）；钩子走 `core.hooksPath=.githooks` + `git update-index --chmod=+x` 且必须含 `gate hook` marker；不产出兜底 shell 脚本；服务端 `ci` 层 job 名固定为 `gate`。
+- **提交门禁（`crates/gate`）**：零第三方依赖；规则集中在 `crates/gate/src/config.rs`、`commit.rs`、`comment_guard.rs`、`prepush.rs`（语料见 `crates/gate/tests/commit_corpus.jsonl`）；钩子走 `core.hooksPath=.githooks` + `git update-index --chmod=+x` 且必须含 `gate hook` marker；不产出兜底 shell 脚本；服务端 `ci` 层 job 名固定为 `gate`。
 - **更新检查（`crates/cli/src/update.rs`）**：主流程严禁网络调用（派生 `__update-check` 子进程异步检查）；状态原子写入 `platform_data_dir()/update-check.json`；提示仅走终端 stderr；提前退出统一走 `update::exit()`；简化 semver 禁止引入第三方依赖。
 - **模板层与产物布局（`templates/`、`crates/core`）**：
   - 新增层只需 `templates/<layer>/layer.toml`；产物一律落 `.pengj-templates/`（唯一根例外：根 `justfile` 与 `.githooks/`），改动根布局按 `feat!` 处理并补 `crates/core/src/migrations.rs` 迁移条目。
@@ -31,7 +31,6 @@
 - **技能与多语言（`templates/agent/`、`crates/core/src/i18n_audit.rs`）**：
   - 技能放 `templates/agent/.agents/skills/<name>/SKILL.md`（自动发现；本仓 `.agents/skills/` 为生效渲染版），采用托管块 + 块外项目区结构。
   - 面向人的模板文案、提交主题与 CI 工作流统一由仓库主语言 `repo_lang`（`zh` | `en`，见 `docs/adr/0015-repo-lang-and-ci-language-gate.md`）驱动：`en` 零汉字、`zh` 必含汉字，由 `i18n_audit.rs`（`check-lang`）与 `crates/gate/src/ci_lang.rs`（`gate check-ci-lang`）守卫；`.agents/skills/*/scripts/` 技能脚本恒为英文；代码类按语言拆变体文件（见 `docs/architecture/语言变体文件.md`），仅 `.githooks/*` 例外用行内分支。
-  - 代码语言守卫规则与 `lang-ok:` / `lang-allow:` 认证见 `crates/gate/src/lang_guard.rs`（本仓在 `.pengj-templates/gate.toml` 中关闭 `lang-guard`）。
 
 ## 验证与文档
 
@@ -52,7 +51,7 @@
 - **项目技能索引**：本仓专属工程与工作流技能位于 `.agents/skills/`，命中对应任务时先阅读对应 `SKILL.md`。
 - **仓库主语言**：文档文案、提交主题与 GitHub Actions 工作流统一保持中文。
 - **UI 文案防泄露红线**：禁止面向用户的 UI 文案泄露开发态内部信息（ADR/Issue/PR 编号、内部文件路径、数据库/引擎名与架构工程黑话），调试细节仅限日志或开发者工具。
-- **禁止代码注释**：禁止在源码中编写任何解释性注释（含 `//`、`/* */` 实现注释及 `///`、`//!` 文档注释），优先通过清晰命名、类型约束与函数拆分让代码自解释；仅允许保留 `// SAFETY:`（`unsafe` 不变量说明）及工具/门禁必需标记（如 `lang-ok` / `lang-allow`、模板托管块标记）。
+- **禁止代码注释**：禁止在源码中编写任何解释性注释（含 `//`、`/* */` 实现注释及 `///`、`//!` 文档注释），优先通过清晰命名、类型约束与函数拆分让代码自解释；仅允许保留 `// SAFETY:`（含紧随其后同缩进的连续 `//` 续行）、`// ui-copy-ok:`、`// PENGJ_TEMPLATE_START` / `// PENGJ_TEMPLATE_END` 与 `// SPDX-License-Identifier:`。
 <!-- PENGJ_TEMPLATE_END -->
 
 ## Agent skills

@@ -8,8 +8,6 @@ pub const SAFETY_PREFIX: &str = "// SAFETY:";
 
 pub const ALLOWED_PREFIXES: &[&str] = &[
     SAFETY_PREFIX,
-    "// lang-ok:",
-    "// lang-allow:",
     "// ui-copy-ok:",
     "// PENGJ_TEMPLATE_START",
     "// PENGJ_TEMPLATE_END",
@@ -658,24 +656,49 @@ fn g() {
 // SPDX-License-Identifier: MIT
 // PENGJ_TEMPLATE_START
 // PENGJ_TEMPLATE_END
+// ui-copy-ok: whole-line exemption
 // lang-allow: fixture
 fn demo() {
     let a = \"ok\"; // lang-ok: token
     let b = \"ok\"; // ui-copy-ok: dba dialog
     let c = 1; // SAFETY: invariant
-    let d = 2; // forbidden trailing comment
-    let _ = (a, b, c, d);
+    let d = 2; // SPDX-License-Identifier: MIT
+    let e = 3; // PENGJ_TEMPLATE_START
+    let f = 4; // PENGJ_TEMPLATE_END
+    let g = 5; // forbidden trailing comment
+    let _ = (a, b, c, d, e, f, g);
 }
 /// SAFETY: doc comments are never allowed
-//! lang-ok: inner doc comments are never allowed
+//! ui-copy-ok: inner doc comments are never allowed
 /* SAFETY: block comments are never allowed */
 ";
         let hits = scan_content("src/lib.rs", src);
-        assert_eq!(hits.len(), 4, "got: {hits:?}");
-        assert_eq!(hits[0].line, 9);
-        assert_eq!(hits[1].line, 12);
+        assert_eq!(hits.len(), 6, "got: {hits:?}");
+        assert_eq!(hits[0].line, 5);
+        assert_eq!(hits[1].line, 7);
         assert_eq!(hits[2].line, 13);
-        assert_eq!(hits[3].line, 14);
+        assert_eq!(hits[3].line, 16);
+        assert_eq!(hits[4].line, 17);
+        assert_eq!(hits[5].line, 18);
+    }
+
+    #[test]
+    fn rejects_retired_lang_ok_and_lang_allow_markers() {
+        let src = "\
+// lang-allow: legacy file exemption
+// lang-ok: legacy whole-line exemption
+fn f() {
+    let x = \"hi\"; // lang-ok: legacy trailing exemption
+    let y = \"hi\"; // lang-allow: legacy trailing file marker
+    let _ = (x, y);
+}
+";
+        let hits = scan_content("src/lib.rs", src);
+        assert_eq!(hits.len(), 4, "got: {hits:?}");
+        assert_eq!(hits[0].line, 1);
+        assert_eq!(hits[1].line, 2);
+        assert_eq!(hits[2].line, 4);
+        assert_eq!(hits[3].line, 5);
     }
 
     #[test]
@@ -699,7 +722,7 @@ fn demo() {
         )
         .unwrap();
 
-        let default_cfg = parse("mode = \"chinese\"\n").unwrap();
+        let default_cfg = parse("repo_lang = \"zh\"\n").unwrap();
         let found = find_violations(&root, &default_cfg).unwrap();
         assert_eq!(found.len(), 2, "got: {found:?}");
         assert_eq!(found[0].file, "generated/gen.rs");

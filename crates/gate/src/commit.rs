@@ -1,5 +1,8 @@
 use crate::config::{Config, SubjectLang};
-use crate::lang_guard::is_han;
+
+fn is_han(c: char) -> bool {
+    matches!(c as u32, 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xf900..=0xfaff)
+}
 
 const CONVENTIONAL_TYPES: [&str; 11] = [
     "feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert",

@@ -4,29 +4,6 @@ use std::path::{Path, PathBuf};
 pub const CONFIG_FILE: &str = ".pengj-templates/gate.toml";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
-    English,
-    Chinese,
-}
-
-impl Mode {
-    pub fn parse(raw: &str) -> Option<Mode> {
-        match raw {
-            "english" => Some(Mode::English),
-            "chinese" => Some(Mode::Chinese),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Mode::English => "english",
-            Mode::Chinese => "chinese",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubjectLang {
     Zh,
     En,
@@ -117,13 +94,6 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn mode(&self) -> Option<Mode> {
-        self.values.get("mode").and_then(|value| match value {
-            Value::Str(raw) => Mode::parse(raw),
-            _ => None,
-        })
-    }
-
     pub fn number(&self, key: &str) -> Option<f64> {
         match self.values.get(key) {
             Some(Value::Num(raw)) => Some(*raw),
@@ -315,16 +285,12 @@ pub fn parse(text: &str) -> Result<Config, String> {
 
 fn expected_kind(key: &str) -> Option<ValueKind> {
     match key {
-        "mode" | "repo_lang" | "commit.subject_lang" | "fmt.scope" | "migration.doc_dir" => {
+        "repo_lang" | "commit.subject_lang" | "fmt.scope" | "migration.doc_dir" => {
             Some(ValueKind::Str)
         }
-        "lang.max_ratio"
-        | "lang.max_ident_ratio"
-        | "max_ratio"
-        | "max_ident_ratio"
-        | "commit.subject_min_han"
-        | "commit.max_header"
-        | "commit.max_footer_line" => Some(ValueKind::Num),
+        "commit.subject_min_han" | "commit.max_header" | "commit.max_footer_line" => {
+            Some(ValueKind::Num)
+        }
         "commit.types"
         | "commit.scopes"
         | "project.disabled"
@@ -370,25 +336,48 @@ mod tests {
         let config = parse(
             r#"
 # comment
-mode = "chinese"
-
-[lang]
-max_ratio = 0.005
+repo_lang = "zh"
 
 [commit]
+max_header = 80
 types = ["feat", "fix"]
 "#,
         )
         .unwrap();
-        assert_eq!(config.mode(), Some(Mode::Chinese));
-        assert_eq!(config.number("lang.max_ratio"), Some(0.005));
+        assert_eq!(config.repo_lang().unwrap(), SubjectLang::Zh);
+        assert_eq!(config.number("commit.max_header"), Some(80.0));
         assert_eq!(config.list("commit.types").unwrap(), ["feat", "fix"]);
     }
 
     #[test]
+    fn legacy_lang_guard_config_keys_are_tolerated_for_backward_compat() {
+        let config = parse(
+            r#"
+mode = "chinese"
+lang.max_ratio = 0.01
+lang.max_ident_ratio = 0.0
+repo_lang = "en"
+disabled = ["lang-guard"]
+
+[lang]
+max_ratio = 0.005
+max_ident_ratio = 0.0
+
+[project]
+disabled = ["lang-guard", "comment-guard"]
+"#,
+        )
+        .unwrap();
+        assert_eq!(config.repo_lang().unwrap(), SubjectLang::En);
+        assert!(config.is_disabled("lang-guard"));
+        assert!(config.is_disabled("comment-guard"));
+        assert!(!config.is_disabled("commit"));
+    }
+
+    #[test]
     fn trailing_comment_does_not_eat_quoted_hash() {
-        let config = parse("mode = \"chinese\" # 中文项目\n").unwrap();
-        assert_eq!(config.mode(), Some(Mode::Chinese));
+        let config = parse("repo_lang = \"zh\" # 中文项目\n").unwrap();
+        assert_eq!(config.repo_lang().unwrap(), SubjectLang::Zh);
     }
 
     #[test]
@@ -405,8 +394,8 @@ types = ["feat", "fix"]
 
     #[test]
     fn malformed_value_is_an_error() {
-        assert!(parse("max_ratio = \"high\"").is_err());
-        assert!(parse("max_ratio").is_err());
+        assert!(parse("commit.max_header = \"high\"").is_err());
+        assert!(parse("commit.max_header").is_err());
     }
 
     #[test]

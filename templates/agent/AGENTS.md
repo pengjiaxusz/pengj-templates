@@ -23,14 +23,7 @@
 - **Project skills**: Repository engineering and workflow skills live in `.agents/skills/`; read the matching `SKILL.md` before executing specialized tasks.
 - **Repository primary language**: Keep documentation, commit subjects, and GitHub Actions workflows consistently in English.
 - **UI copy redline**: Never expose internal dev info (ADR/Issue/PR IDs, internal file paths, database/engine names, or engineering jargon) in user-facing UI copy; keep debug details in logs or dev tools.
-- **No code comments**: Do not write explanatory comments in source code (including `//`, `/* */` implementation comments and `///`, `//!` doc comments); rely on clear naming, type constraints, and clean decomposition instead. Only `// SAFETY:` invariants for `unsafe` blocks and tool/gate-required markers (e.g., `lang-ok` / `lang-allow`, template managed-block markers) are permitted.
-{%- if 'gate' in layers %}
-{%- if not options["chinese_programming"] %}
-- **Code-language guard**: English code and strings only (no foreign script); exceptions use `lang-ok` / `lang-allow`, audit with {% if 'just' in layers %}`just gate-check`{% else %}`pengj-templates-cli gate check`{% endif %}.
-{%- else %}
-- **Code-language guard**: Chinese programming mode; see conventions below.
-{%- endif %}
-{%- endif %}
+- **No code comments**: Do not write explanatory comments in source code (including `//`, `/* */` implementation comments and `///`, `//!` doc comments); rely on clear naming, type constraints, and clean decomposition instead. Only `// SAFETY:` invariants (including same-indent `//` continuation lines), `// ui-copy-ok:`, `// PENGJ_TEMPLATE_START` / `// PENGJ_TEMPLATE_END`, and `// SPDX-License-Identifier:` are permitted.
 {%- if options["chinese_programming"] %}
 
 ### Chinese programming conventions
@@ -69,14 +62,7 @@
 - **项目技能索引**：本仓专属工程与工作流技能位于 `.agents/skills/`，命中对应任务时先阅读对应 `SKILL.md`。
 - **仓库主语言**：文档文案、提交主题与 GitHub Actions 工作流统一保持中文。
 - **UI 文案防泄露红线**：禁止面向用户的 UI 文案泄露开发态内部信息（ADR/Issue/PR 编号、内部文件路径、数据库/引擎名与架构工程黑话），调试细节仅限日志或开发者工具。
-- **禁止代码注释**：禁止在源码中编写任何解释性注释（含 `//`、`/* */` 实现注释及 `///`、`//!` 文档注释），优先通过清晰命名、类型约束与函数拆分让代码自解释；仅允许保留 `// SAFETY:`（`unsafe` 不变量说明）及工具/门禁必需标记（如 `lang-ok` / `lang-allow`、模板托管块标记）。
-{%- if 'gate' in layers %}
-{%- if not options["chinese_programming"] %}
-- **代码语言守卫**：代码与字符串一律英文；例外标 `lang-ok` / `lang-allow`，自检跑 {% if 'just' in layers %}`just gate-check`{% else %}`pengj-templates-cli gate check`{% endif %}。
-{%- else %}
-- **代码语言守卫**：中文编程模式，见下方约定；自检跑 {% if 'just' in layers %}`just gate-check`{% else %}`pengj-templates-cli gate check`{% endif %}。
-{%- endif %}
-{%- endif %}
+- **禁止代码注释**：禁止在源码中编写任何解释性注释（含 `//`、`/* */` 实现注释及 `///`、`//!` 文档注释），优先通过清晰命名、类型约束与函数拆分让代码自解释；仅允许保留 `// SAFETY:`（含紧随其后同缩进的连续 `//` 续行）、`// ui-copy-ok:`、`// PENGJ_TEMPLATE_START` / `// PENGJ_TEMPLATE_END` 与 `// SPDX-License-Identifier:`。
 {%- if options["chinese_programming"] %}
 
 ### 中文编程规范

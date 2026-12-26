@@ -173,28 +173,6 @@ jobs:
           fi
           exit "$status"
 
-      - name: {% if options["repo_lang"] | default("zh") == "en" %}Run the code language guard{% else %}运行代码语言守卫{% endif %}
-        if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
-        env:
-          GATE_BASE: {% raw %}${{ github.event.pull_request.base.sha || github.event.before }}{% endraw %}
-          PENGJ_GATE_PR_BODY: {% raw %}${{ github.event.pull_request.body }}{% endraw %}
-        run: |
-          set +e
-          output=$(pengj-templates-cli gate check 2>&1)
-          status=$?
-          set -e
-          printf '%s\n' "$output"
-          if [ "$status" -ne 0 ]; then
-            {
-              echo "## {% if options["repo_lang"] | default("zh") == "en" %}The code language guard reported violations{% else %}代码语言守卫报了违规{% endif %}"
-              echo ""
-              echo '```'
-              printf '%s\n' "$output"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-          exit "$status"
-
       - name: {% if options["repo_lang"] | default("zh") == "en" %}Check forbidden code comments{% else %}校验禁止代码注释{% endif %}
         if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
         run: |

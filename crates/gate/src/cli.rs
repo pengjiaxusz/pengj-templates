@@ -1,18 +1,17 @@
-use crate::config::Mode;
 use crate::{
-    adr, cargo_lock, ci_lang, comment_guard, commit, config, fmt, git, hooks, lang_guard,
-    migration, prepush, release_workflow, test_layout, ui_copy_leak, visual,
+    adr, cargo_lock, ci_lang, comment_guard, commit, config, fmt, git, hooks, migration, prepush,
+    release_workflow, test_layout, ui_copy_leak, visual,
 };
 
 pub const HELP: &str = "\
 pengj-templates-cli gate - commit gate for Rust repositories
 
 USAGE
-  pengj-templates-cli gate [audit] [FLAGS] [FILES...]   code-language guard (default: whole repository)
+  pengj-templates-cli gate [audit|check]                run whole-repository gate checks
   pengj-templates-cli gate fmt [FILES...]               rustfmt the given files and re-stage them
   pengj-templates-cli gate commit-msg FILE              validate a commit message
-  pengj-templates-cli gate hook pre-commit              staged rustfmt + language guard
-  pengj-templates-cli gate hook pre-push                fmt --check + language guard + comment guard + prepush.commands
+  pengj-templates-cli gate hook pre-commit              staged rustfmt + repository gate checks
+  pengj-templates-cli gate hook pre-push                fmt --check + comment guard + prepush.commands
   pengj-templates-cli gate hook commit-msg FILE         commit message validation
   pengj-templates-cli gate hooks install                point core.hooksPath at .githooks
   pengj-templates-cli gate check-commits [--base REF]   validate the commit messages in a range
@@ -25,234 +24,128 @@ USAGE
   pengj-templates-cli gate check-ui-copy                verify user-facing UI copy does not leak internal dev info
   pengj-templates-cli gate check-visual [FLAGS]         verify visual manifest scripts, coverage hook and PR ui_paths linkage
   pengj-templates-cli gate selftest                     run the built-in rule self-test
-
-FLAGS
-  --mode=english|chinese   override `.pengj-templates/gate.toml` (env: PENGJ_CODE_LANG)
-  --max-ratio=N            string violation tolerance per file (default 0.01)
-  --max-ident-ratio=N      identifier violation tolerance per file (default 0)
-  --json                   machine-readable report
-  --list                   print every violation, not just the first few
 ";
 
-struct Settings {
-    mode: Mode,
-    mode_source: String,
-    max_ratio: f64,
-    max_ident_ratio: f64,
-}
-
-fn env_value(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|value| !value.is_empty())
-}
-
-fn first_number(config: &config::Config, keys: &[&str]) -> Option<f64> {
-    keys.iter().find_map(|key| config.number(key))
-}
-
-fn checked_ratio(name: &str, value: f64) -> Result<f64, String> {
-    if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-        return Err(format!(
-            "invalid {name}={value} (expected a number in [0, 1])"
-        ));
-    }
-    Ok(value)
-}
-
-fn resolve(
-    mode_flag: Option<&str>,
-    ratio_flag: Option<f64>,
-    ident_flag: Option<f64>,
-) -> Result<Settings, String> {
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let (config, path) = config::load(&cwd)?;
-
-    let (mode, mode_source) = if let Some(flag) = mode_flag {
-        let mode = Mode::parse(flag)
-            .ok_or_else(|| format!("invalid --mode={flag} (expected english|chinese)"))?;
-        (mode, "--mode".to_string())
-    } else if let Some(raw) = env_value("PENGJ_CODE_LANG") {
-        let mode = Mode::parse(&raw)
-            .ok_or_else(|| format!("invalid PENGJ_CODE_LANG={raw} (expected english|chinese)"))?;
-        (mode, "PENGJ_CODE_LANG".to_string())
-    } else if let Some(mode) = config.mode() {
-        let source = path
-            .as_ref()
-            .map(|path| format!("{} mode", path.display()))
-            .unwrap_or_else(|| "mode".to_string());
-        (mode, source)
-    } else {
-        return Err(format!(
-            "cannot determine the code language: pass --mode=english|chinese, set PENGJ_CODE_LANG, or add `mode = \"english\"` to {}",
-            config::CONFIG_FILE
-        ));
-    };
-
-    let max_ratio = match ratio_flag {
-        Some(value) => value,
-        None => match env_value("PENGJ_LANG_MAX_RATIO") {
-            Some(raw) => raw.parse().map_err(|_| {
-                format!("invalid PENGJ_LANG_MAX_RATIO={raw} (expected a number in [0, 1])")
-            })?,
-            None => first_number(&config, &["lang.max_ratio", "max_ratio"]).unwrap_or(0.01),
-        },
-    };
-    let max_ident_ratio = match ident_flag {
-        Some(value) => value,
-        None => match env_value("PENGJ_LANG_MAX_IDENT_RATIO") {
-            Some(raw) => raw.parse().map_err(|_| {
-                format!("invalid PENGJ_LANG_MAX_IDENT_RATIO={raw} (expected a number in [0, 1])")
-            })?,
-            None => {
-                first_number(&config, &["lang.max_ident_ratio", "max_ident_ratio"]).unwrap_or(0.0)
-            }
-        },
-    };
-
-    Ok(Settings {
-        mode,
-        mode_source,
-        max_ratio: checked_ratio("--max-ratio", max_ratio)?,
-        max_ident_ratio: checked_ratio("--max-ident-ratio", max_ident_ratio)?,
-    })
-}
-
 struct AuditArgs {
-    files: Vec<String>,
     staged: bool,
-    mode: Option<String>,
-    max_ratio: Option<f64>,
-    max_ident_ratio: Option<f64>,
-    json: bool,
-    list: bool,
 }
 
 fn parse_audit_args(args: &[String]) -> Result<AuditArgs, String> {
-    let mut parsed = AuditArgs {
-        files: Vec::new(),
-        staged: false,
-        mode: None,
-        max_ratio: None,
-        max_ident_ratio: None,
-        json: false,
-        list: false,
-    };
+    let mut parsed = AuditArgs { staged: false };
     for arg in args {
-        if let Some(value) = arg.strip_prefix("--mode=") {
-            parsed.mode = Some(value.to_string());
-        } else if let Some(value) = arg.strip_prefix("--max-ratio=") {
-            parsed.max_ratio = Some(value.parse().map_err(|_| {
-                format!("invalid --max-ratio={value} (expected a number in [0, 1])")
-            })?);
-        } else if let Some(value) = arg.strip_prefix("--max-ident-ratio=") {
-            parsed.max_ident_ratio = Some(value.parse().map_err(|_| {
-                format!("invalid --max-ident-ratio={value} (expected a number in [0, 1])")
-            })?);
-        } else if arg == "--json" {
-            parsed.json = true;
-        } else if arg == "--staged" {
+        if arg == "--staged" {
             parsed.staged = true;
-        } else if arg == "--list" {
-            parsed.list = true;
         } else if arg.starts_with("--") {
             return Err(format!("unknown flag: {arg}"));
-        } else {
-            parsed.files.push(arg.clone());
         }
     }
     Ok(parsed)
 }
 
-fn options_for(
-    files: Vec<String>,
-    settings: &Settings,
-    json: bool,
-    list: bool,
-) -> lang_guard::AuditOptions {
-    lang_guard::AuditOptions {
-        files,
-        mode: settings.mode,
-        mode_source: settings.mode_source.clone(),
-        max_ratio: settings.max_ratio,
-        max_ident_ratio: settings.max_ident_ratio,
-        json,
-        list,
+fn audit_command(args: &[String]) -> Result<u8, String> {
+    let parsed = parse_audit_args(args)?;
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, _) = config::load(&cwd)?;
+    if parsed.staged {
+        return run_pre_commit_repo_checks(&cwd, &config);
     }
+    if !config.is_disabled("adr") {
+        let adr_code = adr::check(&cwd)?;
+        if adr_code != 0 {
+            return Ok(adr_code);
+        }
+    }
+    if !config.is_disabled("cargo-lock") {
+        let lock_code = cargo_lock::check(&cwd)?;
+        if lock_code != 0 {
+            return Ok(lock_code);
+        }
+    }
+    if !config.is_disabled("release-workflow") {
+        let release_wf_code = release_workflow::check(&cwd)?;
+        if release_wf_code != 0 {
+            return Ok(release_wf_code);
+        }
+    }
+    if !config.is_disabled("ci-lang") {
+        let ci_lang_code = ci_lang::check(&cwd, &config)?;
+        if ci_lang_code != 0 {
+            return Ok(ci_lang_code);
+        }
+    }
+    let layout_code = test_layout::check(&cwd, &config)?;
+    if layout_code != 0 {
+        return Ok(layout_code);
+    }
+    if !config.is_disabled("migration") {
+        let migration_code = migration::check_default(&cwd, &config)?;
+        if migration_code != 0 {
+            return Ok(migration_code);
+        }
+    }
+    if !config.is_disabled("ui-copy-leak") {
+        let ui_copy_code = ui_copy_leak::check(&cwd, &config)?;
+        if ui_copy_code != 0 {
+            return Ok(ui_copy_code);
+        }
+    }
+    if !config.is_disabled("comment-guard") {
+        let comment_code = comment_guard::check(&cwd, &config)?;
+        if comment_code != 0 {
+            return Ok(comment_code);
+        }
+    }
+    if !config.is_disabled("visual") {
+        let visual_code = visual::check_static(&cwd, &config)?;
+        if visual_code != 0 {
+            return Ok(visual_code);
+        }
+    }
+    Ok(0)
 }
 
-fn audit_command(args: &[String]) -> Result<u8, String> {
-    let mut parsed = parse_audit_args(args)?;
-    if parsed.staged {
-        let staged_files = git::staged_rust_files()?;
-        parsed.files.extend(staged_files);
-        if parsed.files.is_empty() {
-            return Ok(0);
+fn run_pre_commit_repo_checks(
+    cwd: &std::path::Path,
+    config: &config::Config,
+) -> Result<u8, String> {
+    if !config.is_disabled("adr") {
+        let adr_code = adr::check(cwd)?;
+        if adr_code != 0 {
+            return Ok(adr_code);
         }
     }
-    let whole_repo = !parsed.staged && parsed.files.is_empty();
-    let settings = resolve(
-        parsed.mode.as_deref(),
-        parsed.max_ratio,
-        parsed.max_ident_ratio,
-    )?;
-    let options = options_for(parsed.files, &settings, parsed.json, parsed.list);
-    let lang_code = lang_guard::audit(&options) as u8;
-    if whole_repo {
-        let cwd = std::env::current_dir().unwrap_or_default();
-        let (config, _) = config::load(&cwd)?;
-        if !config.is_disabled("adr") {
-            let adr_code = adr::check(&cwd)?;
-            if adr_code != 0 {
-                return Ok(adr_code);
-            }
+    if !config.is_disabled("release-workflow") {
+        let release_wf_code = release_workflow::check(cwd)?;
+        if release_wf_code != 0 {
+            return Ok(release_wf_code);
         }
-        if !config.is_disabled("cargo-lock") {
-            let lock_code = cargo_lock::check(&cwd)?;
+    }
+    if !config.is_disabled("ci-lang") {
+        let ci_lang_code = ci_lang::check(cwd, config)?;
+        if ci_lang_code != 0 {
+            return Ok(ci_lang_code);
+        }
+    }
+    let layout_code = test_layout::check(cwd, config)?;
+    if layout_code != 0 {
+        return Ok(layout_code);
+    }
+    if !config.is_disabled("visual") {
+        let visual_code = visual::check_static(cwd, config)?;
+        if visual_code != 0 {
+            return Ok(visual_code);
+        }
+    }
+    if !config.is_disabled("cargo-lock") {
+        let staged_all = git::staged_all_files()?;
+        if cargo_lock::touches_cargo_files(&staged_all) {
+            let lock_code = cargo_lock::check(cwd)?;
             if lock_code != 0 {
                 return Ok(lock_code);
             }
         }
-        if !config.is_disabled("release-workflow") {
-            let release_wf_code = release_workflow::check(&cwd)?;
-            if release_wf_code != 0 {
-                return Ok(release_wf_code);
-            }
-        }
-        if !config.is_disabled("ci-lang") {
-            let ci_lang_code = ci_lang::check(&cwd, &config)?;
-            if ci_lang_code != 0 {
-                return Ok(ci_lang_code);
-            }
-        }
-        let layout_code = test_layout::check(&cwd, &config)?;
-        if layout_code != 0 {
-            return Ok(layout_code);
-        }
-        if !config.is_disabled("migration") {
-            let migration_code = migration::check_default(&cwd, &config)?;
-            if migration_code != 0 {
-                return Ok(migration_code);
-            }
-        }
-        if !config.is_disabled("ui-copy-leak") {
-            let ui_copy_code = ui_copy_leak::check(&cwd, &config)?;
-            if ui_copy_code != 0 {
-                return Ok(ui_copy_code);
-            }
-        }
-        if !config.is_disabled("comment-guard") {
-            let comment_code = comment_guard::check(&cwd, &config)?;
-            if comment_code != 0 {
-                return Ok(comment_code);
-            }
-        }
-        if !config.is_disabled("visual") {
-            let visual_code = visual::check_static(&cwd, &config)?;
-            if visual_code != 0 {
-                return Ok(visual_code);
-            }
-        }
     }
-    Ok(lang_code)
+    Ok(0)
 }
 
 fn maybe_run_pre_commit_fmt(
@@ -277,42 +170,9 @@ fn hook_pre_commit() -> Result<u8, String> {
     let cwd = std::env::current_dir().unwrap_or_default();
     let (config, _) = config::load(&cwd)?;
 
-    if !config.is_disabled("adr") {
-        let adr_code = adr::check(&cwd)?;
-        if adr_code != 0 {
-            return Ok(adr_code);
-        }
-    }
-    if !config.is_disabled("release-workflow") {
-        let release_wf_code = release_workflow::check(&cwd)?;
-        if release_wf_code != 0 {
-            return Ok(release_wf_code);
-        }
-    }
-    if !config.is_disabled("ci-lang") {
-        let ci_lang_code = ci_lang::check(&cwd, &config)?;
-        if ci_lang_code != 0 {
-            return Ok(ci_lang_code);
-        }
-    }
-    let layout_code = test_layout::check(&cwd, &config)?;
-    if layout_code != 0 {
-        return Ok(layout_code);
-    }
-    if !config.is_disabled("visual") {
-        let visual_code = visual::check_static(&cwd, &config)?;
-        if visual_code != 0 {
-            return Ok(visual_code);
-        }
-    }
-    if !config.is_disabled("cargo-lock") {
-        let staged_all = git::staged_all_files()?;
-        if cargo_lock::touches_cargo_files(&staged_all) {
-            let lock_code = cargo_lock::check(&cwd)?;
-            if lock_code != 0 {
-                return Ok(lock_code);
-            }
-        }
+    let repo_code = run_pre_commit_repo_checks(&cwd, &config)?;
+    if repo_code != 0 {
+        return Ok(repo_code);
     }
 
     let files = git::staged_rust_files()?;
@@ -321,13 +181,7 @@ fn hook_pre_commit() -> Result<u8, String> {
     }
 
     maybe_run_pre_commit_fmt(&config, &files, prepush::is_cloud_sandbox())?;
-    if config.is_disabled("lang-guard") {
-        return Ok(0);
-    }
-
-    let settings = resolve(None, None, None)?;
-    let options = options_for(files, &settings, false, false);
-    Ok(lang_guard::audit(&options) as u8)
+    Ok(0)
 }
 
 fn hook_pre_push() -> Result<u8, String> {
@@ -381,7 +235,7 @@ fn hook_pre_push() -> Result<u8, String> {
         && !prepush::has_code_changes(files)
     {
         println!(
-            "[gate] pre-push: docs-only changes ({} file(s)), skipping fmt, lang-guard, comment-guard and custom commands",
+            "[gate] pre-push: docs-only changes ({} file(s)), skipping fmt, comment-guard and custom commands",
             files.len()
         );
         return Ok(0);
@@ -419,27 +273,6 @@ fn hook_pre_push() -> Result<u8, String> {
             fmt_err = Some(err);
         }
     }
-    let mut lang_failed = false;
-    if !config.is_disabled("lang-guard") {
-        let settings = resolve(None, None, None)?;
-        match changed_files.as_deref().map(prepush::changed_rust_files) {
-            Some(rs_files) if rs_files.is_empty() => {
-                println!("[gate] pre-push: no changed Rust files, skipping lang-guard");
-            }
-            Some(rs_files) => {
-                let options = options_for(rs_files, &settings, false, false);
-                if lang_guard::audit(&options) != 0 {
-                    lang_failed = true;
-                }
-            }
-            None => {
-                let options = options_for(Vec::new(), &settings, false, false);
-                if lang_guard::audit(&options) != 0 {
-                    lang_failed = true;
-                }
-            }
-        }
-    }
     let mut comment_failed = false;
     if !config.is_disabled("comment-guard") && prepush::check_comments(&cwd, &config)? != 0 {
         comment_failed = true;
@@ -447,7 +280,7 @@ fn hook_pre_push() -> Result<u8, String> {
     if let Some(err) = fmt_err {
         return Err(err);
     }
-    if lang_failed || comment_failed {
+    if comment_failed {
         return Ok(1);
     }
 
@@ -473,7 +306,39 @@ fn hook_pre_push() -> Result<u8, String> {
 }
 
 fn self_test() -> u8 {
-    let cases = lang_guard::self_test_cases();
+    let legacy_cfg = config::parse(
+        "mode = \"chinese\"\n[lang]\nmax_ratio = 0.01\n[project]\ndisabled = [\"lang-guard\"]\n",
+    );
+    let zh_rules = commit::Rules::from_config(&config::parse("repo_lang = \"zh\"\n").unwrap());
+    let comment_whitelist_ok = comment_guard::scan_content(
+        "sample.rs",
+        "// SPDX-License-Identifier: MIT\n// PENGJ_TEMPLATE_START\n// PENGJ_TEMPLATE_END\n// SAFETY: ok\n// continuation\nlet x = 1; // ui-copy-ok: label\n",
+    )
+    .is_empty();
+    let comment_blocks_retired = comment_guard::scan_content(
+        "sample.rs",
+        "// lang-allow: old\nlet x = 1; // lang-ok: old\n",
+    )
+    .len()
+        == 2;
+    let cases = [
+        (
+            "config tolerates legacy mode/lang/disabled",
+            legacy_cfg.is_ok(),
+        ),
+        (
+            "commit accepts Chinese subject when repo_lang=zh",
+            commit::validate("feat: 新增门禁自检用例", &zh_rules).is_empty(),
+        ),
+        (
+            "comment-guard allows 4 whitelisted marker classes",
+            comment_whitelist_ok,
+        ),
+        (
+            "comment-guard rejects retired lang-ok and lang-allow",
+            comment_blocks_retired,
+        ),
+    ];
     let mut failed = 0;
     for (name, ok) in &cases {
         println!("{} {name}", if *ok { "ok  " } else { "FAIL" });
@@ -838,7 +703,7 @@ mod tests {
 
     #[test]
     fn pre_commit_skips_rustfmt_in_cloud_sandbox_while_keeping_hook_alive() {
-        let cfg = config::parse("mode = \"english\"\n").expect("parse config");
+        let cfg = config::parse("repo_lang = \"zh\"\n").expect("parse config");
         let files = vec!["src/lib.rs".to_string()];
         let ran_fmt = maybe_run_pre_commit_fmt(&cfg, &files, true)
             .expect("cloud sandbox should skip rustfmt without error");
@@ -859,10 +724,12 @@ mod tests {
 
     #[test]
     fn parse_audit_args_supports_staged_flag() {
-        let parsed = parse_audit_args(&["--staged".to_string(), "--json".to_string()])
-            .expect("parse --staged");
+        let parsed = parse_audit_args(&["--staged".to_string()]).expect("parse --staged");
         assert!(parsed.staged);
-        assert!(parsed.json);
-        assert!(parsed.files.is_empty());
+    }
+
+    #[test]
+    fn self_test_passes() {
+        assert_eq!(self_test(), 0);
     }
 }

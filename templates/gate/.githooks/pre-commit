@@ -2,10 +2,10 @@
 # gate hook: {% if options["repo_lang"] | default("zh") == "en" %}the pre-commit stage.{% else %}提交前的 pre-commit 阶段。{% endif %}
 #
 # {% if options["repo_lang"] | default("zh") == "en" %}Two checks run before a commit lands:
-#   1. the staged Rust files are formatted with rustfmt;
-#   2. the code language guard checks the staged files against `.gate.toml`.{% else %}提交落地前会跑两项检查：
-#   1. 用 rustfmt 格式化暂存区里的 Rust 文件；
-#   2. 代码语言守卫按 `.gate.toml` 检查暂存的文件。{% endif %}
+#   1. repository gate checks (ADR uniqueness, CI workflow language, test layout, Cargo.lock);
+#   2. staged Rust files are formatted with rustfmt.{% else %}提交落地前会跑两类检查：
+#   1. 仓库静态门禁校验（ADR 编号唯一性、CI 工作流语言、测试布局、Cargo.lock 等）；
+#   2. 用 rustfmt 格式化暂存区里的 Rust 文件。{% endif %}
 #
 # {% if options["repo_lang"] | default("zh") == "en" %}The gate lives in `pengj-templates-cli` and nowhere else: this hook only finds the binary and hands the work to `pengj-templates-cli gate hook pre-commit`. One binary covers the template engine, the MCP installer and the commit gate. No CLI means no rule set, so the commit is blocked with install instructions instead of being let through by a check that cannot run.{% else %}门禁只存在于 `pengj-templates-cli` 里：本钩子只负责找到二进制，把活儿交给 `pengj-templates-cli gate hook pre-commit`。一个二进制同时覆盖模板引擎、MCP 安装与提交门禁。没有 CLI 就没有规则集，所以直接拦下提交并给出安装命令，而不是让一个跑不起来的检查放行。{% endif %}
 
@@ -43,7 +43,7 @@ if [ -n "$cli" ]; then
 fi
 
 echo "[gate] {% if options["repo_lang"] | default("zh") == "en" %}commit blocked: pengj-templates-cli was not found on PATH or in the installation directory.{% else %}提交被拦下：PATH 与安装目录里都找不到 pengj-templates-cli。{% endif %}" >&2
-echo "[gate] {% if options["repo_lang"] | default("zh") == "en" %}rustfmt and the code language guard live inside the CLI, so there is no local check to fall back to. Install it once and the gate comes with it:{% else %}rustfmt 与代码语言守卫都在 CLI 里，本地没有另一套检查可回落。安装一次即可带上：{% endif %}" >&2
+echo "[gate] {% if options["repo_lang"] | default("zh") == "en" %}rustfmt and the commit gate live inside the CLI, so there is no local check to fall back to. Install it once and the gate comes with it:{% else %}rustfmt 与提交门禁都在 CLI 里，本地没有另一套检查可回落。安装一次即可带上：{% endif %}" >&2
 echo "[gate]   irm https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.ps1 | iex" >&2
 echo "[gate]   curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh" >&2
 exit 1

@@ -514,7 +514,7 @@ refs/heads/b\t2222\trefs/heads/b\t3333
         std::fs::create_dir_all(dir.join("src")).expect("mkdir");
         std::fs::write(dir.join("src/lib.rs"), "// forbidden\nfn f() {}\n").expect("write");
 
-        let enabled = crate::config::parse("mode = \"chinese\"\n").expect("parse");
+        let enabled = crate::config::parse("repo_lang = \"zh\"\n").expect("parse");
         assert_eq!(check_comments(&dir, &enabled).expect("check"), 1);
 
         let disabled =

@@ -5223,8 +5223,8 @@ description = \"x\"
         let zh_config =
             std::fs::read_to_string(zh_root.join(".pengj-templates/gate.toml")).unwrap();
         assert!(
-            zh_config.contains("mode = \"english\""),
-            "chinese_programming=false 应渲染成 english，实际:\n{zh_config}"
+            !zh_config.contains("mode =") && !zh_config.contains("lang.max_ratio"),
+            "已下线 lang-guard，不应再渲染 mode / lang.*，实际:\n{zh_config}"
         );
         assert!(
             zh_config.contains("repo_lang = \"zh\""),
@@ -5243,8 +5243,8 @@ description = \"x\"
         let en_config =
             std::fs::read_to_string(en_root.join(".pengj-templates/gate.toml")).unwrap();
         assert!(
-            en_config.contains("mode = \"chinese\""),
-            "chinese_programming=true 应渲染成 chinese，实际:\n{en_config}"
+            !en_config.contains("mode =") && !en_config.contains("lang.max_ratio"),
+            "已下线 lang-guard，不应再渲染 mode / lang.*，实际:\n{en_config}"
         );
         assert!(
             en_config.contains("repo_lang = \"en\""),
@@ -5271,13 +5271,16 @@ description = \"x\"
         assert!(zh_msg_hook.contains("hook commit-msg"));
 
         let zh_agents = std::fs::read_to_string(zh_root.join("AGENTS.md")).unwrap();
-        assert!(zh_agents.contains("代码语言守卫"));
-        assert!(!zh_agents.contains("Code-language guard"));
-        assert!(zh_agents.contains("just gate-check"));
+        assert!(!zh_agents.contains("代码语言守卫"));
+        assert!(!zh_agents.contains("lang-ok"));
+        assert!(!zh_agents.contains("lang-allow"));
+        assert!(zh_agents.contains("禁止代码注释"));
 
         let en_agents = std::fs::read_to_string(en_root.join("AGENTS.md")).unwrap();
-        assert!(en_agents.contains("Code-language guard"));
-        assert!(!en_agents.contains("代码语言守卫"));
+        assert!(!en_agents.contains("Code-language guard"));
+        assert!(!en_agents.contains("lang-ok"));
+        assert!(!en_agents.contains("lang-allow"));
+        assert!(en_agents.contains("No code comments"));
 
         let mut bare_opts = BTreeMap::new();
         bare_opts.insert("skill_lang".to_string(), serde_json::json!("zh"));

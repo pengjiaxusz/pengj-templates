@@ -154,7 +154,8 @@ fn reusable_workflows_exist_and_expose_expected_contracts() {
         std::fs::read_to_string(wf_dir.join("gate-reusable.yml")).expect("缺少 gate-reusable.yml");
     assert!(gate.contains("workflow_call:"));
     assert!(gate.contains("gate check-commits"));
-    assert!(gate.contains("gate check"));
+    assert!(gate.contains("gate check-comments"));
+    assert!(!gate.contains("check_lang_guard"));
     assert!(gate.contains("cargo fmt --all -- --check"));
     assert!(gate.contains("prototypes/*"));
     assert!(gate.contains("extra_check_script:"));

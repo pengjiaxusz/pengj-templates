@@ -14,10 +14,6 @@
 # error — a typo must never silently disable a check.
 #
 # Keys:
-#   mode                    chinese | english. Drives the code language guard, which
-#                           rejects comments written in the other language.
-#   lang.max_ratio          tolerated share of string violations per file, 0 = none.
-#   lang.max_ident_ratio    tolerated share of identifier violations per file.
 #   repo_lang               primary repository language: zh | en (default: zh).
 #                           Drives both commit subject language and CI workflow language gate
 #                           (`check-ci-lang`). Falls back to legacy `commit.subject_lang` if unset.
@@ -32,8 +28,8 @@
 #                           | diff (check only changed `.rs` files in the PR/push;
 #                           excludes `submodules/`).
 #   prepush.commands        optional extra commands the pre-push hook runs, in order,
-#                           after its built-in second-level checks (`cargo fmt --check`,
-#                           language guard, and comment guard). Defaults to [] so every push stays
+#                           after its built-in second-level checks (`cargo fmt --check`
+#                           and comment guard). Defaults to [] so every push stays
 #                           fast — keep heavy workspace checks (clippy, full tests) in
 #                           CI. Each entry is a program plus arguments split on
 #                           whitespace (no quoting, no pipes) — wrap anything complex
@@ -102,9 +98,6 @@
 # 但值类型写错是硬错误——一个笔误绝不能悄悄关掉某项检查。
 #
 # 键一览：
-#   mode                     chinese | english，驱动代码语言守卫：反向语言的注释会被拦下。
-#   lang.max_ratio           单文件字符串违规的容忍比例，0 表示完全禁止。
-#   lang.max_ident_ratio     单文件标识符违规的容忍比例，0 表示完全禁止。
 #   repo_lang                仓库主语言：zh | en（默认 zh），统一驱动提交主题语言校验与
 #                            CI 工作流语言门禁（`check-ci-lang`）；缺省时兼容回退旧 `commit.subject_lang`。
 #   commit.subject_min_han   中文主题至少要包含的汉字数。
@@ -115,7 +108,7 @@
 #                            （`a/b` 这类分段 scope 要求每一段都命中）。
 #   fmt.scope                all（默认，全仓 `cargo fmt --all -- --check`）| diff（仅校验
 #                            本次 PR/推送变更的 `.rs` 文件，自动跳过 `submodules/`）。
-#   prepush.commands         pre-push 钩子在「内置秒级检查（`cargo fmt --check` + 语言守卫 +
+#   prepush.commands         pre-push 钩子在「内置秒级检查（`cargo fmt --check` +
 #                            注释门禁）」之后按序执行的可选命令。默认留空（[]）以保持推送秒级响应——
 #                            clippy / 全量测试等重型检查应交由 CI。每条是「程序 + 参数」，
 #                            按空白切分（不支持引号与管道）——复杂编排请包进 just 配方，
@@ -167,9 +160,6 @@
 {%- endif %}
 # PENGJ_TEMPLATE_END
 
-{% if options["chinese_programming"] | default(false) %}mode = "chinese"{% else %}mode = "english"{% endif %}
-lang.max_ratio = 0.01
-lang.max_ident_ratio = 0.0
 {% if options["repo_lang"] | default("zh") == "en" %}repo_lang = "en"{% else %}repo_lang = "zh"{% endif %}
 commit.subject_min_han = 2
 commit.max_header = 100

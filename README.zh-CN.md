@@ -13,8 +13,8 @@
 | `common` | 所有仓库共用：`.gitignore`、`.pengj-templates/scripts/doctor.d/` 自定义环境检查扩展点 | 所有仓库 |
 | `just` | 唯一的根 `justfile` 主入口：托管块框架区 + 块外项目专属区，按层 import 语言/排队配方；提供 `doctor` 入口 | 需要统一任务入口的仓库 |
 | `bque` | Windows 全局编译排队，只做声明：并入 `bque` 技能、让 `doctor` 检测本机安装；不产出配方——`just` 包装带不动 bque 自己的 `--cwd` / `--observer` / `--priority`，重型命令直接 `bque run --` | 需要跨工作树排队与纯净跑分 |
-| `gate` | 提交门禁：`.pengj-templates/gate.toml` 配置 + `.githooks/*` 钩子（约定式提交校验、代码语言守卫、rustfmt），纯 Rust 实现、零第三方依赖；自动带上 `ci` 层在服务端执行同一套规则 | 需要 Git 钩子的仓库 |
-| `ci` | 服务端门禁：GitHub Actions 在 PR/合并队列/主干推送时校验提交标题与代码语言，附必需状态检查 ruleset 与 PR 自查模板 | 托管在 GitHub 上的仓库 |
+| `gate` | 提交门禁：`.pengj-templates/gate.toml` 配置 + `.githooks/*` 钩子（约定式提交校验、禁止代码注释门禁、rustfmt），纯 Rust 实现、零第三方依赖；自动带上 `ci` 层在服务端执行同一套规则 | 需要 Git 钩子的仓库 |
+| `ci` | 服务端门禁：GitHub Actions 在 PR/合并队列/主干推送时校验提交标题、禁止代码注释与工作流语言，附必需状态检查 ruleset 与 PR 自查模板 | 托管在 GitHub 上的仓库 |
 | `agent` | AI 编码助手规范（`AGENTS.md`）、下游迁移水位线配置（`.pengj-templates/migrations.toml`）与技能集（含 `dependency-migrate`、`go` 等），按所选层/选项生成 | 希望 agent 遵循规范 |
 | `vscode` | VS Code 工作区配置：推荐扩展、中文编程下 rust 检查走 clippy | 使用 VS Code 开发 |
 | `rust` | Rust 仓库专属：`Cargo.toml`、clippy/rustfmt、可选 sccache、`.pengj-templates/just/rust.just` | Rust 项目 |
@@ -33,7 +33,7 @@
 - **引擎**：Rust（`crates/core`）— 分层合并、渲染、diff 与更新逻辑；模板从运行时目录加载（`PENGJ_TEMPLATES` > 当前目录 `templates/` > 可执行文件旁 `templates/` > 可执行文件上两级 `templates/` > 平台数据目录 `pengj-templates/templates/`）
 - **MCP 安装**：Rust（`crates/mcp`）— 配方目录 + 客户端适配 + 真实握手巡检，机器级（跨项目）配置
 - **仓库初始化**：Rust（`crates/core/src/repo.rs`，CLI 入口 `repo init/status`）— 工作区客户端链接、仓库级 Git 配置与子模块补缺，供 `just doctor --fix` 调用，不依赖模板层
-- **提交门禁**：Rust（`crates/gate`）— 约定式提交校验、代码语言守卫、rustfmt 暂存格式化；零第三方依赖，已收编为内部库，唯一入口是 `pengj-templates-cli gate`
+- **提交门禁**：Rust（`crates/gate`）— 约定式提交校验、禁止代码注释门禁、rustfmt 暂存格式化；零第三方依赖，已收编为内部库，唯一入口是 `pengj-templates-cli gate`
 - **CLI**：clap（`crates/cli`，命令 `pengj-templates-cli`），全仓库唯一入口；内置 `doctor`、`repo` 与 `gate` 子命令
 
 ## 使用
@@ -204,9 +204,9 @@ gh api -X POST "repos/$(gh repo view --json nameWithOwner -q .nameWithOwner)/rul
 
 私有仓库 + 免费套餐拿不到这个能力：GitHub 要求 GitHub Pro 才允许启用 ruleset 与分支保护。此时 CI 照样是红的，只是拦不住合并——`.github/rulesets/gate.json` 仍留在仓库里，升级套餐或转公开后一条命令就能生效。
 
-`.pengj-templates/gate.toml` 是门禁的唯一配置面，扁平 TOML 子集：`mode`（`english`/`chinese`，代码语言方向）、`commit.subject_lang`（`zh`/`en`，提交主题语言）、`commit.types`（类型白名单）、`commit.scopes`（三态 scope 策略：`["*"]` 为推荐默认仅做格式校验，空列表/缺省拒绝所有 scope，或列出条目收紧为白名单）、`commit.subject_min_han`（中文主题的最少汉字数）、`commit.max_header`（标题行长度上限）、`lang.max_ratio` / `lang.max_ident_ratio`（代码语言守卫的字符串/标识符违规容忍比例）、`project.disabled`（项目自行关闭的检查），以及可选 `[migration]`（`watch_paths` / `doc_dir`，由 `pengj-templates-cli gate check-migration` 在 `pre-push` 与服务端 `gate.yml` 中联动下游 `.pengj-templates/migrations.toml` 水位线双向校验）。
+`.pengj-templates/gate.toml` 是门禁的唯一配置面，扁平 TOML 子集：`repo_lang`（`zh`/`en`，统一驱动提交主题语言与 CI 工作流语言门禁 `check-ci-lang`；兼容旧 `commit.subject_lang` 回退，并静默兼容忽略旧配置中残留的 `mode` / `lang.*` / `disabled = ["lang-guard"]`）、`commit.types`（类型白名单）、`commit.scopes`（三态 scope 策略：`["*"]` 为推荐默认仅做格式校验，空列表/缺省拒绝所有 scope，或列出条目收紧为白名单）、`commit.subject_min_han`（中文主题的最少汉字数）、`commit.max_header`（标题行长度上限）、`comment.allow_files`（`gate check-comments` 豁免路径）、`project.disabled`（项目自行关闭的检查），以及可选 `[migration]`（`watch_paths` / `doc_dir`，由 `pengj-templates-cli gate check-migration` 在 `pre-push` 与服务端 `gate.yml` 中联动下游 `.pengj-templates/migrations.toml` 水位线双向校验）。
 
-代码语言守卫在 pre-commit 阶段扫描暂存的 `.rs`：按 `mode` 判定方向（英文编程拒绝非英文，中文编程拒绝非中文），并按文件计算占比——字符串违规不超过 `lang.max_ratio`（默认 1%）、标识符违规不超过 `lang.max_ident_ratio`（默认 0），额度向下取整。中文模式只判定面向人的文案：命令行参数、路径、协议字段名、内嵌源码/着色器代码等机器字面量不算违规（仍计入分母，避免额度被稀释）。真实例外在源码里认证：行尾 `lang-ok: 理由` 只免该行，文件头 `lang-allow: 理由` 免整个文件（i18n 词表、CJK 测试样本）。全量审计跑 `just gate-check`（或 `pengj-templates-cli gate check`），从仓库根递归扫描 `.rs`，跳过 `target`、`node_modules`、`third-party`、`generated` 与 `submodules`，因此 `backend/`、`launcher/` 这类自定义布局也能覆盖；加 `--list` 列出全部违规、`--json` 输出机器可读报告；`--max-ratio` / `--max-ident-ratio` 可临时放宽阈值，`PENGJ_CODE_LANG=english|chinese` 可覆盖判定方向。
+全仓禁止代码注释门禁（`pengj-templates-cli gate check-comments`，同时挂载于 `pre-push`、`gate audit` 与服务端 CI）递归扫描 `.rs` 源码并拦截解释性与文档注释（`//`、`/* */`、`///`、`//!`），仅放行 4 类白名单标记（`// SAFETY:` 及紧随其后同缩进的连续 `//` 续行、`// ui-copy-ok:`、`// PENGJ_TEMPLATE_START` / `// PENGJ_TEMPLATE_END`、`// SPDX-License-Identifier:`）。全量审计跑 `just gate-check`（或 `pengj-templates-cli gate check`）。
 
 生成项目时写入 `.pengj-templates/manifest.json` manifest（记录层与模板托管文件哈希），`update` 依据它只更新模板托管文件：本地未改动的文件直接覆盖、被改过的报冲突跳过、含受管块的文件做块级合并（TOML 结构化合并 / 文本托管块注入）、模板新增的自动创建。报告中 `needs_review` 列出建议人工复核的合并结果。
 

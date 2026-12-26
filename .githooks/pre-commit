@@ -1,9 +1,9 @@
 #!/bin/sh
 # gate hook: the pre-commit stage.
 #
-# 两项检查在提交落地前跑：
-#   1. 用 rustfmt 格式化暂存区里的 Rust 文件；
-#   2. 代码语言守卫按 `.gate.toml` 检查暂存的文件。
+# 两类检查在提交落地前跑：
+#   1. 仓库静态门禁校验（ADR 编号唯一性、CI 工作流语言、测试布局、Cargo.lock 等）；
+#   2. 用 rustfmt 格式化暂存区里的 Rust 文件。
 #
 # 门禁内置在 pengj-templates-cli 里。本钩子优先用 PATH 上的 CLI；
 # 本仓库（模板自身）尚未安装发行版时，退回 cargo run 走工作区源码。

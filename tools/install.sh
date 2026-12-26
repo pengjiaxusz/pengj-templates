@@ -144,7 +144,7 @@ echo ""
 echo "$(t '提交门禁随此二进制一起发布，按项目分别激活:' 'The commit gate ships inside this binary, activated per project:')"
 echo "  just doctor --fix                 # $(t '在已生成的项目内' 'inside a generated project')"
 echo "  pengj-templates-cli doctor --fix  # $(t '没有 just 时' 'without just')"
-echo "  pengj-templates-cli gate check    # $(t '直接运行代码语言守卫' 'run the code language guard directly')"
+echo "  pengj-templates-cli gate check    # $(t '直接运行全仓提交门禁' 'run the whole-repo commit gate directly')"
 
 # 9. Next time, upgrade from the CLI itself.
 echo ""

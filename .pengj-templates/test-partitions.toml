@@ -45,7 +45,7 @@ packages = ["pengj-core"]
 
 [[partition]]
 name = "gate"
-description = "零依赖提交门禁、约定式提交校验与代码语言守卫"
+description = "零依赖提交门禁、约定式提交校验与禁止代码注释门禁"
 packages = ["pengj-gate"]
 
 [[partition]]

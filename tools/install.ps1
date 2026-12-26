@@ -204,7 +204,7 @@ Write-Host ""
 Write-Host (T "提交门禁随此二进制一起发布，按项目分别激活:" "The commit gate ships inside this binary, activated per project:") -ForegroundColor Cyan
 Write-Host (T "  just doctor --fix                    # 在已生成的项目内" "  just doctor --fix                    # inside a generated project") -ForegroundColor Gray
 Write-Host (T "  pengj-templates-cli doctor --fix     # 没有 just 时" "  pengj-templates-cli doctor --fix     # without just") -ForegroundColor Gray
-Write-Host (T "  pengj-templates-cli gate check       # 直接运行代码语言守卫" "  pengj-templates-cli gate check       # run the code language guard directly") -ForegroundColor Gray
+Write-Host (T "  pengj-templates-cli gate check       # 直接运行全仓提交门禁" "  pengj-templates-cli gate check       # run the whole-repo commit gate directly") -ForegroundColor Gray
 Write-Host ""
 Write-Host (T "当前会话及新开的终端窗口均可直接使用。" "Ready to use in the current session and in new terminal windows.") -ForegroundColor Green
 

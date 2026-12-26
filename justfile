@@ -46,7 +46,7 @@ export CARGO_TARGET_DIR := if os_family() == "windows" {
 # ---------- 提交门禁（crates/gate） ----------
 
 # 运行提交门禁：gate <子命令>
-# 子命令：audit（代码语言守卫）/ commit-msg <文件> / fmt / hooks install / selftest
+# 子命令：audit（全仓门禁）/ check-comments / commit-msg <文件> / fmt / hooks install / selftest
 [windows]
 gate *ARGS:
     @bque run -- cargo run -q -p pengj-templates-cli -- gate {{ARGS}}

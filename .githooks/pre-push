@@ -3,7 +3,7 @@
 #
 # `pre-push` 默认保持秒级轻量（clippy、全量测试等重型检查交由 CI）：
 #   1. `cargo fmt --check`（与 CI 同一条命令）；
-#   2. 增量代码语言守卫（仅扫描本次推送变更的 Rust 文件，并与 `cargo fmt --check` 解耦）；
+#   2. 全仓禁止代码注释门禁（`comment-guard`）；
 #   3. `.pengj-templates/gate.toml` 里 `prepush.commands` 声明的可选命令（默认留空；
 #      受限环境可设 `PENGJ_GATE_SKIP_PREPUSH_COMMANDS=1` 仅跳过自定义命令）。
 #
