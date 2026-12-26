@@ -32,8 +32,8 @@
 #                           | diff (check only changed `.rs` files in the PR/push;
 #                           excludes `submodules/`).
 #   prepush.commands        optional extra commands the pre-push hook runs, in order,
-#                           after its built-in second-level checks (`cargo fmt --check`
-#                           and language guard). Defaults to [] so every push stays
+#                           after its built-in second-level checks (`cargo fmt --check`,
+#                           language guard, and comment guard). Defaults to [] so every push stays
 #                           fast — keep heavy workspace checks (clippy, full tests) in
 #                           CI. Each entry is a program plus arguments split on
 #                           whitespace (no quoting, no pipes) — wrap anything complex
@@ -65,6 +65,13 @@
 #   ui_copy.allow_patterns  optional substrings; lines/strings matching any entry pass.
 #   ui_copy.allow_files     optional path substrings/prefixes exempted from scanning.
 #   ui_copy.disabled_rules  optional built-in rule IDs to disable.
+#   comment.allow_files     optional path substrings/prefixes exempted from the whole-repo
+#                           forbidden-comment guard (`gate check-comments`). Disable the
+#                           check entirely via `[project] disabled = ["comment-guard"]`.
+#
+# Optional `[comment]` example (uncomment below the managed block if generated/fixture files need exemption):
+#   [comment]
+#   allow_files = []
 #
 # Optional `[migration]` example (uncomment below the managed block in upstream repos):
 #   [migration]
@@ -108,8 +115,8 @@
 #                            （`a/b` 这类分段 scope 要求每一段都命中）。
 #   fmt.scope                all（默认，全仓 `cargo fmt --all -- --check`）| diff（仅校验
 #                            本次 PR/推送变更的 `.rs` 文件，自动跳过 `submodules/`）。
-#   prepush.commands         pre-push 钩子在「内置秒级检查（`cargo fmt --check` + 语言守卫）」
-#                            之后按序执行的可选命令。默认留空（[]）以保持推送秒级响应——
+#   prepush.commands         pre-push 钩子在「内置秒级检查（`cargo fmt --check` + 语言守卫 +
+#                            注释门禁）」之后按序执行的可选命令。默认留空（[]）以保持推送秒级响应——
 #                            clippy / 全量测试等重型检查应交由 CI。每条是「程序 + 参数」，
 #                            按空白切分（不支持引号与管道）——复杂编排请包进 just 配方，
 #                            这里只留入口名。受限环境可设 PENGJ_GATE_SKIP_PREPUSH_COMMANDS=1
@@ -133,6 +140,13 @@
 #   ui_copy.allow_patterns   可选：允许模式列表，命中行或字符串包含任一条目时放行。
 #   ui_copy.allow_files      可选：豁免文件路径子串或前缀列表。
 #   ui_copy.disabled_rules   可选：按规则 ID 禁用的内置规则列表。
+#   comment.allow_files      可选：豁免全仓禁止代码注释门禁（`gate check-comments`）的
+#                            文件路径子串或前缀列表；如需彻底关闭可在 `[project]` 中加入
+#                            `disabled = ["comment-guard"]`。
+#
+# 可选 `[comment]` 配置示例（如生成代码或夹具文件需豁免，可在托管块下方按需取消注释启用）：
+#   [comment]
+#   allow_files = []
 #
 # 可选 `[migration]` 配置示例（上游库可在托管块下方按需取消注释启用）：
 #   [migration]

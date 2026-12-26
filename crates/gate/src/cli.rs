@@ -1,7 +1,7 @@
 use crate::config::Mode;
 use crate::{
-    adr, cargo_lock, ci_lang, commit, config, fmt, git, hooks, lang_guard, migration, prepush,
-    release_workflow, test_layout, ui_copy_leak, visual,
+    adr, cargo_lock, ci_lang, comment_guard, commit, config, fmt, git, hooks, lang_guard,
+    migration, prepush, release_workflow, test_layout, ui_copy_leak, visual,
 };
 
 pub const HELP: &str = "\
@@ -12,13 +12,14 @@ USAGE
   pengj-templates-cli gate fmt [FILES...]               rustfmt the given files and re-stage them
   pengj-templates-cli gate commit-msg FILE              validate a commit message
   pengj-templates-cli gate hook pre-commit              staged rustfmt + language guard
-  pengj-templates-cli gate hook pre-push                fmt --check + language guard + prepush.commands
+  pengj-templates-cli gate hook pre-push                fmt --check + language guard + comment guard + prepush.commands
   pengj-templates-cli gate hook commit-msg FILE         commit message validation
   pengj-templates-cli gate hooks install                point core.hooksPath at .githooks
   pengj-templates-cli gate check-commits [--base REF]   validate the commit messages in a range
   pengj-templates-cli gate check-adr                    verify docs/adr/ 4-digit prefix uniqueness
   pengj-templates-cli gate check-cargo-lock             verify Cargo.lock matches Cargo.toml offline
   pengj-templates-cli gate check-ci-lang                verify .github/workflows/ language matches repo_lang
+  pengj-templates-cli gate check-comments               verify Rust source files contain no forbidden comments
   pengj-templates-cli gate check-test-layout            verify configured crate tests/ have no scattered top-level files
   pengj-templates-cli gate check-migration [FLAGS]      verify upstream migration docs and downstream watermarks
   pengj-templates-cli gate check-ui-copy                verify user-facing UI copy does not leak internal dev info
@@ -238,6 +239,12 @@ fn audit_command(args: &[String]) -> Result<u8, String> {
                 return Ok(ui_copy_code);
             }
         }
+        if !config.is_disabled("comment-guard") {
+            let comment_code = comment_guard::check(&cwd, &config)?;
+            if comment_code != 0 {
+                return Ok(comment_code);
+            }
+        }
         if !config.is_disabled("visual") {
             let visual_code = visual::check_static(&cwd, &config)?;
             if visual_code != 0 {
@@ -374,7 +381,7 @@ fn hook_pre_push() -> Result<u8, String> {
         && !prepush::has_code_changes(files)
     {
         println!(
-            "[gate] pre-push: docs-only changes ({} file(s)), skipping fmt, lang-guard and custom commands",
+            "[gate] pre-push: docs-only changes ({} file(s)), skipping fmt, lang-guard, comment-guard and custom commands",
             files.len()
         );
         return Ok(0);
@@ -433,10 +440,14 @@ fn hook_pre_push() -> Result<u8, String> {
             }
         }
     }
+    let mut comment_failed = false;
+    if !config.is_disabled("comment-guard") && prepush::check_comments(&cwd, &config)? != 0 {
+        comment_failed = true;
+    }
     if let Some(err) = fmt_err {
         return Err(err);
     }
-    if lang_failed {
+    if lang_failed || comment_failed {
         return Ok(1);
     }
 
@@ -667,6 +678,25 @@ fn check_migration_command(rest: &[String]) -> Result<u8, String> {
     Ok(code)
 }
 
+fn check_comments_command(rest: &[String]) -> Result<u8, String> {
+    if let Some(extra) = rest.first() {
+        return Err(format!("unknown argument for check-comments: {extra}"));
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (config, _) = config::load(&cwd)?;
+    if config.is_disabled("comment-guard") {
+        println!(
+            "[gate] comment-guard check is disabled in .pengj-templates/gate.toml; nothing to check"
+        );
+        return Ok(0);
+    }
+    let code = comment_guard::check(&cwd, &config)?;
+    if code == 0 {
+        println!("[gate] comment check passed");
+    }
+    Ok(code)
+}
+
 fn check_ui_copy_command(rest: &[String]) -> Result<u8, String> {
     if let Some(extra) = rest.first() {
         return Err(format!("unknown argument for check-ui-copy: {extra}"));
@@ -756,6 +786,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         "check-adr" => check_adr_command(rest),
         "check-cargo-lock" => check_cargo_lock_command(rest),
         "check-ci-lang" => check_ci_lang_command(rest),
+        "check-comments" => check_comments_command(rest),
         "check-test-layout" => check_test_layout_command(rest),
         "check-migration" => check_migration_command(rest),
         "check-ui-copy" => check_ui_copy_command(rest),

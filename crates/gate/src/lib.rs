@@ -2,6 +2,7 @@ pub mod adr;
 pub mod cargo_lock;
 pub mod ci_lang;
 pub mod cli;
+pub mod comment_guard;
 pub mod commit;
 pub mod config;
 pub mod fmt;

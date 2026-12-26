@@ -37,6 +37,11 @@ on:
         required: false
         type: boolean
         default: true
+      check_comments:
+        description: "是否执行全仓禁止代码注释门禁（pengj-templates-cli gate check-comments）"
+        required: false
+        type: boolean
+        default: true
       check_doc_lang:
         description: "是否执行模板文案语言门禁（pengj-templates-cli check-lang --dir .）"
         required: false
@@ -278,6 +283,29 @@ jobs:
           if [ "$status" -ne 0 ]; then
             {
               echo "## 代码语言守卫报了违规"
+              echo ""
+              echo '```'
+              printf '%s\n' "$output"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      - name: 校验禁止代码注释（gate check-comments）
+        if: inputs.check_comments && steps.changes.outputs.code_changed == 'true'
+        run: |
+          if ! pengj-templates-cli gate --help 2>/dev/null | grep -q 'check-comments'; then
+            echo "[gate] pengj-templates-cli does not support check-comments yet; skipping during transition."
+            exit 0
+          fi
+          set +e
+          output=$(pengj-templates-cli gate check-comments 2>&1)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## 检测到禁止的代码注释"
               echo ""
               echo '```'
               printf '%s\n' "$output"

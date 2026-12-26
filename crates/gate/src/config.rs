@@ -337,7 +337,8 @@ fn expected_kind(key: &str) -> Option<ValueKind> {
         | "ui_copy.extra_forbidden"
         | "ui_copy.allow_patterns"
         | "ui_copy.allow_files"
-        | "ui_copy.disabled_rules" => Some(ValueKind::List),
+        | "ui_copy.disabled_rules"
+        | "comment.allow_files" => Some(ValueKind::List),
         _ => None,
     }
 }
@@ -530,5 +531,26 @@ disabled_rules = ["dev-placeholder"]
         assert!(parse("[ui_copy]\nallow_patterns = true\n").is_err());
         assert!(parse("[ui_copy]\nallow_files = 42\n").is_err());
         assert!(parse("[ui_copy]\ndisabled_rules = \"doc-id\"\n").is_err());
+    }
+
+    #[test]
+    fn comment_section_parses_allow_files_and_rejects_non_list() {
+        let cfg = parse(
+            r#"
+[project]
+disabled = ["comment-guard"]
+
+[comment]
+allow_files = ["crates/gen/", "fixtures/sample.rs"]
+"#,
+        )
+        .unwrap();
+        assert!(cfg.is_disabled("comment-guard"));
+        assert_eq!(
+            cfg.list("comment.allow_files").unwrap(),
+            ["crates/gen/", "fixtures/sample.rs"]
+        );
+        assert!(parse("[comment]\nallow_files = \"crates/gen/\"\n").is_err());
+        assert!(parse("[comment]\nallow_files = 123\n").is_err());
     }
 }

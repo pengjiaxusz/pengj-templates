@@ -282,6 +282,14 @@ pub fn skip_commands_requested() -> bool {
         .unwrap_or(false)
 }
 
+pub fn check_comments(dir: &Path, config: &crate::config::Config) -> Result<u8, String> {
+    if config.is_disabled("comment-guard") {
+        return Ok(0);
+    }
+    println!("[gate] pre-push: comment-guard");
+    crate::comment_guard::check(dir, config)
+}
+
 pub fn run_commands(commands: &[String]) -> Result<u8, String> {
     for command in commands {
         let mut parts = command.split_whitespace();
@@ -492,6 +500,26 @@ refs/heads/b\t2222\trefs/heads/b\t3333
         );
 
         assert!(changed_files_for_refs(&dir, &[]).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn check_comments_runs_when_enabled_and_skips_when_disabled() {
+        let dir = std::env::temp_dir().join(format!(
+            "pengj-gate-prepush-comments-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).expect("mkdir");
+        std::fs::write(dir.join("src/lib.rs"), "// forbidden\nfn f() {}\n").expect("write");
+
+        let enabled = crate::config::parse("mode = \"chinese\"\n").expect("parse");
+        assert_eq!(check_comments(&dir, &enabled).expect("check"), 1);
+
+        let disabled =
+            crate::config::parse("[project]\ndisabled = [\"comment-guard\"]\n").expect("parse");
+        assert_eq!(check_comments(&dir, &disabled).expect("check"), 0);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
