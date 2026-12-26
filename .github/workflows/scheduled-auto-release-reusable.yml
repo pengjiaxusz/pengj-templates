@@ -50,7 +50,7 @@ on:
         description: "本次运行结束后是否自链式调度下一次固定周期检查"
         required: false
         type: boolean
-        default: true
+        default: false
       interval_seconds:
         description: "自链式调度间隔秒数（默认 1800 = 30 分钟）"
         required: false
@@ -221,7 +221,7 @@ jobs:
             --keep-failures 3
 
       - name: 自链式调度下一次检查
-        if: always() && github.event_name != 'repository_dispatch' && (github.event_name != 'workflow_dispatch' || inputs.chain != false)
+        if: always() && github.event_name != 'repository_dispatch' && inputs.chain == true
         shell: bash
         env:
           PROXY_REPO: ${{ github.repository }}
@@ -230,7 +230,7 @@ jobs:
           TARGET_REPO: ${{ inputs.target_repo || secrets.TARGET_REPO || github.repository }}
           DEFAULT_REF: ${{ github.event.repository.default_branch || 'main' }}
           PAUSED: ${{ inputs.paused }}
-          CHAIN_ENABLED: ${{ inputs.chain }}
+          CHAIN_ENABLED: ${{ inputs.chain == true && 'true' || 'false' }}
           INTERVAL_SECONDS: ${{ inputs.interval_seconds || '1800' }}
           WORKFLOW_FILE: ${{ inputs.workflow_file }}
         run: |

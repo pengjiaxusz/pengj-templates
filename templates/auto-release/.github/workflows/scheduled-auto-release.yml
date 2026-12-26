@@ -29,7 +29,7 @@ on:
         description: "{% if options["repo_lang"] | default("zh") == "en" %}Chain the next fixed-cadence check after this run completes{% else %}本次运行结束后是否自链式调度下一次固定周期检查{% endif %}"
         required: false
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -53,7 +53,7 @@ jobs:
       force: {% raw %}${{ inputs.force || false }}{% endraw %}
       dry_run: {% raw %}${{ inputs.dry_run || false }}{% endraw %}
       delay_seconds: {% raw %}${{ inputs.delay_seconds || '0' }}{% endraw %}
-      chain: {% raw %}${{ inputs.chain == true || (github.event_name != 'workflow_dispatch' && github.event_name != 'repository_dispatch') }}{% endraw %}
+      chain: {% raw %}${{ inputs.chain == true }}{% endraw %}
       interval_seconds: {% raw %}${{ vars.AUTO_RELEASE_INTERVAL_SECONDS || '1800' }}{% endraw %}
       paused: {% raw %}${{ vars.AUTO_RELEASE_PAUSED == 'true' }}{% endraw %}
       ci_full_green_sha: {% raw %}${{ vars.CI_FULL_GREEN_SHA || '' }}{% endraw %}

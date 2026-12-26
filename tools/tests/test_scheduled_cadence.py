@@ -235,8 +235,24 @@ class TestScheduledCadence(unittest.TestCase):
             rc = sc.main(["chain", "--workflow", "scheduled-auto-release.yml"])
         self.assertEqual(rc, 0)
         self.assertEqual(len(captured), 2)
-        self.assertTrue(captured[1]["chain_enabled"])
+        self.assertFalse(captured[1]["chain_enabled"])
         self.assertFalse(captured[1]["paused"])
+
+        for val in ("true", "1", "yes"):
+            env_true = {
+                "PROXY_REPO": "org/app",
+                "PROXY_TOKEN": "tok",
+                "TARGET_REPO": "org/app",
+                "CHAIN_ENABLED": val,
+            }
+            with (
+                mock.patch.dict(os.environ, env_true, clear=True),
+                mock.patch.object(sc, "dispatch_next_run", side_effect=fake_dispatch),
+            ):
+                rc = sc.main(["chain", "--workflow", "scheduled-auto-release.yml"])
+            self.assertEqual(rc, 0)
+            self.assertTrue(captured[-1]["chain_enabled"])
+            self.assertFalse(captured[-1]["paused"])
 
     def test_dispatch_next_run_logs_fallback_on_error(self) -> None:
         def fake_req(method: str, path: str, token: str, payload=None):
