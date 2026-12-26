@@ -1,46 +1,31 @@
-//! `setup` 子命令的真实工具安装与子模块拉齐执行实现。
-//!
-//! 所有外部命令、环境变量、免密 `sudo` 探测与文件读写均通过 [`SetupEnv`] 接缝执行，
-//! 保证 100% 离线可测且全程零交互阻塞。
-
 use std::path::{Path, PathBuf};
 
 use crate::doctor::is_just_version_supported;
 use crate::i18n_audit::Lang;
 use crate::setup::{CommandOutput, CommandSpec, SetupEnv, SetupOs, SetupStatus, SetupStep};
 
-/// `bque` 官方 Linux/macOS 安装脚本地址
 const BQUE_INSTALL_SH_URL: &str =
     "https://github.com/pengjiaxusz/bque/releases/latest/download/install.sh";
 
-/// `bque` 官方 Windows 安装脚本地址
 const BQUE_INSTALL_PS1_URL: &str =
     "https://github.com/pengjiaxusz/bque/releases/latest/download/install.ps1";
 
-/// `gh`（GitHub CLI）官方 Releases 最新版本跳转地址
 const GH_RELEASES_LATEST_URL: &str = "https://github.com/cli/cli/releases/latest";
 
-/// `just` 官方 Unix 安装脚本地址
 const JUST_INSTALL_SH_URL: &str = "https://just.systems/install.sh";
 
-/// `rustup` 官方 Unix 安装脚本地址
 const RUSTUP_INSTALL_SH_URL: &str = "https://sh.rustup.rs";
 
-/// `cargo-nextest` 官方 0.9 系列预编译归档地址（绝不走 `cargo install` 源码编译）
 const NEXTEST_LINUX_X86_64_URL: &str = "https://get.nexte.st/0.9/linux";
 const NEXTEST_LINUX_ARM64_URL: &str = "https://get.nexte.st/0.9/linux-arm";
 const NEXTEST_MACOS_URL: &str = "https://get.nexte.st/0.9/mac";
 const NEXTEST_WINDOWS_URL: &str = "https://get.nexte.st/0.9/windows";
 
-/// `cargo-hakari` 官方预编译归档地址（绝不走 `cargo install` 源码编译）
 const HAKARI_LINUX_X86_64_URL: &str = "https://github.com/guppy-rs/guppy/releases/download/cargo-hakari-0.9.39/cargo-hakari-0.9.39-x86_64-unknown-linux-gnu.tar.gz";
 const HAKARI_LINUX_ARM64_URL: &str = "https://github.com/guppy-rs/guppy/releases/download/cargo-hakari-0.9.39/cargo-hakari-0.9.39-aarch64-unknown-linux-gnu.tar.gz";
 const HAKARI_MACOS_URL: &str = "https://github.com/guppy-rs/guppy/releases/download/cargo-hakari-0.9.39/cargo-hakari-0.9.39-universal-apple-darwin.tar.gz";
 const HAKARI_WINDOWS_URL: &str = "https://github.com/guppy-rs/guppy/releases/download/cargo-hakari-0.9.39/cargo-hakari-0.9.39-x86_64-pc-windows-msvc.zip";
 
-/// 当环境变量 `GITHUB_PATH` 存在时，幂等追加工具目录到 `GITHUB_PATH` 文件（不重复写入）。
-///
-/// 返回 `Ok(true)` 表示本次实际追加了新目录，`Ok(false)` 表示未设置 `GITHUB_PATH` 或该目录已存在。
 pub(crate) fn append_github_path(env: &dyn SetupEnv, dir: &str) -> std::io::Result<bool> {
     let dir_trimmed = dir.trim();
     if dir_trimmed.is_empty() {
@@ -78,7 +63,6 @@ pub(crate) fn append_github_path(env: &dyn SetupEnv, dir: &str) -> std::io::Resu
     Ok(true)
 }
 
-/// 执行 `submodules` 步骤：检测 `.gitmodules` 存在且有未初始化子模块时递归初始化，否则跳过。
 pub(crate) fn execute_submodules(root: &Path, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     let has_gitmodules = env
         .read_file(&root.join(".gitmodules"))
@@ -199,7 +183,6 @@ pub(crate) fn execute_submodules(root: &Path, env: &dyn SetupEnv, lang: Lang) ->
     }
 }
 
-/// 执行 `just` 步骤：Unix 优先免 `sudo` 安装到用户目录 `~/.local/bin`，Windows 走 `winget` 或明确指引。
 pub(crate) fn execute_just(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     if let Some(ver) = env.probe_command_version("just", &["--version"]) {
         let trimmed = ver.strip_prefix("just ").unwrap_or(&ver).trim();
@@ -224,7 +207,6 @@ pub(crate) fn execute_just(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     }
 }
 
-/// 返回用户目录下可执行的临时目录路径，避免受限沙盒 `/tmp` 挂载 `noexec` 导致安装脚本失败。
 fn unix_exec_tmpdir_prefix(env: &dyn SetupEnv) -> String {
     let dir = if let Some(xdg) = env
         .env_var("XDG_CACHE_HOME")
@@ -394,7 +376,6 @@ fn execute_just_windows(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     }
 }
 
-/// 执行 `pwsh` 步骤：仅 Windows 启用 `just` 层且缺失时尝试通过 `winget` 安装，无 `winget` 则优雅报错。
 pub(crate) fn execute_pwsh(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     if let Some(ver) = env.probe_command_version("pwsh", &["--version"]) {
         return SetupStep {
@@ -495,8 +476,6 @@ pub(crate) fn execute_pwsh(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     }
 }
 
-/// 执行 `gh` 步骤：探测 `gh --version`；Unix 从官方 GitHub CLI releases 下载预编译包至 `~/.local/bin/gh`，
-/// Windows 走 `winget install GitHub.cli`，完成后幂等追加到 `GITHUB_PATH`。
 pub(crate) fn execute_gh(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     if let Some(ver) = env.probe_command_version("gh", &["--version"]) {
         let trimmed = ver.strip_prefix("gh version ").unwrap_or(&ver).trim();
@@ -683,7 +662,6 @@ fn execute_gh_windows(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     }
 }
 
-/// 执行 `bque` 步骤：Unix 走官方 `install.sh`（musl 静态包），Windows 走官方 `install.ps1`，装后追加 `GITHUB_PATH`。
 pub(crate) fn execute_bque(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     if let Some(ver) = env.probe_command_version("bque", &["--version"]) {
         return SetupStep {
@@ -820,8 +798,6 @@ pub(crate) fn execute_bque(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     }
 }
 
-/// 执行 `rust` 步骤：缺失 `rustup`/`cargo` 时执行非交互安装；若存在 `rust-toolchain.toml`，
-/// 调用 `rustup show active-toolchain` 触发按声明同步 channel/components。
 pub(crate) fn execute_rust(root: &Path, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     let has_rustup = env
         .probe_command_version("rustup", &["--version"])
@@ -1020,7 +996,6 @@ pub(crate) fn execute_rust(root: &Path, env: &dyn SetupEnv, lang: Lang) -> Setup
     }
 }
 
-/// 根据目标平台与架构推导 `cargo-nextest` 官方 0.9 系列预编译归档地址。
 pub(crate) fn nextest_archive_url(os: SetupOs, env: &dyn SetupEnv) -> &'static str {
     match os {
         SetupOs::Linux => {
@@ -1037,8 +1012,6 @@ pub(crate) fn nextest_archive_url(os: SetupOs, env: &dyn SetupEnv) -> &'static s
     }
 }
 
-/// 执行 `nextest` 步骤：下载官方 0.9 系列预编译归档并解压到 Cargo bin 目录（绝不走 `cargo install` 源码编译），
-/// 完成后幂等追加该目录到 `GITHUB_PATH`。
 pub(crate) fn execute_nextest(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     if let Some(ver) = env.probe_command_version("cargo-nextest", &["--version"]) {
         let trimmed = ver.strip_prefix("cargo-nextest ").unwrap_or(&ver).trim();
@@ -1193,7 +1166,6 @@ pub(crate) fn execute_nextest(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> Se
     }
 }
 
-/// 根据目标平台与架构推导 `cargo-hakari` 官方预编译归档地址。
 pub(crate) fn hakari_archive_url(os: SetupOs, env: &dyn SetupEnv) -> &'static str {
     match os {
         SetupOs::Linux => {
@@ -1210,8 +1182,6 @@ pub(crate) fn hakari_archive_url(os: SetupOs, env: &dyn SetupEnv) -> &'static st
     }
 }
 
-/// 执行 `hakari` 步骤：下载官方预编译归档并解压到 Cargo bin 目录（不走源码编译），
-/// 完成后幂等追加该目录到 `GITHUB_PATH`。
 pub(crate) fn execute_hakari(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     if let Some(ver) = env.probe_command_version("cargo-hakari", &["--version"]) {
         let trimmed = ver.strip_prefix("cargo-hakari ").unwrap_or(&ver).trim();
@@ -1256,8 +1226,9 @@ pub(crate) fn execute_hakari(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> Set
                         status: SetupStatus::Installed,
                         summary: match lang {
                             Lang::Zh => "已通过官方预编译包安装 cargo-hakari".to_string(),
-                            Lang::En => "installed cargo-hakari via official prebuilt archive"
-                                .to_string(),
+                            Lang::En => {
+                                "installed cargo-hakari via official prebuilt archive".to_string()
+                            }
                         },
                         detail: Some(join_detail(
                             match lang {
@@ -1328,8 +1299,9 @@ pub(crate) fn execute_hakari(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> Set
                         status: SetupStatus::Installed,
                         summary: match lang {
                             Lang::Zh => "已通过官方预编译包安装 cargo-hakari".to_string(),
-                            Lang::En => "installed cargo-hakari via official prebuilt archive"
-                                .to_string(),
+                            Lang::En => {
+                                "installed cargo-hakari via official prebuilt archive".to_string()
+                            }
                         },
                         detail: Some(join_detail(
                             match lang {
@@ -1366,7 +1338,6 @@ pub(crate) fn execute_hakari(os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> Set
     }
 }
 
-/// 受支持的 Linux 系统包管理器
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LinuxPkgManager {
     Apt,
@@ -1404,8 +1375,6 @@ impl LinuxPkgManager {
     }
 }
 
-/// 执行 `lld` 步骤（Linux + `use_lld`）：先探测免密 `sudo -n`，具备权限时自动识别包管理器静默安装，
-/// 无免密权限时绝不卡密码输入，返回 `Failed` 并在 `remedy` 给出明确单行安装命令。
 pub(crate) fn execute_lld(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
     if let Some(ver) = env.probe_command_version("ld.lld", &["--version"]) {
         return SetupStep {
@@ -1552,10 +1521,6 @@ pub(crate) fn execute_lld(env: &dyn SetupEnv, lang: Lang) -> SetupStep {
         remedy: None,
     }
 }
-
-// ---------------------------------------------------------------------------
-// 路径推导与格式化辅助函数
-// ---------------------------------------------------------------------------
 
 fn unix_local_bin_dir(env: &dyn SetupEnv) -> String {
     match env.home_dir() {
@@ -1903,7 +1868,6 @@ mod tests {
         assert_eq!(cmds[1].program, "sh");
         assert!(cmds[1].args[1].contains(BQUE_INSTALL_SH_URL));
 
-        // 两个工具都装到 /home/demo/.local/bin，GITHUB_PATH 中应只写入一次
         let gh_content = env
             .read_virtual_file(&gh_path)
             .expect("应已写入 GITHUB_PATH");
@@ -2118,7 +2082,6 @@ mod tests {
         let dir = temp_dir("lld-sudo-pm");
         write_manifest(&dir, &["common", "rust"], BTreeMap::new());
 
-        // 1. apt-get
         let env_apt = FakeSetupEnv::new(SetupOs::Linux)
             .with_command("rustup", "rustup 1.28.1")
             .with_command("cargo", "cargo 1.85.0")
@@ -2148,7 +2111,6 @@ mod tests {
             vec!["-n", "apt-get", "install", "-y", "lld"]
         );
 
-        // 2. dnf
         let env_dnf = FakeSetupEnv::new(SetupOs::Linux)
             .with_command("rustup", "rustup 1.28.1")
             .with_command("cargo", "cargo 1.85.0")
@@ -2173,7 +2135,6 @@ mod tests {
         assert_eq!(dnf_cmds[0].program, "sudo");
         assert_eq!(dnf_cmds[0].args, vec!["-n", "dnf", "install", "-y", "lld"]);
 
-        // 3. pacman
         let env_pacman = FakeSetupEnv::new(SetupOs::Linux)
             .with_command("rustup", "rustup 1.28.1")
             .with_command("cargo", "cargo 1.85.0")
@@ -2254,14 +2215,12 @@ mod tests {
             Some("/existing/bin\n/home/demo/.local/bin\n")
         );
 
-        // 重复追加同一目录应为幂等空操作
         assert!(!append_github_path(&env, "/home/demo/.local/bin").expect("重复追加不应报错"));
         assert_eq!(
             env.read_virtual_file(&gh_path).as_deref(),
             Some("/existing/bin\n/home/demo/.local/bin\n")
         );
 
-        // 未设置 GITHUB_PATH 时静默跳过
         let no_gh = FakeSetupEnv::new(SetupOs::Linux);
         assert!(
             !append_github_path(&no_gh, "/home/demo/.local/bin").expect("未设置时应返回 false")
@@ -2320,7 +2279,6 @@ mod tests {
             }
         }
 
-        // 中文模式应包含中文文案
         let env_zh = FakeSetupEnv::new(SetupOs::Linux)
             .with_command("apt-get", "apt 2.8.0")
             .with_passwordless_sudo(false)
@@ -2345,7 +2303,6 @@ mod tests {
 
     #[test]
     fn nextest按平台与架构下载0_9预编译包并幂等写入github_path() {
-        // 1. Linux x86_64
         let gh_x64 = PathBuf::from("/tmp/nextest-gh-x64");
         let env_x64 = FakeSetupEnv::new(SetupOs::Linux)
             .with_command("uname", "x86_64")
@@ -2364,7 +2321,6 @@ mod tests {
             Some("/home/demo/.cargo/bin\n")
         );
 
-        // 2. Linux aarch64
         let env_arm = FakeSetupEnv::new(SetupOs::Linux).with_command("uname", "aarch64");
         let step_arm = execute_nextest(SetupOs::Linux, &env_arm, Lang::En);
         assert_eq!(step_arm.status, SetupStatus::Installed);
@@ -2374,7 +2330,6 @@ mod tests {
         assert_eq!(cmds_arm.len(), 1);
         assert!(cmds_arm[0].args[1].contains(NEXTEST_LINUX_ARM64_URL));
 
-        // 3. macOS
         let env_mac = FakeSetupEnv::new(SetupOs::MacOs);
         let step_mac = execute_nextest(SetupOs::MacOs, &env_mac, Lang::En);
         assert_eq!(step_mac.status, SetupStatus::Installed);
@@ -2383,7 +2338,6 @@ mod tests {
         assert_eq!(cmds_mac.len(), 1);
         assert!(cmds_mac[0].args[1].contains(NEXTEST_MACOS_URL));
 
-        // 4. Windows（PowerShell 下载 zip 解压到 %USERPROFILE%\\.cargo\\bin 并写入 GITHUB_PATH）
         let gh_win = PathBuf::from(r"C:\Temp\nextest_gh_path");
         let env_win = FakeSetupEnv::new(SetupOs::Windows)
             .with_command("pwsh", "PowerShell 7.4.6")
@@ -2413,7 +2367,6 @@ mod tests {
             Some("C:\\Users\\demo\\.cargo\\bin\n")
         );
 
-        // 5. 已安装时幂等跳过且不执行任何外部命令
         let env_skip =
             FakeSetupEnv::new(SetupOs::Linux).with_command("cargo-nextest", "cargo-nextest 0.9.95");
         let step_skip = execute_nextest(SetupOs::Linux, &env_skip, Lang::Zh);

@@ -1,14 +1,3 @@
-//! 跨仓依赖迁移文档与下游水位线双端门禁（纯 Rust，零第三方依赖）。
-//!
-//! 覆盖两条独立但互补的规则：
-//! 1. **上游必写迁移文档**：当 `.pengj-templates/gate.toml` 配置了 `[migration]`
-//!    的 `watch_paths` 且本次变更命中监控路径时，强制要求同步新增/修改 `doc_dir`
-//!    下的迁移账本条目（`*.md`），或在提交说明 / PR 正文中显式携带
-//!    `[skip-migration: <具体理由>]`。未配置 `watch_paths` 时零侵入跳过。
-//! 2. **下游水位线同步推进**：当仓库存在 `.pengj-templates/migrations.toml` 且本次
-//!    变更修改了已登记的 `submodule`、`cargo-git` 或 `release-pin` 依赖引用时，
-//!    强制要求同步推进对应上游的 `last_migrated_ref`。无配置文件时零侵入跳过。
-
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -16,36 +5,31 @@ use crate::config::Config;
 use crate::git;
 use crate::prepush::PushRef;
 
-/// 默认上游迁移账本目录。
 pub const DEFAULT_DOC_DIR: &str = "docs/migrations";
 
-/// 下游迁移水位线配置文件相对路径。
 pub const WATERMARK_FILE: &str = ".pengj-templates/migrations.toml";
 
-/// CI / 外部调用传入 PR 正文的环境变量名（主名称）。
 pub const PR_BODY_ENV: &str = "PENGJ_GATE_PR_BODY";
 
-/// CI 兼容传入 PR 正文的回退环境变量名。
 pub const FALLBACK_PR_BODY_ENV: &str = "PR_BODY";
 
-/// CI 传入比较基线提交的环境变量名。
 pub const GATE_BASE_ENV: &str = "GATE_BASE";
 
-/// 尝试作为默认基线的候选分支引用，与 `commit` 模块保持一致。
-const BASE_CANDIDATES: [&str; 5] = ["origin/HEAD", "origin/main", "origin/master", "main", "master"];
+const BASE_CANDIDATES: [&str; 5] = [
+    "origin/HEAD",
+    "origin/main",
+    "origin/master",
+    "main",
+    "master",
+];
 
-/// 迁移门禁检查参数。
 #[derive(Debug, Clone, Default)]
 pub struct CheckOptions {
-    /// 比较基线提交（省略时按环境变量或默认分支自动探测）。
     pub base: Option<String>,
-    /// 目标提交（省略时默认 `HEAD`）。
     pub head: Option<String>,
-    /// 可选 PR 正文，用于检测 `[skip-migration: <具体理由>]` 豁免标记。
     pub pr_body: Option<String>,
 }
 
-/// 下游依赖接入类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpstreamKind {
     Submodule,
@@ -54,7 +38,6 @@ pub enum UpstreamKind {
 }
 
 impl UpstreamKind {
-    /// 解析 `migrations.toml` 中的 `kind` 字段。
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "submodule" => Some(Self::Submodule),
@@ -64,7 +47,6 @@ impl UpstreamKind {
         }
     }
 
-    /// 返回标准字符串表示。
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Submodule => "submodule",
@@ -74,13 +56,10 @@ impl UpstreamKind {
     }
 }
 
-/// 迁移目录中排除校验与计数判断的辅助文档文件名。
 const IGNORED_DOC_FILENAMES: [&str; 3] = ["README.md", "TEMPLATE.md", "INDEX.md"];
 
-/// 允许的迁移文档 `kind` 封闭枚举值。
 const VALID_MIGRATION_KINDS: [&str; 3] = ["breaking", "new-system", "deprecation"];
 
-/// `.pengj-templates/migrations.toml` 中的单个 `[[upstream]]` 记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpstreamEntry {
     pub name: String,
@@ -94,7 +73,6 @@ pub struct UpstreamEntry {
     pub dismissed_ids: Vec<String>,
 }
 
-/// 依赖已变更但未同步推进 `last_migrated_ref` 的上游告警条目。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaleUpstream {
     pub name: String,
@@ -106,14 +84,12 @@ pub struct StaleUpstream {
     pub last_migrated_ref: String,
 }
 
-/// 校验失败的上游迁移文档记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidMigrationDoc {
     pub path: String,
     pub errors: Vec<String>,
 }
 
-/// 下游 `applied_ids` 与 `dismissed_ids` 存在重叠 ID 的冲突记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OverlappingIds {
     pub name: String,
@@ -121,29 +97,19 @@ pub struct OverlappingIds {
     pub ids: Vec<String>,
 }
 
-/// 迁移门禁结构化检查结果。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MigrationReport {
-    /// 是否跳过检查（未配置、已禁用或无有效比较范围）。
     pub skipped: bool,
-    /// 检查范围说明（如 `<base>..<head>`）。
     pub range: String,
-    /// 上游账本目录。
     pub doc_dir: String,
-    /// 若上游通过 `[skip-migration: <理由>]` 豁免，记录其理由。
     pub upstream_exempt_reason: Option<String>,
-    /// 命中上游监控路径但缺少迁移文档且无豁免的文件列表。
     pub upstream_missing_files: Vec<String>,
-    /// 本次新增/修改但不符合命名或 Frontmatter 契约的上游迁移文档。
     pub upstream_invalid_docs: Vec<InvalidMigrationDoc>,
-    /// 依赖引用已变动但未同步推进 `last_migrated_ref` 的下游上游列表。
     pub downstream_stale_upstreams: Vec<StaleUpstream>,
-    /// `applied_ids` 与 `dismissed_ids` 存在交集的下游上游列表。
     pub downstream_overlapping_ids: Vec<OverlappingIds>,
 }
 
 impl MigrationReport {
-    /// 是否存在任何门禁违规。
     pub fn has_violations(&self) -> bool {
         !self.upstream_missing_files.is_empty()
             || !self.upstream_invalid_docs.is_empty()
@@ -152,9 +118,6 @@ impl MigrationReport {
     }
 }
 
-/// 从任意文本（PR 正文或提交说明）中提取合法的 `[skip-migration: <具体理由>]`。
-///
-/// 大小写不敏感匹配标记前缀，但理由去除首尾空白后必须非空，空理由一律拒绝。
 pub fn extract_skip_reason(text: &str) -> Option<String> {
     const PREFIX: &str = "[skip-migration:";
     let lower = text.to_ascii_lowercase();
@@ -173,7 +136,6 @@ pub fn extract_skip_reason(text: &str) -> Option<String> {
     None
 }
 
-/// 规范化相对路径：统一斜杠为 `/`，去掉前导 `./`。
 fn normalize_path(raw: &str) -> String {
     let replaced = raw.replace('\\', "/");
     let mut s = replaced.trim();
@@ -183,14 +145,6 @@ fn normalize_path(raw: &str) -> String {
     s.to_string()
 }
 
-/// 纯 Rust glob 路径匹配器（支持 `**/`、`**`、`*`、`?`）。
-///
-/// 采用二维动态规划避免回溯爆炸，语义与服务端工作流保持一致：
-/// - `**/` 匹配零个或多个路径段；
-/// - `**` 匹配任意字符（含 `/`）；
-/// - `*` 匹配单个路径段内任意字符（不含 `/`）；
-/// - `?` 匹配除 `/` 外的单个字符；
-/// - 末尾为 `/` 的模式等价于追加 `**`。
 pub fn glob_matches(pattern: &str, path: &str) -> bool {
     let mut pat_str = normalize_path(pattern);
     if pat_str.ends_with('/') {
@@ -215,7 +169,6 @@ pub fn glob_matches(pattern: &str, path: &str) -> bool {
 
         for j in (0..=n).rev() {
             if is_double_star_slash {
-                // 零段匹配，或消耗至下一个 `/` 后继续在当前 `**/` 处匹配。
                 let zero_seg = dp[i + 3][j];
                 let one_or_more = if j < n {
                     s[j..]
@@ -242,7 +195,6 @@ pub fn glob_matches(pattern: &str, path: &str) -> bool {
     dp[0][0]
 }
 
-/// 剥离 TOML 行内注释（保留双引号/单引号字符串内部的 `#`）。
 fn strip_toml_comment(line: &str) -> &str {
     let mut in_double = false;
     let mut in_single = false;
@@ -263,7 +215,6 @@ fn strip_toml_comment(line: &str) -> &str {
     line
 }
 
-/// 解析 TOML 双引号或单引号字符串字面量。
 fn parse_toml_string(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if let Some(body) = trimmed
@@ -290,7 +241,6 @@ fn parse_toml_string(raw: &str) -> Option<String> {
     Some(out)
 }
 
-/// 统计一行（已去注释）中引号外的方括号深度变化，用于跳过多行数组字段。
 fn bracket_delta(line: &str) -> i32 {
     let mut delta = 0i32;
     let mut in_double = false;
@@ -371,7 +321,6 @@ impl RawUpstream {
     }
 }
 
-/// 去空白、保序去重 ID 列表。
 fn normalize_id_vec(ids: Vec<String>) -> Vec<String> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -387,7 +336,6 @@ fn normalize_id_vec(ids: Vec<String>) -> Vec<String> {
     out
 }
 
-/// 计算 `applied_ids` 与 `dismissed_ids` 的排序交集。
 pub fn overlapping_ids(applied_ids: &[String], dismissed_ids: &[String]) -> Vec<String> {
     let applied: BTreeSet<&str> = applied_ids
         .iter()
@@ -405,7 +353,6 @@ pub fn overlapping_ids(applied_ids: &[String], dismissed_ids: &[String]) -> Vec<
         .collect()
 }
 
-/// 解析 TOML 字符串数组字面量 `[ "a", "b", ]`（允许跨行注释已剥离后的拼接文本）。
 fn parse_toml_string_array(raw: &str) -> Result<Vec<String>, String> {
     let trimmed = raw.trim();
     let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
@@ -442,8 +389,9 @@ fn parse_toml_string_array(raw: &str) -> Result<Vec<String>, String> {
             ',' if !in_double && !in_single => {
                 let elem = current.trim();
                 if !elem.is_empty() {
-                    let parsed = parse_toml_string(elem)
-                        .ok_or_else(|| format!("array element must be a quoted string: `{elem}`"))?;
+                    let parsed = parse_toml_string(elem).ok_or_else(|| {
+                        format!("array element must be a quoted string: `{elem}`")
+                    })?;
                     items.push(parsed);
                 }
                 current.clear();
@@ -460,9 +408,6 @@ fn parse_toml_string_array(raw: &str) -> Result<Vec<String>, String> {
     Ok(items)
 }
 
-/// 解析 `.pengj-templates/migrations.toml` 中的全部 `[[upstream]]` 表项。
-///
-/// 仅依赖标准库，解析 `applied_ids`、`dismissed_ids`（兼容单行与多行数组）并跳过未知数组字段。
 pub fn parse_migrations_toml(text: &str) -> Result<Vec<UpstreamEntry>, String> {
     let mut entries = Vec::new();
     let mut current: Option<RawUpstream> = None;
@@ -587,7 +532,6 @@ pub fn parse_migrations_toml(text: &str) -> Result<Vec<UpstreamEntry>, String> {
     Ok(entries)
 }
 
-/// 判断给定相对路径是否为 `doc_dir` 下的有效迁移文档（排除 README/TEMPLATE/INDEX）。
 pub fn is_migration_doc_path(file: &str, doc_prefix: &str) -> bool {
     let norm = normalize_path(file);
     if !norm.starts_with(doc_prefix) {
@@ -600,13 +544,11 @@ pub fn is_migration_doc_path(file: &str, doc_prefix: &str) -> bool {
     name.ends_with(".md") && !IGNORED_DOC_FILENAMES.contains(&name)
 }
 
-/// 判断文件名是否符合 `YYYY-MM-DD-<lowercase-slug>.md`。
 pub fn is_valid_migration_filename(name: &str) -> bool {
     let Some(stem) = name.strip_suffix(".md") else {
         return false;
     };
     let bytes = stem.as_bytes();
-    // 最短形如 `2026-12-20-a`（12 字节）
     if bytes.len() < 12 {
         return false;
     }
@@ -682,7 +624,6 @@ fn parse_yaml_inline_list(raw: &str) -> Vec<String> {
     items
 }
 
-/// 拆分 YAML 键值行（仅支持顶层 `key: value`）。
 fn split_yaml_kv(line: &str) -> Option<(&str, &str)> {
     if line.starts_with(' ') || line.starts_with('\t') {
         return None;
@@ -699,7 +640,6 @@ fn split_yaml_kv(line: &str) -> Option<(&str, &str)> {
     Some((key, v.trim()))
 }
 
-/// 纯 Rust 解析 Markdown 开头的 `---` YAML Frontmatter 块。
 fn parse_yaml_frontmatter(markdown: &str) -> Option<Vec<(String, FrontmatterValue)>> {
     let normalized = markdown.replace("\r\n", "\n");
     let rest = normalized.strip_prefix("---\n")?;
@@ -808,7 +748,6 @@ fn find_frontmatter_field<'a>(
     fields.iter().find(|(k, _)| k == name).map(|(_, v)| v)
 }
 
-/// 校验单个上游迁移文档的文件名与 YAML Frontmatter 强契约。
 pub fn validate_migration_doc(path: &str, content: &str) -> Vec<String> {
     let mut errors = Vec::new();
     let norm = normalize_path(path);
@@ -838,12 +777,12 @@ pub fn validate_migration_doc(path: &str, content: &str) -> Vec<String> {
                 ));
             }
         }
-        _ => errors.push("frontmatter field `id` is required and must be a non-empty string".to_string()),
+        _ => errors
+            .push("frontmatter field `id` is required and must be a non-empty string".to_string()),
     }
 
     match find_frontmatter_field(&fields, "kind") {
-        Some(FrontmatterValue::Scalar(kind))
-            if VALID_MIGRATION_KINDS.contains(&kind.trim()) => {}
+        Some(FrontmatterValue::Scalar(kind)) if VALID_MIGRATION_KINDS.contains(&kind.trim()) => {}
         _ => errors.push(format!(
             "frontmatter field `kind` must be one of: {}",
             VALID_MIGRATION_KINDS.join(" | ")
@@ -853,12 +792,16 @@ pub fn validate_migration_doc(path: &str, content: &str) -> Vec<String> {
     match find_frontmatter_field(&fields, "crates") {
         Some(FrontmatterValue::List(items))
             if !items.is_empty() && items.iter().all(|s| !s.trim().is_empty()) => {}
-        _ => errors.push("frontmatter field `crates` is required and must be a non-empty list".to_string()),
+        _ => errors.push(
+            "frontmatter field `crates` is required and must be a non-empty list".to_string(),
+        ),
     }
 
     match find_frontmatter_field(&fields, "summary") {
         Some(FrontmatterValue::Scalar(s)) if !s.trim().is_empty() => {}
-        _ => errors.push("frontmatter field `summary` is required and must be a non-empty string".to_string()),
+        _ => errors.push(
+            "frontmatter field `summary` is required and must be a non-empty string".to_string(),
+        ),
     }
 
     match find_frontmatter_field(&fields, "verification") {
@@ -872,14 +815,12 @@ pub fn validate_migration_doc(path: &str, content: &str) -> Vec<String> {
     errors
 }
 
-/// 规范化 `owner/repo` 标识（小写，去前后斜杠与 `.git` 后缀）。
 fn normalize_repo_slug(repo: &str) -> String {
     let trimmed = repo.trim().trim_matches('/');
     let without_git = trimmed.strip_suffix(".git").unwrap_or(trimmed);
     without_git.to_ascii_lowercase()
 }
 
-/// 判断给定 Git URL 是否指向目标 `owner/repo`。
 fn git_url_matches_repo(url: &str, repo_slug: &str) -> bool {
     if repo_slug.is_empty() {
         return false;
@@ -894,7 +835,6 @@ fn git_url_matches_repo(url: &str, repo_slug: &str) -> bool {
     }
 }
 
-/// 从内联表 `{ key = "val", ... }` 中提取指定字符串键值。
 fn extract_inline_string_field(body: &str, field: &str) -> Option<String> {
     let mut parts = Vec::new();
     let mut current = String::new();
@@ -951,14 +891,10 @@ fn extract_inline_string_field(body: &str, field: &str) -> Option<String> {
     None
 }
 
-/// 从 `Cargo.toml` 文本中提取指向目标 `repo` 的全部 git 引用（优先 `rev`，其次 `tag`、`branch`）。
-///
-/// 同时兼容内联表（`foo = { git = "...", rev = "..." }`）与标准子表（`[dependencies.foo]`）。
 pub fn extract_cargo_git_refs(cargo_toml: &str, repo: &str) -> Vec<String> {
     let slug = normalize_repo_slug(repo);
     let mut refs = BTreeSet::new();
 
-    // 1. 扫描所有非注释内联表 `{ ... }`（支持跨行内联表）。
     let mut cleaned = String::with_capacity(cargo_toml.len());
     for line in cargo_toml.lines() {
         cleaned.push_str(strip_toml_comment(line));
@@ -1034,7 +970,6 @@ pub fn extract_cargo_git_refs(cargo_toml: &str, repo: &str) -> Vec<String> {
         i += 1;
     }
 
-    // 2. 扫描标准 `[...dependencies.*]` 子表形式。
     let mut section_git: Option<String> = None;
     let mut section_rev: Option<String> = None;
     let mut section_tag: Option<String> = None;
@@ -1095,7 +1030,6 @@ pub fn extract_cargo_git_refs(cargo_toml: &str, repo: &str) -> Vec<String> {
     refs.into_iter().collect()
 }
 
-/// 判断水位线引用与目标引用是否一致（支持 SHA 短前缀匹配）。
 fn ref_matches(watermark: &str, actual: &str) -> bool {
     let w = watermark.trim();
     let a = actual.trim();
@@ -1114,7 +1048,6 @@ fn ref_matches(watermark: &str, actual: &str) -> bool {
     false
 }
 
-/// 查询指定 commit 下子模块路径对应的 gitlink SHA。
 fn submodule_sha_at(root: &Path, git_ref: &str, sub_path: &str) -> Option<String> {
     let out = git::probe_in(root, &["ls-tree", git_ref, "--", sub_path])?;
     for line in out.lines() {
@@ -1129,13 +1062,11 @@ fn submodule_sha_at(root: &Path, git_ref: &str, sub_path: &str) -> Option<String
     None
 }
 
-/// 读取指定 commit 下的文件内容（不存在时返回 `None`）。
 fn file_content_at(root: &Path, git_ref: &str, rel_path: &str) -> Option<String> {
     let spec = format!("{git_ref}:{rel_path}");
     git::run_in(root, &["show", &spec]).ok()
 }
 
-/// 从 `release-pin` 的 `pattern` 提取静态锚点用于零依赖匹配 diff 变更行。
 fn static_anchor_from_pattern(pattern: &str) -> String {
     let mut best = String::new();
     let mut cur = String::new();
@@ -1177,7 +1108,6 @@ fn static_anchor_from_pattern(pattern: &str) -> String {
     best.trim().to_string()
 }
 
-/// 判断字符串是否包含类似 `v0.2.0` 或 `1.2.3` 的版本号片段。
 fn contains_version_token(line: &str) -> bool {
     let bytes = line.as_bytes();
     for i in 0..bytes.len() {
@@ -1198,7 +1128,6 @@ fn contains_version_token(line: &str) -> bool {
     false
 }
 
-/// 检测 `release-pin` 条目在 `base..head` 中是否发生版本锁定变更。
 fn release_pin_changed(
     root: &Path,
     base_ref: &str,
@@ -1279,7 +1208,6 @@ fn release_pin_changed(
     None
 }
 
-/// 环境变量读取非空值。
 fn env_non_empty(name: &str) -> Option<String> {
     std::env::var(name)
         .ok()
@@ -1287,14 +1215,10 @@ fn env_non_empty(name: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// 判断 git ref 字符串是否为全零（GitHub Actions 新建/删除分支占位）。
 fn is_all_zeros(raw: &str) -> bool {
     !raw.is_empty() && raw.chars().all(|ch| ch == '0')
 }
 
-/// 解析比较基线提交。
-///
-/// 显式 `--base` 不可达时返回硬错误；自动探测失败（如仓库仅有一个初始提交）时返回 `Ok(None)`。
 fn resolve_base(root: &Path, explicit: Option<&str>) -> Result<Option<String>, String> {
     if let Some(raw) = explicit
         .map(str::trim)
@@ -1348,7 +1272,6 @@ fn resolve_base(root: &Path, explicit: Option<&str>) -> Result<Option<String>, S
     Ok(None)
 }
 
-/// 在指定仓库目录与提交范围内执行迁移门禁（返回结构化报告，不直接写 stderr）。
 pub fn evaluate_in(
     dir: &Path,
     config: &Config,
@@ -1398,7 +1321,6 @@ pub fn evaluate_in(
     let has_watermark_file =
         watermark_path.is_file() || file_content_at(&root, &head_ref, WATERMARK_FILE).is_some();
 
-    // 既未配置上游监控路径，也不存在下游水位线文件：零侵入跳过。
     if watch_paths.is_empty() && !has_watermark_file {
         return Ok(MigrationReport {
             skipped: true,
@@ -1426,7 +1348,6 @@ pub fn evaluate_in(
     )
 }
 
-/// 针对已确定的 `base_ref..head_ref` 区间执行上游 + 下游双规则评估。
 fn evaluate_range(
     root: &Path,
     base_ref: &str,
@@ -1436,7 +1357,6 @@ fn evaluate_range(
     has_watermark_file: bool,
     explicit_pr_body: Option<&str>,
 ) -> Result<MigrationReport, String> {
-    // 优先计算共同祖先，避免主干并行提交反向混入 diff 引发无关 PR 误拦截。
     let effective_base = git::probe_in(root, &["merge-base", base_ref, head_ref])
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| base_ref.to_string());
@@ -1480,7 +1400,6 @@ fn evaluate_range(
         .filter(|file| is_migration_doc_path(file, &doc_prefix))
         .collect();
 
-    // 规则 1a：无论是否命中 `watch_paths`，本次 ACMR 触及的每个迁移文档均须通过命名与 Frontmatter 强校验。
     for doc_path in &changed_acmr_docs {
         let Some(content) = file_content_at(root, head_ref, doc_path) else {
             continue;
@@ -1494,7 +1413,6 @@ fn evaluate_range(
         }
     }
 
-    // 规则 1b：上游 `[migration]` 必写迁移文档或显式 `[skip-migration: <理由>]`。
     if !watch_paths.is_empty() {
         let matched_watch: Vec<String> = changed_all
             .iter()
@@ -1531,7 +1449,6 @@ fn evaluate_range(
         }
     }
 
-    // 规则 2：下游 `.pengj-templates/migrations.toml` 水位线同步推进与账本互斥检查。
     if has_watermark_file {
         let head_toml = file_content_at(root, head_ref, WATERMARK_FILE)
             .or_else(|| std::fs::read_to_string(root.join(WATERMARK_FILE)).ok());
@@ -1559,8 +1476,7 @@ fn evaluate_range(
                     .or_else(|| {
                         base_entries.iter().find(|b| {
                             b.kind == entry.kind
-                                && normalize_repo_slug(&b.repo)
-                                    == normalize_repo_slug(&entry.repo)
+                                && normalize_repo_slug(&b.repo) == normalize_repo_slug(&entry.repo)
                         })
                     });
                 let old_watermark = old_entry.map(|b| b.last_migrated_ref.as_str());
@@ -1676,7 +1592,6 @@ fn evaluate_range(
     Ok(report)
 }
 
-/// 将迁移门禁违规输出到 stderr，并返回退出码（`0` 放行，`1` 拦截）。
 pub fn report_and_exit_code(report: &MigrationReport) -> u8 {
     if let Some(reason) = &report.upstream_exempt_reason {
         println!("[gate] migration doc check exempted via [skip-migration: {reason}]");
@@ -1764,18 +1679,15 @@ pub fn report_and_exit_code(report: &MigrationReport) -> u8 {
     1
 }
 
-/// 在指定目录执行迁移门禁并输出诊断，供 `gate check-migration` 与 `gate check` 调用。
 pub fn check_in(dir: &Path, config: &Config, options: &CheckOptions) -> Result<u8, String> {
     let report = evaluate_in(dir, config, options)?;
     Ok(report_and_exit_code(&report))
 }
 
-/// 使用默认参数（自动探测基线与环境变量中的 PR 正文）执行迁移门禁。
 pub fn check_default(dir: &Path, config: &Config) -> Result<u8, String> {
     check_in(dir, config, &CheckOptions::default())
 }
 
-/// 供 `pre-push` 钩子调用：按推送的 `PushRef` 范围逐一校验迁移门禁。
 pub fn check_for_push_refs(dir: &Path, config: &Config, refs: &[PushRef]) -> Result<u8, String> {
     if config.is_disabled("migration") {
         return Ok(0);
@@ -1817,7 +1729,6 @@ pub fn check_for_push_refs(dir: &Path, config: &Config, refs: &[PushRef]) -> Res
             let Some(fallback) = resolve_base(&root, None)? else {
                 continue;
             };
-            // 新分支取与默认主干的共同祖先，避免混入主干并行提交。
             git::probe_in(&root, &["merge-base", &fallback, &item.local_sha])
                 .filter(|s| !s.is_empty())
                 .unwrap_or(fallback)
@@ -1955,9 +1866,18 @@ tag = "v0.3.0"
 
     #[test]
     fn excludes_index_readme_template_from_migration_docs() {
-        assert!(!is_migration_doc_path("docs/migrations/README.md", "docs/migrations/"));
-        assert!(!is_migration_doc_path("docs/migrations/TEMPLATE.md", "docs/migrations/"));
-        assert!(!is_migration_doc_path("docs/migrations/INDEX.md", "docs/migrations/"));
+        assert!(!is_migration_doc_path(
+            "docs/migrations/README.md",
+            "docs/migrations/"
+        ));
+        assert!(!is_migration_doc_path(
+            "docs/migrations/TEMPLATE.md",
+            "docs/migrations/"
+        ));
+        assert!(!is_migration_doc_path(
+            "docs/migrations/INDEX.md",
+            "docs/migrations/"
+        ));
         assert!(is_migration_doc_path(
             "docs/migrations/2026-12-20-api-change.md",
             "docs/migrations/"
@@ -1981,7 +1901,9 @@ verification:
 ## Summary
 Details here.
 "#;
-        assert!(validate_migration_doc("docs/migrations/2026-12-20-api-change.md", valid).is_empty());
+        assert!(
+            validate_migration_doc("docs/migrations/2026-12-20-api-change.md", valid).is_empty()
+        );
 
         let valid_inline = r#"---
 id: 2026-12-20-inline-doc
@@ -2054,10 +1976,12 @@ dismissed_ids = [
         };
         assert_eq!(report_and_exit_code(&invalid_report), 0);
 
-        invalid_report.upstream_invalid_docs.push(InvalidMigrationDoc {
-            path: "docs/migrations/Bad.md".to_string(),
-            errors: vec!["filename invalid".to_string()],
-        });
+        invalid_report
+            .upstream_invalid_docs
+            .push(InvalidMigrationDoc {
+                path: "docs/migrations/Bad.md".to_string(),
+                errors: vec!["filename invalid".to_string()],
+            });
         assert!(invalid_report.has_violations());
         assert_eq!(report_and_exit_code(&invalid_report), 1);
 

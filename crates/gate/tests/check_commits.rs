@@ -1,14 +1,7 @@
-//! End-to-end coverage for the server-side commit check.
-//!
-//! `check_commits` is what a CI run calls: it walks a range of commits and
-//! applies the same rules the `commit-msg` hook applies. The tests drive it
-//! against a real repository so the git plumbing is exercised too.
-
 use pengj_gate::commit;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// A throwaway git repository with the gate's own configuration in place.
 struct Repo {
     dir: PathBuf,
 }
@@ -23,8 +16,6 @@ impl Repo {
         repo.git(&["init", "-q", "-b", "main"]);
         repo.git(&["config", "user.name", "gate test"]);
         repo.git(&["config", "user.email", "gate@example.com"]);
-        // The rules the generated project ships with: Chinese subjects. The
-        // wildcard keeps these language-focused tests free of scope noise.
         repo.write_config(
             "[lang]\nmode = \"chinese\"\n\n[commit]\nsubject_lang = \"zh\"\nsubject_min_han = 2\nscopes = [\"*\"]\n",
         );
@@ -60,8 +51,6 @@ impl Repo {
         self.git(&["rev-parse", "HEAD"])
     }
 
-    /// Run the check inside the repository. No global state is touched, so
-    /// the tests can run in parallel.
     fn check(&self, base: Option<&str>) -> Result<commit::CommitCheckReport, String> {
         commit::check_commits_in(&self.dir, base, None)
     }
@@ -96,7 +85,6 @@ fn accepts_a_range_of_valid_messages() {
 #[test]
 fn rejects_a_scope_when_no_whitelist_is_configured() {
     let repo = Repo::new("no-scope");
-    // 空列表与省略 key 同为 fail-closed：任何 scope 都不接受。
     repo.write_config(
         "[lang]\nmode = \"chinese\"\n\n[commit]\nsubject_lang = \"zh\"\nsubject_min_han = 2\nscopes = []\n",
     );

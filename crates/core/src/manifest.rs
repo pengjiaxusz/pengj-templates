@@ -2,15 +2,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// 统一将 manifest 相对路径键名中的反斜杠归一化为 POSIX 正斜杠，
-/// 避免 Windows 生成的清单在 Linux/macOS 下被误判为未托管文件。
 pub(crate) fn normalize_rel_path(path: &str) -> String {
     path.replace('\\', "/")
 }
 
-/// 从项目选项解析统一的仓库主语言（`repo_lang`：`zh` | `en`，默认 `zh`）。
-///
-/// 兼容存量 `manifest.json`：优先读 `repo_lang`，缺省时依次回退 `skill_lang` 与 `commit_zh`。
 pub fn resolve_repo_lang(options: &BTreeMap<String, serde_json::Value>) -> &'static str {
     if let Some(raw) = options.get("repo_lang").and_then(|v| v.as_str()) {
         return match raw.trim().to_ascii_lowercase().as_str() {
@@ -30,7 +25,6 @@ pub fn resolve_repo_lang(options: &BTreeMap<String, serde_json::Value>) -> &'sta
     "zh"
 }
 
-/// 将语言选项统一归一化为 `options.repo_lang`，并清理旧键 `skill_lang` / `commit_zh`。
 pub fn normalize_language_options(options: &mut BTreeMap<String, serde_json::Value>) {
     let lang = resolve_repo_lang(options);
     options.insert(
@@ -41,26 +35,20 @@ pub fn normalize_language_options(options: &mut BTreeMap<String, serde_json::Val
     options.remove("commit_zh");
 }
 
-/// 生成项目时写入根目录的 manifest，`update` 依赖它判断哪些文件是模板托管的
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectManifest {
     pub tool: String,
     pub version: String,
     pub project_name: String,
-    /// 实际启用的层（按合并顺序）
     pub layers: Vec<String>,
-    /// 生成时用户选定的选项（edition、use_sccache 等），update 时据此重渲染
     #[serde(default)]
     pub options: BTreeMap<String, serde_json::Value>,
     pub generated_at: String,
-    /// 相对路径 -> 生成内容的 sha256（十六进制，统一以 `/` 分隔）
     pub files: BTreeMap<String, String>,
 }
 
-/// 生成项目时写入的统一工具目录，模板产物都收在这里，根下只留必须待在根上的文件
 pub const MANIFEST_DIR: &str = ".pengj-templates";
 
-/// 引擎写入的清单路径（相对项目根）：`update` 依赖它判断哪些文件是模板托管的
 pub const MANIFEST_FILE: &str = ".pengj-templates/manifest.json";
 
 impl ProjectManifest {
@@ -87,12 +75,10 @@ impl ProjectManifest {
         Ok(())
     }
 
-    /// 返回当前项目的仓库主语言（`zh` | `en`）。
     pub fn repo_lang(&self) -> &'static str {
         resolve_repo_lang(&self.options)
     }
 
-    /// 将 `files` 中的路径键名统一归一化为 `/` 分隔
     pub fn normalize_file_keys(&mut self) {
         let normalized = std::mem::take(&mut self.files)
             .into_iter()

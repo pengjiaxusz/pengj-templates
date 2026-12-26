@@ -1,27 +1,10 @@
-//! 破坏性模板变更的投递通道
-//!
-//! 模板里凡是「改了就让存量项目按旧方式出错」的变更，光写进 CHANGELOG 是没用的：
-//! 下游项目不会有人去翻。`update` 是唯一一次必然发生的接触，所以把变更说明挂在
-//! 它上面——拿 manifest 记录的版本和当前版本一比，版本区间内的条目全部打印出来。
-//!
-//! 约定：任何 `feat!` / `BREAKING CHANGE` 的模板变更，必须在 [`MIGRATIONS`] 里补
-//! 一条，并与 CHANGELOG 的条目一一对应；否则它只到维护者为止。
-
-/// 一条迁移提示：版本 + 发生了什么 + 需要做什么。
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct MigrationNote {
-    /// 引入该变更的版本（与 CHANGELOG 的标题版本一致）
     pub version: &'static str,
-    /// 变更本身：旧行为 -> 新行为
     pub summary: &'static str,
-    /// 存量项目要做的动作；无需动作时写「无需改动」
     pub action: &'static str,
 }
 
-/// 全部迁移提示，按版本升序排列。
-///
-/// 只收录**语义反转 / 必然导致旧项目行为改变**的条目；能自动迁移的（层名别名、
-/// 技能合并）不在此列——它们由引擎直接处理，不需要人看。
 pub const MIGRATIONS: &[MigrationNote] = &[
     MigrationNote {
         version: "0.67.0",
@@ -105,15 +88,10 @@ pub const MIGRATIONS: &[MigrationNote] = &[
     },
 ];
 
-/// 当前工具的版本（crate 版本即发布版本）
 pub fn current_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// 解析 `1.2.3` / `v1.2.3` / `1.2.3-beta.1` 形式的版本号。
-///
-/// 只取前三段数字，预发布与构建元数据丢弃；任何一段不是数字时返回 `None`，
-/// 由调用方决定「版本不可比就不猜」。
 fn parse_version(raw: &str) -> Option<(u64, u64, u64)> {
     let trimmed = raw.trim();
     let trimmed = trimmed.strip_prefix('v').unwrap_or(trimmed);
@@ -129,11 +107,6 @@ fn parse_version(raw: &str) -> Option<(u64, u64, u64)> {
     Some((major, minor, patch))
 }
 
-/// 取版本区间 `(from, to]` 内的迁移提示。
-///
-/// - `to` 不可解析 -> 空（当前版本一定可解析，这属于构造错误而非运行时情况）
-/// - `from` 不可解析 -> 空：不知道从哪儿来，就不做任何断言，避免吓人一跳
-/// - `from >= to` -> 空（已是最新，或 manifest 被手工改大）
 pub fn notes_between(from: &str, to: &str) -> Vec<MigrationNote> {
     let (Some(from), Some(to)) = (parse_version(from), parse_version(to)) else {
         return Vec::new();
@@ -195,8 +168,6 @@ mod tests {
         assert!(notes_between("99.0.0", current_version()).is_empty());
     }
 
-    /// 表的版本必须能解析、按版本升序（同版本可有多条：一次发布可以带多个破坏性变更）、
-    /// 字段非空——这是给未来的自己设的路障。
     #[test]
     fn table_is_well_formed() {
         let mut last = (0u64, 0u64, 0u64);

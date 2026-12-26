@@ -1,17 +1,5 @@
-//! Release workflow Ed25519 secret-inheritance gate.
-//!
-//! Scans `<repo_root>/.github/workflows/release*.yml` (and `.yaml`), ignoring
-//! `release-manual-reusable.yml` itself. Whenever a release workflow invokes
-//! `release-manual-reusable.yml` with `delta_enabled: true`, it must forward
-//! secrets (`secrets: inherit` or explicit `RELEASE_ED25519_PRIVATE_KEY_HEX:`)
-//! so that optional Ed25519 manifest signing works out of the box once the
-//! repository or organization secret is configured.
-
 use std::path::Path;
 
-/// Inspect a single workflow YAML string and return `true` if it delegates to
-/// `release-manual-reusable.yml` with `delta_enabled: true` yet omits secret
-/// forwarding (`secrets: inherit` or `RELEASE_ED25519_PRIVATE_KEY_HEX:`).
 fn is_missing_secret_forwarding(content: &str) -> bool {
     let mut uses_reusable = false;
     let mut delta_enabled = false;
@@ -43,9 +31,6 @@ fn is_missing_secret_forwarding(content: &str) -> bool {
     uses_reusable && delta_enabled && !forwards_secret
 }
 
-/// Find all release workflow files under `<repo_root>/.github/workflows/`
-/// that enable delta releases via `release-manual-reusable.yml` without
-/// forwarding secrets.
 pub fn find_violations(repo_root: &Path) -> Result<Vec<String>, String> {
     let wf_dir = repo_root.join(".github").join("workflows");
     if !wf_dir.is_dir() {
@@ -84,10 +69,6 @@ pub fn find_violations(repo_root: &Path) -> Result<Vec<String>, String> {
     Ok(violations)
 }
 
-/// Run the release workflow secret-forwarding gate.
-///
-/// Returns `0` when all release workflows pass, or `1` after printing
-/// actionable guidance to stderr.
 pub fn check(repo_root: &Path) -> Result<u8, String> {
     let violations = find_violations(repo_root)?;
     if violations.is_empty() {

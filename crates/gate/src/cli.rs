@@ -1,17 +1,9 @@
-//! The `gate` command-line front end.
-//!
-//! The checks themselves live in the library so the integration tests can
-//! call them directly. This module holds only the argument handling, which
-//! the template CLI exposes as `pengj-templates-cli gate ...` — the single
-//! public entry point of the gate.
-
 use crate::config::Mode;
 use crate::{
     adr, cargo_lock, ci_lang, commit, config, fmt, git, hooks, lang_guard, migration, prepush,
     release_workflow, test_layout, ui_copy_leak, visual,
 };
 
-/// The help text, shown by `pengj-templates-cli gate --help`.
 pub const HELP: &str = "\
 pengj-templates-cli gate - commit gate for Rust repositories
 
@@ -331,13 +323,7 @@ fn hook_pre_commit() -> Result<u8, String> {
     Ok(lang_guard::audit(&options) as u8)
 }
 
-/// 推送前的最后一道本地闸门。
-///
-/// 为什么不是在 `pre-commit` 里查：`git am`、`git cherry-pick`、`git rebase` 都不触发
-/// `pre-commit`，批量落补丁这条路径从来跑不到它。详见 `prepush` 模块头部。
 fn hook_pre_push() -> Result<u8, String> {
-    // git 把待推的引用写在 stdin 上，先原样报出来——一次推多个分支时，失败信息得能
-    // 对上是哪一个。
     let refs = prepush::read_refs();
     prepush::report_refs(&refs);
 
@@ -379,8 +365,6 @@ fn hook_pre_push() -> Result<u8, String> {
         }
     }
 
-    // 若本次推送范围内全部为纯文档文件（零代码/构建文件变更），直接放行，避免纯文档推送
-    // 触发无关的 `cargo fmt --check`、代码语言守卫或重型自定义命令。
     let changed_files = if !refs.is_empty() {
         prepush::changed_files_for_refs(&cwd, &refs)
     } else {
@@ -408,8 +392,6 @@ fn hook_pre_push() -> Result<u8, String> {
         }
     }
 
-    // 内置两项与 `gate.toml` 的开关一一对应且彼此解耦：
-    // `cargo fmt --check` 与增量 `lang-guard` 独立运行，避免单文件存量债倒逼 `--no-verify` 跳过格式化。
     let mut fmt_err: Option<String> = None;
     if !config.is_disabled("fmt") {
         let fmt_result = match config.fmt_scope()? {
@@ -497,11 +479,6 @@ fn self_test() -> u8 {
     }
 }
 
-/// Validate every commit message in a range.
-///
-/// This is the server-side counterpart of the `commit-msg` hook: it needs no
-/// local setup at all, so a pull request is guarded even when the author
-/// never installed the hooks.
 fn check_commits(rest: &[String]) -> Result<u8, String> {
     let mut base: Option<String> = None;
     let mut head: Option<String> = None;
@@ -762,10 +739,6 @@ fn check_visual_command(rest: &[String]) -> Result<u8, String> {
     Ok(code)
 }
 
-/// Run the gate with the given arguments and return the process exit code.
-///
-/// `pengj-templates-cli gate ...` is the only public entry point, so there is
-/// exactly one parser to keep honest.
 pub fn run(args: &[String]) -> Result<u8, String> {
     let Some(first) = args.first() else {
         return audit_command(&[]);
@@ -824,8 +797,6 @@ pub fn run(args: &[String]) -> Result<u8, String> {
             _ => Err("unknown hooks command; expected `hooks install`".to_string()),
         },
         other if other.starts_with('-') => audit_command(args),
-        // Bare arguments keep working as file paths, the way the old
-        // `check-lang.mjs <files...>` invocation did.
         _ => audit_command(args),
     }
 }

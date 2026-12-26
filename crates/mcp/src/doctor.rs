@@ -1,8 +1,3 @@
-//! 巡检：先做静态检查（配置解析、命令是否存在），再对每个唯一命令做一次真实握手
-//!
-//! 握手走标准 stdio JSON-RPC：`initialize` → `notifications/initialized` → `tools/list`。
-//! 只认「进程能起且能应答」，不看文件是否存在——后者会漏掉「路径写死但已被删」的死链。
-
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
@@ -22,17 +17,11 @@ use crate::registry::resolve_command;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CheckStatus {
-    /// 命令可解析，配置正常
     Ok,
-    /// 命令写成了路径，但文件已不存在
     DeadPath,
-    /// 裸命令名，PATH 里找不到
     NotOnPath,
-    /// 配置里被显式禁用
     Disabled,
-    /// 既没有 command 也没有 url
     MissingCommand,
-    /// 配置文件本身读不出来（JSON 损坏等）
     ConfigError,
 }
 
@@ -60,7 +49,6 @@ pub struct ServerCheck {
     pub command: Option<String>,
     pub args: Vec<String>,
     pub url: Option<String>,
-    /// 实际用于握手的绝对路径（裸命令名已解析）
     pub resolved: Option<String>,
     pub status: CheckStatus,
     pub detail: String,
@@ -74,7 +62,6 @@ pub struct HandshakeCheck {
     pub server_version: Option<String>,
     pub tools: usize,
     pub elapsed_ms: u128,
-    /// 握手成功但 tools/list 失败时的原因
     pub note: Option<String>,
 }
 
@@ -86,7 +73,6 @@ pub struct DoctorReport {
 }
 
 impl DoctorReport {
-    /// 问题数量：静态异常 + 握手失败
     pub fn problems(&self) -> usize {
         self.checks.iter().filter(|c| c.status.is_problem()).count()
             + self.handshakes.iter().filter(|h| !h.ok).count()
@@ -112,7 +98,6 @@ impl Default for DoctorOptions {
     }
 }
 
-/// 巡检全部客户端；`fix` 会直接清掉死链条目
 pub fn doctor(opts: &DoctorOptions) -> Result<DoctorReport> {
     let mut checks = Vec::new();
     let mut fixed = Vec::new();
@@ -328,7 +313,6 @@ fn handshake(
     })
 }
 
-/// 完成一次 initialize + tools/list 往返
 fn drive(
     mut stdin: ChildStdin,
     rx: &Receiver<String>,
@@ -397,7 +381,6 @@ fn send(stdin: &mut ChildStdin, payload: &Value) -> std::result::Result<(), Stri
         .map_err(|e| format!("刷新子进程 stdin 失败: {e}"))
 }
 
-/// 等到指定 id 的应答；非 JSON 行（启动横幅、日志）直接跳过
 fn wait_for(
     rx: &Receiver<String>,
     id: i64,
@@ -429,7 +412,6 @@ fn wait_for(
     }
 }
 
-/// 供 CLI 判断某条配置是否可握手（避免对远程地址发起 stdio）
 pub fn is_stdio_checkable(check: &ServerCheck) -> bool {
     check.status == CheckStatus::Ok
         && check

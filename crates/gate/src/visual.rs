@@ -1,18 +1,3 @@
-//! 三层视觉防漏门禁（`pengj-templates-cli gate check-visual`）。
-//!
-//! 依据 ADR 0016 对 `.github/visual-manifest.toml` 执行机械防漏校验：
-//! 1. **第 1 层（零空壳脚本）**：兼容旧扁平 `[[scenes]]` 与新三级
-//!    `[[visual_boards]]` -> `[[surfaces]]` -> `states` / `flows` 结构，
-//!    硬拦截任何空字符串 `script = ""` 或缺失可执行驱动入口的条目，并校验相对路径存在且未越界。
-//! 2. **第 2 层（界面覆盖对账钩子）**：若清单声明 `coverage_check_script` 或
-//!    `coverage_check_cmd`，严格限制其为仓库内安全相对路径（禁止绝对路径、`..` 与符号链接逃逸）
-//!    后执行；非零退出即阻断。
-//! 3. **第 3 层（PR `ui_paths` 变更联动）**：当传入 `--base <ref>` 时，比对变更文件是否命中
-//!    `ui_paths`；命中但未同步修改 `.github/visual-manifest.toml` 或采图脚本时，要求 PR 正文存在
-//!    `[visual-scenes-unchanged: <理由>]` 声明；检测到新增页面/模块文件时**不可豁免**。
-//!
-//! 本模块保持零第三方依赖，仅使用 Rust 标准库与仓库内部 `config` / `git` 模块。
-
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -20,21 +5,15 @@ use std::process::Command;
 use crate::config::Config;
 use crate::git;
 
-/// 视觉清单默认相对路径。
 pub const MANIFEST_FILE: &str = ".github/visual-manifest.toml";
 
-/// `check-visual` 子命令选项。
 #[derive(Debug, Default, Clone)]
 pub struct CheckOptions {
-    /// 对比基线 git ref（传入时启用第 3 层 PR `ui_paths` 变更联动）。
     pub base: Option<String>,
-    /// 对比目标 git ref（缺省为 `HEAD`）。
     pub head: Option<String>,
-    /// PR 正文内容（用于解析 `[visual-scenes-unchanged: <理由>]`）。
     pub pr_body: Option<String>,
 }
 
-/// 解析后的 `.github/visual-manifest.toml` 结构。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct VisualManifest {
     pub ui_paths: Vec<String>,
@@ -45,21 +24,18 @@ pub struct VisualManifest {
     pub surfaces: Vec<VisualSurface>,
 }
 
-/// 旧版扁平 `[[scenes]]` 条目。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct LegacyScene {
     pub id: String,
     pub script: String,
 }
 
-/// 新版 `[[visual_boards]]` 条目。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct VisualBoard {
     pub id: String,
     pub surfaces: Vec<VisualSurface>,
 }
 
-/// 新版 `[[surfaces]]`（或 `[[visual_boards.surfaces]]`）条目。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct VisualSurface {
     pub id: String,
@@ -68,45 +44,31 @@ pub struct VisualSurface {
     pub flows: Vec<CaptureEntry>,
 }
 
-/// 单个状态截图或交互录屏条目。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct CaptureEntry {
     pub id: String,
     pub script: String,
 }
 
-/// 单个变更文件（来自 `git diff --name-status`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangedFile {
-    /// git 状态码首字符（如 `A`、`M`、`D`）。
     pub status: char,
-    /// 仓库内 POSIX 相对路径。
     pub path: String,
 }
 
-/// 视觉防漏门禁检查报告。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct VisualReport {
-    /// 是否因清单缺失或开关关闭而跳过。
     pub skipped: bool,
-    /// 第 1 层（零空壳脚本）违规列表。
     pub shell_violations: Vec<String>,
-    /// 第 2 层（覆盖对账钩子）违规列表。
     pub coverage_violations: Vec<String>,
-    /// 第 3 层（PR `ui_paths` 联动）违规列表。
     pub linkage_violations: Vec<String>,
-    /// 第 4 层（PR 视觉交付证据 `user-attachments` / `[skip-visual: ...]`）违规列表。
     pub evidence_violations: Vec<String>,
-    /// 命中第 3 层豁免时记录的理由。
     pub exemption_reason: Option<String>,
-    /// 命中第 4 层 `[skip-visual: ...]` 豁免时记录的理由。
     pub skip_visual_reason: Option<String>,
-    /// 收集到的合法采图脚本相对路径（POSIX 风格）。
     pub script_paths: BTreeSet<String>,
 }
 
 impl VisualReport {
-    /// 是否存在任意阻断性违规。
     pub fn has_failures(&self) -> bool {
         !self.shell_violations.is_empty()
             || !self.coverage_violations.is_empty()
@@ -115,7 +77,6 @@ impl VisualReport {
     }
 }
 
-/// 入口：在 `repo_root` 执行第 1、2 层静态检查（供 `pre-commit` / `pre-push` / `audit` 复用）。
 pub fn check_static(repo_root: &Path, config: &Config) -> Result<u8, String> {
     if config.is_disabled("visual") {
         return Ok(0);
@@ -128,7 +89,6 @@ pub fn check_static(repo_root: &Path, config: &Config) -> Result<u8, String> {
     Ok(report_and_exit_code(&report))
 }
 
-/// 入口：在 `repo_root` 按完整选项评估三层视觉防漏门禁。
 pub fn evaluate_in(
     repo_root: &Path,
     config: &Config,
@@ -153,13 +113,10 @@ pub fn evaluate_in(
 
     let mut report = VisualReport::default();
 
-    // 第 1 层：零空壳脚本与入口存在性校验。
     check_layer1_scripts(repo_root, &manifest, &mut report);
 
-    // 第 2 层：界面覆盖对账钩子校验与执行。
     check_layer2_coverage(repo_root, &manifest, &mut report);
 
-    // 第 3 层：当提供有效 `--base` 时执行 PR `ui_paths` 变更联动校验。
     if let Some(base) = options
         .base
         .as_deref()
@@ -191,7 +148,6 @@ pub fn evaluate_in(
     Ok(report)
 }
 
-/// 输出门禁诊断信息并返回进程退出码（0 表示通过，1 表示阻断）。
 pub fn report_and_exit_code(report: &VisualReport) -> u8 {
     for msg in &report.shell_violations {
         eprintln!("[gate] visual layer-1: {msg}");
@@ -218,7 +174,6 @@ pub fn report_and_exit_code(report: &VisualReport) -> u8 {
     }
 }
 
-/// 校验并规范化仓库内安全相对路径：禁止绝对路径、`..` 遍历与符号链接逃逸。
 pub fn validate_repo_relative_path(
     repo_root: &Path,
     raw: &str,
@@ -251,7 +206,6 @@ pub fn validate_repo_relative_path(
     }
 
     let candidate = repo_root.join(rel);
-    // 先逐段检查符号链接（含目标本身），防止通过符号链接逃逸到仓库之外。
     let mut cursor = repo_root.to_path_buf();
     for component in rel.components() {
         if let Component::Normal(part) = component {
@@ -355,7 +309,6 @@ fn normalize_rel_posix(raw: &str) -> String {
     replaced.strip_prefix("./").unwrap_or(&replaced).to_string()
 }
 
-/// 提取命令字符串中的主脚本路径 token（若首个 token 为解释器，则取首个非选项参数）。
 fn extract_script_token(tokens: &[String]) -> Option<&str> {
     let first = tokens.first()?.as_str();
     if is_interpreter(first) {
@@ -609,7 +562,6 @@ fn execute_coverage_command(mut cmd: Command, label: &str, report: &mut VisualRe
     }
 }
 
-/// 解析 `git diff --name-status --no-renames` 输出。
 pub fn parse_name_status(output: &str) -> Vec<ChangedFile> {
     let mut files = Vec::new();
     for raw_line in output.lines() {
@@ -631,13 +583,11 @@ pub fn parse_name_status(output: &str) -> Vec<ChangedFile> {
     files
 }
 
-/// 判断新增文件是否属于页面/模块源码文件（此类新增文件不可使用 `[visual-scenes-unchanged: ...]` 豁免）。
 fn is_new_page_or_module(file: &ChangedFile) -> bool {
     if file.status != 'A' {
         return false;
     }
     let lower = file.path.to_ascii_lowercase();
-    // 排除测试与纯文档文件。
     if lower.contains("/tests/")
         || lower.starts_with("tests/")
         || lower.ends_with("_test.rs")
@@ -656,7 +606,6 @@ fn is_new_page_or_module(file: &ChangedFile) -> bool {
     exts.iter().any(|ext| lower.ends_with(ext))
 }
 
-/// 从 PR 正文中提取 `[visual-scenes-unchanged: <理由>]` 声明。
 pub fn parse_unchanged_exemption(text: &str) -> Option<String> {
     let needle = "[visual-scenes-unchanged:";
     let lower = text.to_ascii_lowercase();
@@ -670,7 +619,6 @@ pub fn parse_unchanged_exemption(text: &str) -> Option<String> {
     Some(reason.to_string())
 }
 
-/// 执行第 3 层 `ui_paths` 变更联动检查（纯函数，便于单元测试）。
 pub fn check_layer3_ui_linkage(
     manifest: &VisualManifest,
     changed: &[ChangedFile],
@@ -694,14 +642,12 @@ pub fn check_layer3_ui_linkage(
         return;
     }
 
-    // 若同时修改了视觉清单本身或任一已登记采图脚本，直接通过。
     let manifest_touched = changed.iter().any(|file| file.path == MANIFEST_FILE);
     let script_touched = changed.iter().any(|file| script_paths.contains(&file.path));
     if manifest_touched || script_touched {
         return;
     }
 
-    // 新增页面/模块文件禁止豁免。
     let added_pages: Vec<&str> = matched_ui
         .iter()
         .filter(|file| is_new_page_or_module(file))
@@ -731,7 +677,6 @@ pub fn check_layer3_ui_linkage(
     ));
 }
 
-/// 从 PR 正文或合并后的 PR 评论文本中提取 `[skip-visual: <理由>]` 声明。
 pub fn parse_skip_visual_exemption(text: &str) -> Option<String> {
     let needle = "[skip-visual:";
     let lower = text.to_ascii_lowercase();
@@ -745,9 +690,6 @@ pub fn parse_skip_visual_exemption(text: &str) -> Option<String> {
     Some(reason.to_string())
 }
 
-/// 检查文本中是否包含有效的 GitHub 原生 `user-attachments` 图片/视频链接。
-///
-/// 裸 Issue 引用（如 `#618`）与原型预览链接（如 `static-previews`）一律不算数。
 pub fn has_user_attachments_evidence(text: &str) -> bool {
     let prefix = "https://github.com/user-attachments/";
     let mut rest = text;
@@ -768,8 +710,7 @@ pub fn has_user_attachments_evidence(text: &str) -> bool {
                 let name_len = name
                     .bytes()
                     .take_while(|b| {
-                        !b.is_ascii_whitespace()
-                            && !matches!(*b, b')' | b'"' | b'\'' | b'>' | b']')
+                        !b.is_ascii_whitespace() && !matches!(*b, b')' | b'"' | b'\'' | b'>' | b']')
                     })
                     .count();
                 if name_len > 0 {
@@ -782,10 +723,6 @@ pub fn has_user_attachments_evidence(text: &str) -> bool {
     false
 }
 
-/// 执行第 4 层 `ui_paths` 视觉交付证据硬门禁（纯函数，便于单元测试）。
-///
-/// 只要改动命中 `ui_paths`，必须存在真实 `https://github.com/user-attachments/...` 附件链接
-/// 或显式 `[skip-visual: <理由>]`；仅引用旧 Issue（如 `#618`）或 HTML 原型链接会被拦截。
 pub fn check_layer4_visual_evidence(
     manifest: &VisualManifest,
     changed: &[ChangedFile],
@@ -825,7 +762,6 @@ pub fn check_layer4_visual_evidence(
     ));
 }
 
-/// POSIX glob 匹配（支持 `**/`、`**`、`*`、`?`）。
 pub fn glob_matches(pattern: &str, path: &str) -> bool {
     let pat = normalize_rel_posix(pattern);
     let text = normalize_rel_posix(path);
@@ -838,7 +774,6 @@ fn glob_match_bytes(pat: &[u8], text: &[u8]) -> bool {
         if pat[pi] == b'*' {
             if pi + 1 < pat.len() && pat[pi + 1] == b'*' {
                 if pi + 2 < pat.len() && pat[pi + 2] == b'/' {
-                    // `**/` 匹配零个或多个目录前缀。
                     let rest = &pat[pi + 3..];
                     if glob_match_bytes(rest, &text[ti..]) {
                         return true;
@@ -852,7 +787,6 @@ fn glob_match_bytes(pat: &[u8], text: &[u8]) -> bool {
                     }
                     return false;
                 }
-                // `**` 匹配任意字符序列（含 `/`）。
                 let rest = &pat[pi + 2..];
                 for scan in ti..=text.len() {
                     if glob_match_bytes(rest, &text[scan..]) {
@@ -861,7 +795,6 @@ fn glob_match_bytes(pat: &[u8], text: &[u8]) -> bool {
                 }
                 return false;
             }
-            // 单个 `*` 匹配除 `/` 外的任意字符。
             let rest = &pat[pi + 1..];
             let mut scan = ti;
             loop {
@@ -894,8 +827,6 @@ fn glob_match_bytes(pat: &[u8], text: &[u8]) -> bool {
     }
     ti == text.len()
 }
-
-// ---------- 零依赖轻量 TOML 子集解析器（支持多行数组与三级表） ----------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Section {
@@ -1129,7 +1060,6 @@ fn parse_inline_entries(raw: &str) -> Result<Vec<CaptureEntry>, String> {
     Ok(entries)
 }
 
-/// 解析 `.github/visual-manifest.toml`（同时兼容旧 `[[scenes]]` 与新三级结构）。
 pub fn parse_manifest(text: &str) -> Result<VisualManifest, String> {
     let mut manifest = VisualManifest::default();
     let mut section = Section::Root;
@@ -1144,7 +1074,6 @@ pub fn parse_manifest(text: &str) -> Result<VisualManifest, String> {
             continue;
         }
 
-        // 数组表头 `[[...]]`
         if let Some(header) = line.strip_prefix("[[").and_then(|s| s.strip_suffix("]]")) {
             match header.trim() {
                 "scenes" => {
@@ -1223,7 +1152,6 @@ pub fn parse_manifest(text: &str) -> Result<VisualManifest, String> {
             continue;
         }
 
-        // 普通表头 `[...]`
         if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             section = Section::Table(header.trim().to_string());
             continue;
@@ -1235,7 +1163,6 @@ pub fn parse_manifest(text: &str) -> Result<VisualManifest, String> {
         let key = raw_key.trim();
         let mut raw_val = first_val.trim().to_string();
 
-        // 若是未闭合的多行数组 `[` ... `]`，继续向后拼接直到括号配平。
         if raw_val.starts_with('[') && bracket_balance(&raw_val) > 0 {
             while bracket_balance(&raw_val) > 0 && idx < lines.len() {
                 let next = strip_toml_comment(lines[idx]).trim();
@@ -1541,19 +1468,16 @@ id = "toggle"
         let outside = TempDir::new("layer2-outside");
         outside.write("evil.sh", "exit 0\n");
 
-        // 绝对路径
         let err_abs =
             validate_repo_relative_path(dir.path(), "/etc/passwd", "coverage_check_script")
                 .unwrap_err();
         assert!(err_abs.contains("absolute"));
 
-        // 路径穿越
         let err_dotdot =
             validate_repo_relative_path(dir.path(), "../outside/evil.sh", "coverage_check_script")
                 .unwrap_err();
         assert!(err_dotdot.contains(".."));
 
-        // 符号链接逃逸
         #[cfg(unix)]
         {
             std::fs::create_dir_all(dir.path().join("scripts")).unwrap();
@@ -1629,7 +1553,6 @@ ui_paths = ["src/ui/**", "crates/*-ui/**"]
         .unwrap();
         let scripts: BTreeSet<String> = ["scripts/cap.py".to_string()].into_iter().collect();
 
-        // 修改了 UI 但未改清单/脚本、也无豁免 -> 阻断
         let modified_ui = vec![ChangedFile {
             status: 'M',
             path: "src/ui/button.rs".to_string(),
@@ -1638,7 +1561,6 @@ ui_paths = ["src/ui/**", "crates/*-ui/**"]
         check_layer3_ui_linkage(&manifest, &modified_ui, &scripts, "", &mut r1);
         assert_eq!(r1.linkage_violations.len(), 1);
 
-        // 带 [visual-scenes-unchanged: ...] 豁免 -> 通过
         let mut r2 = VisualReport::default();
         check_layer3_ui_linkage(
             &manifest,
@@ -1650,7 +1572,6 @@ ui_paths = ["src/ui/**", "crates/*-ui/**"]
         assert!(!r2.has_failures());
         assert_eq!(r2.exemption_reason.as_deref(), Some("layout unchanged"));
 
-        // 同步修改了采图脚本 -> 通过
         let with_script = vec![
             ChangedFile {
                 status: 'M',
@@ -1665,7 +1586,6 @@ ui_paths = ["src/ui/**", "crates/*-ui/**"]
         check_layer3_ui_linkage(&manifest, &with_script, &scripts, "", &mut r3);
         assert!(!r3.has_failures());
 
-        // 新增页面/模块文件即使带豁免 -> 依然阻断
         let added_page = vec![ChangedFile {
             status: 'A',
             path: "crates/app-ui/src/pages/export.rs".to_string(),
@@ -1710,7 +1630,6 @@ ui_paths = ["launcher/src/ui/**"]
             },
         ];
 
-        // 回放 PR #633 正文：仅引用 #618 / #632 与原型链接，0 张 user-attachments、无 [skip-visual: ...] -> 必须拦截
         let pr633_body = r#"
 ### 4. 原型、QA 验收与异步框架缺口说明
 - 原型截图与控件映射参考：#618
@@ -1724,12 +1643,15 @@ ui_paths = ["launcher/src/ui/**"]
         assert_eq!(r_blocked.evidence_violations.len(), 1);
         assert!(r_blocked.evidence_violations[0].contains("user-attachments"));
 
-        // 空 [skip-visual: ] 不得放行
         let mut r_empty_skip = VisualReport::default();
-        check_layer4_visual_evidence(&manifest, &pr633_files, "[skip-visual:   ]", &mut r_empty_skip);
+        check_layer4_visual_evidence(
+            &manifest,
+            &pr633_files,
+            "[skip-visual:   ]",
+            &mut r_empty_skip,
+        );
         assert!(r_empty_skip.has_failures());
 
-        // 有效 [skip-visual: <理由>] -> 放行
         let mut r_skip = VisualReport::default();
         check_layer4_visual_evidence(
             &manifest,
@@ -1743,7 +1665,6 @@ ui_paths = ["launcher/src/ui/**"]
             Some("pure refactor without pixel change")
         );
 
-        // 有效 user-attachments/assets/<id> 链接 -> 放行
         let mut r_asset = VisualReport::default();
         check_layer4_visual_evidence(
             &manifest,
@@ -1753,7 +1674,6 @@ ui_paths = ["launcher/src/ui/**"]
         );
         assert!(!r_asset.has_failures());
 
-        // 有效 user-attachments/files/<id>/<name> 链接 -> 放行
         let mut r_file = VisualReport::default();
         check_layer4_visual_evidence(
             &manifest,
@@ -1763,7 +1683,6 @@ ui_paths = ["launcher/src/ui/**"]
         );
         assert!(!r_file.has_failures());
 
-        // 无效 user-attachments 前缀（无 ID）-> 拦截
         let mut r_bad_url = VisualReport::default();
         check_layer4_visual_evidence(
             &manifest,
@@ -1773,7 +1692,6 @@ ui_paths = ["launcher/src/ui/**"]
         );
         assert!(r_bad_url.has_failures());
 
-        // 未命中 ui_paths 的纯文档改动 -> 放行
         let doc_only = vec![ChangedFile {
             status: 'M',
             path: "docs/README.md".to_string(),

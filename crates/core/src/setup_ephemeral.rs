@@ -1,14 +1,3 @@
-//! 临时受限环境自动识别与无污染优化（`setup` 子模块）。
-//!
-//! 负责两项职责：
-//! 1. 按严格 5 级优先级判定当前是否处于临时受限环境（`--no-ephemeral` > `--ephemeral`/`--ci` >
-//!    `CI=true`/`GITHUB_ACTIONS=true` > 磁盘可用 `< 20 GiB` 或总容量 `< 40 GiB` > 默认关闭），
-//!    并产出中英双语判定原因说明。
-//! 2. 仅通过 [`SetupEnv`] 接缝无污染落盘：优先幂等追加 `CARGO_INCREMENTAL=0` 到 `$GITHUB_ENV`；
-//!    否则在启用 `rust`/`rust-workspace` 层时，向用户级 Cargo 配置（优先 `CARGO_HOME/config.toml`，
-//!    否则 `<home>/.cargo/config.toml`）结构化合并写入 `[build]\nincremental = false`，
-//!    绝不修改项目仓库内的 `.cargo/config.toml` 或 `Cargo.toml`。
-
 use std::path::{Path, PathBuf};
 
 use crate::doctor::{display_path, has_layer};
@@ -20,17 +9,9 @@ use crate::setup::{
     SetupStatus, SetupStep,
 };
 
-/// 临时受限环境优化向 `$GITHUB_ENV` 注入的环境变量键名
 const CARGO_INCREMENTAL_KEY: &str = "CARGO_INCREMENTAL";
-/// 临时受限环境优化向 `$GITHUB_ENV` 注入的环境变量值
 const CARGO_INCREMENTAL_VAL: &str = "0";
 
-/// 按严格 5 级优先级判定当前是否处于临时受限环境，并返回中英双语可读原因：
-/// 1. `--no-ephemeral`（`Some(false)`）→ 强制关闭；
-/// 2. `--ephemeral` / `--ci`（`Some(true)`）→ 强制开启；
-/// 3. `CI=true` 或 `GITHUB_ACTIONS=true` → 自动开启；
-/// 4. 工作目录所在分区磁盘可用空间 `< 20 GiB` 或总容量 `< 40 GiB` → 自动开启；
-/// 5. 否则关闭（主力开发机默认不触发）。
 pub(crate) fn detect_ephemeral(
     root: &Path,
     override_flag: Option<bool>,
@@ -128,10 +109,6 @@ pub(crate) fn detect_ephemeral(
     )
 }
 
-/// 判定当前是否处于「免编译环境（No-Build Environment）」：
-/// - CI 运行器（`CI=true` 或 `GITHUB_ACTIONS=true`）始终返回 `false`（CI 本身即负责编译）；
-/// - 否则若系统物理内存总量 `<= 4 GiB` 或可用内存 `< 3 GiB`，返回 `true`，提示禁止本地
-///   运行 `cargo check`/`clippy`/`test` 并改走远程 CI（见 `verify-routing` 技能）。
 pub(crate) fn detect_no_build(env: &dyn SetupEnv, lang: Lang) -> (bool, String) {
     if is_truthy_env(env.env_var("GITHUB_ACTIONS").as_deref())
         || is_truthy_env(env.env_var("CI").as_deref())
@@ -208,7 +185,6 @@ pub(crate) fn detect_no_build(env: &dyn SetupEnv, lang: Lang) -> (bool, String) 
     )
 }
 
-/// 生成 `ephemeral` 装机计划步骤（供 `--dry-run` 与执行模式共享）
 pub(crate) fn plan_ephemeral_step(
     has_rust: bool,
     ephemeral: bool,
@@ -374,7 +350,6 @@ pub(crate) fn plan_ephemeral_step(
     }
 }
 
-/// 执行 `ephemeral` 步骤的无污染配置落盘（仅通过 [`SetupEnv`] 读写）
 pub(crate) fn execute_ephemeral_step(
     manifest: &ProjectManifest,
     ephemeral_reason: &str,
@@ -683,7 +658,6 @@ fn execute_user_cargo_config_write(
     }
 }
 
-/// 定位 `$GITHUB_ENV` 文件路径（仅当环境变量存在且非空白时返回）
 pub(crate) fn resolve_github_env_path(env: &dyn SetupEnv) -> Option<PathBuf> {
     env.env_var("GITHUB_ENV")
         .map(|s| s.trim().to_string())
@@ -691,7 +665,6 @@ pub(crate) fn resolve_github_env_path(env: &dyn SetupEnv) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// 定位用户级 Cargo 全局配置文件路径：优先 `CARGO_HOME/config.toml`，否则 `<home>/.cargo/config.toml`
 pub(crate) fn resolve_user_cargo_config_path(env: &dyn SetupEnv) -> Option<PathBuf> {
     if let Some(cargo_home) = env
         .env_var("CARGO_HOME")
@@ -704,7 +677,6 @@ pub(crate) fn resolve_user_cargo_config_path(env: &dyn SetupEnv) -> Option<PathB
         .map(|home| home.join(".cargo").join("config.toml"))
 }
 
-/// 检查 `$GITHUB_ENV` 文本中是否已存在指定键名（支持 `KEY=VAL` 与 `KEY<<EOF` 多行格式）
 fn github_env_has_key(content: &str, key: &str) -> bool {
     content.lines().any(|line| {
         let trimmed = line.trim();
@@ -720,7 +692,6 @@ fn github_env_has_key(content: &str, key: &str) -> bool {
     })
 }
 
-/// 幂等向 `$GITHUB_ENV` 内容追加 `KEY=VALUE\n`；若已存在同名键返回 `None`
 fn append_github_env_entry(existing: &str, key: &str, value: &str) -> Option<String> {
     if github_env_has_key(existing, key) {
         return None;
@@ -735,23 +706,16 @@ fn append_github_env_entry(existing: &str, key: &str, value: &str) -> Option<Str
     }
 }
 
-/// 用户级 Cargo 配置结构化合并结果
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum CargoIncrementalMerge {
-    /// 已显式配置 `[build] incremental = false`，无需写盘
     AlreadyDisabled,
-    /// 已合并写入 `[build] incremental = false`，携带完整新文本
     Updated(String),
 }
 
-/// 用户级 Cargo 配置合并错误
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum CargoConfigMergeError {
-    /// 现有文件内容不是合法 TOML
     InvalidToml(String),
-    /// 现有文件中的 `build` 键不是 TOML 表
     BuildNotTable,
-    /// 序列化 TOML 失败
     SerializeFailed(String),
 }
 
@@ -772,8 +736,6 @@ impl CargoConfigMergeError {
     }
 }
 
-/// 以结构化 TOML 合并方式向用户级 Cargo `config.toml` 幂等写入 `[build]\nincremental = false`，
-/// 完整保留用户已有其他配置项与 `[build]` 下的其他键。
 fn merge_cargo_disable_incremental(
     existing: &str,
 ) -> std::result::Result<CargoIncrementalMerge, CargoConfigMergeError> {
@@ -866,7 +828,6 @@ mod tests {
     fn 临时环境五级判定优先级全覆盖() {
         let root = Path::new("/workspace/demo");
 
-        // 第 1 级：--no-ephemeral 压制一切（CI=true + GITHUB_ACTIONS=true + 极小磁盘）
         let extreme_env = FakeSetupEnv::new(SetupOs::Linux)
             .with_env("CI", "true")
             .with_env("GITHUB_ACTIONS", "true")
@@ -881,7 +842,6 @@ mod tests {
         assert!(reason1_en.contains("--no-ephemeral"));
         assert!(!contains_han(&reason1_en));
 
-        // 第 2 级：--ephemeral/--ci 压制充裕磁盘与无 CI
         let ample_env = FakeSetupEnv::new(SetupOs::Linux).with_disk_space(Some(DiskSpace {
             available_bytes: 200 * GIB,
             total_bytes: 512 * GIB,
@@ -893,7 +853,6 @@ mod tests {
         assert!(reason2_en.contains("--ephemeral"));
         assert!(!contains_han(&reason2_en));
 
-        // 第 3 级：CI=true 与 GITHUB_ACTIONS=true 自动开启（即使磁盘充裕）
         let ci_only = FakeSetupEnv::new(SetupOs::Linux)
             .with_env("CI", "true")
             .with_disk_space(Some(DiskSpace {
@@ -920,7 +879,6 @@ mod tests {
         assert!(reason3b_en.contains("GITHUB_ACTIONS=true"));
         assert!(!contains_han(&reason3b_en));
 
-        // 第 4 级：可用 < 20 GiB 或总容量 < 40 GiB 自动开启（CI=false 不干扰）
         let low_avail = FakeSetupEnv::new(SetupOs::Linux)
             .with_env("CI", "false")
             .with_disk_space(Some(DiskSpace {
@@ -945,7 +903,6 @@ mod tests {
         assert!(reason4b_en.contains("40 GiB"));
         assert!(!contains_han(&reason4b_en));
 
-        // 第 5 级：边界值刚好等于 20 GiB 可用 / 40 GiB 总容量，或磁盘探针返回 None → 默认关闭
         let exact_threshold = FakeSetupEnv::new(SetupOs::Linux).with_disk_space(Some(DiskSpace {
             available_bytes: 20 * GIB,
             total_bytes: 40 * GIB,
@@ -973,7 +930,6 @@ mod tests {
             .with_env("GITHUB_ENV", gh_env_path.to_str().unwrap())
             .with_file(&gh_env_path, "RUST_BACKTRACE=1\n");
 
-        // 首次执行：追加 CARGO_INCREMENTAL=0，保留原有项
         let r1 = run_setup_with_env(
             &dir,
             &SetupOptions {
@@ -996,7 +952,6 @@ mod tests {
             Some("RUST_BACKTRACE=1\nCARGO_INCREMENTAL=0\n")
         );
 
-        // 二次执行：已存在同名项，幂等跳过且文件内容不变
         let r2 = run_setup_with_env(
             &dir,
             &SetupOptions {
@@ -1019,7 +974,6 @@ mod tests {
             Some("RUST_BACKTRACE=1\nCARGO_INCREMENTAL=0\n")
         );
 
-        // 绝不触碰项目目录内的 .cargo/config.toml 或 Cargo.toml
         assert!(!dir.join(".cargo/config.toml").exists());
         assert!(!dir.join("Cargo.toml").exists());
 
@@ -1073,7 +1027,6 @@ mod tests {
             Some(false)
         );
 
-        // 未触碰默认 ~/.cargo/config.toml 或项目目录内任何文件
         assert!(
             env.read_virtual_file(&PathBuf::from("/home/demo/.cargo/config.toml"))
                 .is_none()
@@ -1112,7 +1065,6 @@ rustc-wrapper = \"sccache\"
                 total_bytes: 64 * GIB,
             }));
 
-        // 首次执行：合并写入 incremental = false，完整保留已有 [net] 与 [build] 键
         let r1 = run_setup_with_env(
             &dir,
             &SetupOptions {
@@ -1158,7 +1110,6 @@ rustc-wrapper = \"sccache\"
             Some(false)
         );
 
-        // 二次执行：已存在 incremental = false → 标记 Skipped
         let r2 = run_setup_with_env(
             &dir,
             &SetupOptions {
@@ -1180,7 +1131,6 @@ rustc-wrapper = \"sccache\"
             Some(merged.as_str())
         );
 
-        // 绝不触碰项目目录
         assert!(!dir.join(".cargo/config.toml").exists());
         assert!(!dir.join("Cargo.toml").exists());
 
@@ -1220,13 +1170,11 @@ rustc-wrapper = \"sccache\"
             !contains_han(&rendered_en),
             "英文模式报告不应含任何汉字:\n{rendered_en}"
         );
-        // 原始损坏文件不得被覆盖
         assert_eq!(
             broken_env.read_virtual_file(&user_config).as_deref(),
             Some("[build\nbroken = ")
         );
 
-        // 缺失 home_dir 且无 CARGO_HOME 时优雅失败且英文零汉字
         let no_home_env = FakeSetupEnv::new(SetupOs::Linux)
             .with_home_dir(None)
             .with_env("CI", "true");

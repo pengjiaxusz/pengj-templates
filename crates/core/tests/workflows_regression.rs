@@ -1,5 +1,3 @@
-//! 工作流 Action 版本防退化与可复用工作流契约回归测试。
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -7,7 +5,6 @@ use pengj_core::i18n_audit::{Lang, audit_generated};
 use pengj_core::{Templates, generate};
 use serde_json::json;
 
-/// 获取仓库根目录（`crates/core` 的上两级目录）。
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -16,7 +13,6 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// 递归收集目录下所有 `.yml` / `.yaml` 文件。
 fn collect_yaml_files(dir: &Path, out: &mut Vec<PathBuf>) {
     if !dir.is_dir() {
         return;
@@ -49,7 +45,6 @@ fn all_workflow_yamls_avoid_deprecated_actions_and_use_no_install_recommends() {
         "应至少扫描到仓库工作流与模板中的 YAML 文件"
     );
 
-    // 禁止出现触发 Node 20 告警或已过时的旧版 Action 引用
     let forbidden_actions = [
         "actions/checkout@v1",
         "actions/checkout@v2",
@@ -444,7 +439,6 @@ fn migration_system_templates_render_and_pass_bilingual_audit() {
     for (lang_str, lang_enum, name) in [("zh", Lang::Zh, "mig_zh"), ("en", Lang::En, "mig_en")] {
         let mut options = BTreeMap::new();
         options.insert("skill_lang".to_string(), json!(lang_str));
-        // go 为显式勾选的跨仓编排技能，此处显式纳入以一并校验其拓扑脚本与参考文档渲染
         options.insert("skills".to_string(), json!(["go"]));
         if lang_str == "en" {
             options.insert("commit_zh".to_string(), json!(false));

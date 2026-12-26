@@ -1,8 +1,3 @@
-//! 配方目录：每个 MCP 服务器一个 TOML 文件，声明「怎么装」与「怎么注册」
-//!
-//! 内置配方用 `include_str!` 编进二进制，另支持外部目录（默认 `~/.pengj-mcp/catalog`）
-//! 按同名覆盖——改配方不必重编译，和模板层的思路一致。
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -10,23 +5,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{McpError, Result};
 
-/// 内置配方：名称 -> TOML 原文
 const BUILTIN: &[(&str, &str)] = &[("renderdoc", include_str!("../catalog/renderdoc.toml"))];
 
-/// 安装形态。决定 `add` 需要做什么，以及是否需要真的执行安装命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum InstallKind {
-    /// 已在 PATH 上，或由用户自行安装：只写配置
     #[default]
     None,
-    /// `uv tool install --from <git 源> <entry>`：PyPI 上没有包时走这条
     UvGit,
-    /// `uvx <pkg>`：不落盘安装，客户端启动时临时拉取
     Uvx,
-    /// `npx -y <pkg>`：同上，Node 生态
     Npm,
-    /// 远程 MCP（Streamable HTTP / SSE）：只写地址
     Remote,
 }
 
@@ -47,15 +35,12 @@ impl std::fmt::Display for InstallKind {
 pub struct InstallSpec {
     #[serde(default)]
     pub kind: InstallKind,
-    /// 安装源，如 `git+https://github.com/owner/repo` 或包名
     #[serde(default)]
     pub package: Option<String>,
-    /// 安装产物/入口命令名，用于在 PATH 中定位可执行文件
     #[serde(default)]
     pub entry: Option<String>,
 }
 
-/// 启动参数：写到客户端配置里的「命令 + 参数」
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunSpec {
     pub command: String,
@@ -63,19 +48,16 @@ pub struct RunSpec {
     pub args: Vec<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
-    /// 远程服务器的端点（kind = remote 时使用）
     #[serde(default)]
     pub url: Option<String>,
 }
 
-/// 运行前提：缺了这些程序，MCP 装好也没数据
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Requires {
     #[serde(default)]
     pub apps: Vec<String>,
 }
 
-/// 只注册到部分客户端时用
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ClientScope {
     #[serde(default)]
@@ -84,32 +66,23 @@ pub struct ClientScope {
     pub skip: Vec<String>,
 }
 
-/// 附属产物（C 类安装）：主程序之外还需要拷进别的程序的目录
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SideSpec {
-    /// 人读的名字，如「RenderDoc UI 扩展」
     pub what: String,
-    /// 相对 `--source-root` 的源目录
     pub from: String,
-    /// 目标目录（支持 `%VAR%` / `~`）
     pub to: String,
     #[serde(default)]
     pub hint: Option<String>,
 }
 
-/// 需要改写第三方程序配置才能生效的开关
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnableSpec {
     pub what: String,
-    /// 被改写的配置文件
     pub file: String,
-    /// JSON 里的数组键名
     pub key: String,
-    /// 追加进数组的值
     pub value: String,
 }
 
-/// 一条服务器配方
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerRecipe {
     pub name: String,
@@ -125,7 +98,6 @@ pub struct ServerRecipe {
     pub side: Vec<SideSpec>,
     #[serde(default)]
     pub enable: Vec<EnableSpec>,
-    /// 安装后必须由人完成的事（GUI 点信任、重启程序等）
     #[serde(default)]
     pub manual_steps: Vec<String>,
 }
@@ -158,7 +130,6 @@ impl ServerRecipe {
         Ok(())
     }
 
-    /// 该配方是否应注册到指定客户端
     pub fn targets(&self, client_id: &str) -> bool {
         if self.clients.only.is_empty() {
             !self.clients.skip.iter().any(|c| c == client_id)
@@ -168,14 +139,12 @@ impl ServerRecipe {
     }
 }
 
-/// 配方集合
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
     servers: Vec<ServerRecipe>,
 }
 
 impl Catalog {
-    /// 加载内置配方，再叠加外部目录（同名覆盖）
     pub fn load(extra_dir: Option<&Path>) -> Result<Self> {
         let mut servers: Vec<ServerRecipe> = Vec::new();
 

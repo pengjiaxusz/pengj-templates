@@ -1,16 +1,6 @@
-//! `rustfmt` on staged files, then re-stage what changed.
-//!
-//! This replaces lefthook's `stage_fixed: true`. Note the same caveat lefthook
-//! had: when a file is partially staged, formatting works on the worktree copy
-//! and `git add` therefore stages the unstaged hunks too. Review before you
-//! commit a partially staged file.
-
 use std::path::Path;
 use std::process::Command;
 
-/// Find the edition that applies to a file by reading the nearest ancestor
-/// `Cargo.toml`. Plain `rustfmt` defaults to 2015, which mis-parses modern
-/// syntax, so the edition has to be passed explicitly.
 pub(crate) fn edition_for(path: &Path) -> String {
     let mut dir = path.parent();
     while let Some(current) = dir {

@@ -1,11 +1,3 @@
-//! 跨平台 OS 级产物定时清扫（`target schedule`）
-//!
-//! 为开发机提供不依赖 Dagu 常驻、也不依赖每次必须走 `just build/test` 的无人值守兜底防线：
-//! - **Windows**：通过当前用户级 `schtasks.exe` 注册计划任务（无需管理员权限），
-//!   调用落盘在 `platform_data_dir()` 下的 PowerShell 包装脚本静默执行 `target sweep --auto`；
-//! - **Linux / WSL2**：优先注册 `systemd --user` timer（带 `Persistent=true` 错过补跑），
-//!   无用户级 systemd 时自动回退 `crontab` 受管条目。
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,35 +8,21 @@ use crate::error::{CoreError, Result};
 use crate::i18n_audit::Lang;
 use crate::platform_data_dir;
 
-/// Windows 计划任务名称
 pub const SCHEDULE_TASK_NAME: &str = "PengjTargetSweep";
-/// Linux systemd user unit 基础名称
 pub const SYSTEMD_UNIT_NAME: &str = "pengj-target-sweep";
-/// crontab 受管行标记
 pub const CRONTAB_MARKER: &str = "# PENGJ_TARGET_SWEEP";
-/// 默认定时清扫间隔（小时）
 pub const DEFAULT_SCHEDULE_INTERVAL_HOURS: u32 = 6;
-/// 日志最大保留行数（防止日志自身无限增长）
 const MAX_LOG_LINES: usize = 200;
 
-/// 定时清扫安装参数
 #[derive(Debug, Clone)]
 pub struct TargetScheduleOptions {
-    /// 需要定期清扫的根目录列表（如 `D:\pengj`、`~/dagu-verify`）
     pub roots: Vec<PathBuf>,
-    /// 执行间隔小时数（1..=24，默认 6）
     pub interval_hours: u32,
-    /// `pengj-templates-cli` 可执行文件路径（缺省取 `std::env::current_exe()`）
     pub cli_path: Option<PathBuf>,
-    /// 是否穿透符号链接目录（默认 false，防止跨盘重复扫描）
     pub follow_links: bool,
-    /// 可选覆盖 `--max-size`（如 `20G`）
     pub max_size: Option<String>,
-    /// 可选覆盖 `--keep-days`
     pub keep_days: Option<u64>,
-    /// 可选覆盖 `--cooldown-days`
     pub cooldown_days: Option<u64>,
-    /// 输出语言
     pub lang: Lang,
 }
 
@@ -63,32 +41,20 @@ impl Default for TargetScheduleOptions {
     }
 }
 
-/// 定时清扫状态快照
 #[derive(Debug, Clone, Serialize)]
 pub struct TargetScheduleStatus {
-    /// 是否已安装并处于启用状态
     pub installed: bool,
-    /// 调度后端：`schtasks` / `systemd-user` / `crontab`
     pub backend: String,
-    /// 任务或 unit 名称
     pub task_name: String,
-    /// 包装脚本路径
     pub runner_path: String,
-    /// 日志文件路径
     pub log_path: String,
-    /// 已配置的扫描根目录列表
     pub roots: Vec<String>,
-    /// 调度间隔（小时，无法解析时为 None）
     pub interval_hours: Option<u32>,
-    /// 日志最后一行摘要（若有）
     pub last_log_line: Option<String>,
-    /// 后端返回的附加状态说明
     pub detail: Option<String>,
-    /// 输出语言代码
     pub lang: String,
 }
 
-/// 包装脚本默认存放路径
 pub fn default_runner_path() -> PathBuf {
     let base = platform_data_dir().unwrap_or_else(std::env::temp_dir);
     if cfg!(windows) {
@@ -98,14 +64,12 @@ pub fn default_runner_path() -> PathBuf {
     }
 }
 
-/// 定时清扫日志默认存放路径
 pub fn default_log_path() -> PathBuf {
     platform_data_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("target-sweep.log")
 }
 
-/// 校验并规整间隔小时数（1..=24）
 pub fn validate_interval_hours(hours: u32) -> Result<u32> {
     if !(1..=24).contains(&hours) {
         return Err(CoreError::TargetSchedule(format!(
@@ -115,7 +79,6 @@ pub fn validate_interval_hours(hours: u32) -> Result<u32> {
     Ok(hours)
 }
 
-/// 组装传给 `pengj-templates-cli target sweep --auto` 的参数列表
 pub fn build_sweep_cli_args(opts: &TargetScheduleOptions) -> Vec<String> {
     let mut args = vec![
         "target".to_string(),
@@ -144,7 +107,6 @@ pub fn build_sweep_cli_args(opts: &TargetScheduleOptions) -> Vec<String> {
     args
 }
 
-/// 生成 Windows PowerShell 静默执行脚本内容（避免 `schtasks /TR` 261 字符上限与转义问题）
 pub fn render_windows_runner_script(
     cli_path: &Path,
     log_path: &Path,
@@ -192,7 +154,6 @@ pub fn render_windows_runner_script(
     )
 }
 
-/// 生成 Linux / WSL2 POSIX Shell 静默执行脚本内容
 pub fn render_unix_runner_script(
     cli_path: &Path,
     log_path: &Path,
@@ -236,7 +197,6 @@ pub fn render_unix_runner_script(
     )
 }
 
-/// 生成 Linux `systemd --user` service 文件内容
 pub fn render_systemd_service(runner_path: &Path) -> String {
     format!(
         "[Unit]\n\
@@ -249,7 +209,6 @@ pub fn render_systemd_service(runner_path: &Path) -> String {
     )
 }
 
-/// 生成 Linux `systemd --user` timer 文件内容（含 `Persistent=true` 错过补跑）
 pub fn render_systemd_timer(interval_hours: u32) -> String {
     let on_calendar = if interval_hours >= 24 {
         "daily".to_string()
@@ -270,7 +229,6 @@ pub fn render_systemd_timer(interval_hours: u32) -> String {
     )
 }
 
-/// 生成 crontab 受管条目
 pub fn render_crontab_line(runner_path: &Path, interval_hours: u32) -> String {
     let schedule = if interval_hours >= 24 {
         "15 3 * * *".to_string()
@@ -283,7 +241,6 @@ pub fn render_crontab_line(runner_path: &Path, interval_hours: u32) -> String {
     )
 }
 
-/// 更新 crontab 文本：移除旧的受管行，按需追加新行
 pub fn upsert_crontab_content(existing: &str, new_line: Option<&str>) -> String {
     let mut lines: Vec<&str> = existing
         .lines()
@@ -301,7 +258,6 @@ pub fn upsert_crontab_content(existing: &str, new_line: Option<&str>) -> String 
     }
 }
 
-/// 从已生成的包装脚本注释头解析 roots 与间隔小时数
 pub fn parse_runner_metadata(runner_path: &Path) -> (Vec<String>, Option<u32>) {
     let Ok(content) = fs::read_to_string(runner_path) else {
         return (Vec::new(), None);
@@ -324,7 +280,6 @@ pub fn parse_runner_metadata(runner_path: &Path) -> (Vec<String>, Option<u32>) {
     (roots, interval)
 }
 
-/// 安装或更新本机 OS 级定时清扫任务
 pub fn install_target_schedule(opts: &TargetScheduleOptions) -> Result<TargetScheduleStatus> {
     let interval_hours = validate_interval_hours(opts.interval_hours)?;
     if opts.roots.is_empty() {
@@ -369,7 +324,6 @@ pub fn install_target_schedule(opts: &TargetScheduleOptions) -> Result<TargetSch
     }
 }
 
-/// 查询本机 OS 级定时清扫任务状态
 pub fn query_target_schedule_status(lang: Lang) -> Result<TargetScheduleStatus> {
     let runner_path = default_runner_path();
     let log_path = default_log_path();
@@ -452,7 +406,6 @@ pub fn query_target_schedule_status(lang: Lang) -> Result<TargetScheduleStatus> 
     }
 }
 
-/// 卸载本机 OS 级定时清扫任务（同时清理包装脚本）
 pub fn remove_target_schedule(lang: Lang) -> Result<TargetScheduleStatus> {
     let runner_path = default_runner_path();
 
@@ -490,7 +443,6 @@ pub fn remove_target_schedule(lang: Lang) -> Result<TargetScheduleStatus> {
     query_target_schedule_status(lang)
 }
 
-/// 格式化人类可读的定时清扫状态报告（严格双语，`en` 模式零汉字）
 pub fn format_schedule_status(status: &TargetScheduleStatus, lang: Lang) -> String {
     let roots_str = if status.roots.is_empty() {
         "-".to_string()

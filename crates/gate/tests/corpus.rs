@@ -1,27 +1,14 @@
-//! The commit corpus: a frozen set of messages and the verdict each one must
-//! get.
-//!
-//! The verdicts were produced by `commitlint` itself (the rule set came from
-//! `commitlint --print-config`), so this file pins the gate to the tool it
-//! replaces. Keeping the corpus here means the behaviour stays locked even
-//! after the node toolchain is gone.
-
 use pengj_gate::{commit, config};
 use std::path::Path;
 
 const CORPUS: &str = include_str!("commit_corpus.jsonl");
 
-/// One corpus entry: the message and whether it must be accepted.
 struct Case {
     name: String,
     message: String,
     accepted: bool,
 }
 
-/// Parse the JSONL corpus without pulling in a JSON dependency.
-///
-/// The corpus is generated, so it only needs the three shapes it actually
-/// uses: a string `name`, a string `msg` and a boolean `accept`.
 fn parse_corpus(text: &str) -> Vec<Case> {
     let mut cases = Vec::new();
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
@@ -37,7 +24,6 @@ fn parse_corpus(text: &str) -> Vec<Case> {
     cases
 }
 
-/// Read a JSON string field, resolving the escapes the corpus uses.
 fn read_string_field(line: &str, key: &str) -> Option<String> {
     let needle = format!("\"{key}\":\"");
     let start = line.find(&needle)? + needle.len();
@@ -106,7 +92,6 @@ fn rules() -> commit::Rules {
     }
 }
 
-/// The gate must accept exactly the messages the corpus marks as accepted.
 #[test]
 fn the_gate_matches_the_commitlint_verdicts() {
     let cases = parse_corpus(CORPUS);
@@ -132,7 +117,6 @@ fn the_gate_matches_the_commitlint_verdicts() {
     );
 }
 
-/// The corpus must keep covering the rules that can reject a message.
 #[test]
 fn the_corpus_covers_every_rule() {
     let cases = parse_corpus(CORPUS);
@@ -179,7 +163,6 @@ fn the_corpus_covers_every_rule() {
     }
 }
 
-/// The corpus file must stay where the test expects it.
 #[test]
 fn the_corpus_file_is_readable() {
     assert!(Path::new("tests/commit_corpus.jsonl").is_file());

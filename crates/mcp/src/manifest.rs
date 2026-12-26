@@ -1,8 +1,3 @@
-//! 已安装状态清单：`~/.pengj-mcp/manifest.json`
-//!
-//! 与项目级的 `.pengj-templates/manifest.json` 同思路：记录「装了什么、从哪来、写进了哪些客户端」，
-//! `doctor` / `remove` 依赖它做增量判断。
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -26,17 +21,13 @@ pub struct McpManifest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstalledServer {
     pub name: String,
-    /// 实际写入客户端配置的命令（通常是绝对路径）
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
-    /// 已注册的客户端 id
     #[serde(default)]
     pub clients: Vec<String>,
-    /// 来源（配方里的 package，或 manual）
     #[serde(default)]
     pub source: String,
-    /// 安装时间（Unix 秒）
     #[serde(default)]
     pub installed_at: u64,
 }
@@ -73,7 +64,6 @@ impl McpManifest {
         Ok(())
     }
 
-    /// 记录/更新一条服务器，并与已有客户端列表求并集
     pub fn record(&mut self, server: InstalledServer) {
         self.tool = "pengj-mcp".into();
         self.version = env!("CARGO_PKG_VERSION").into();
@@ -95,7 +85,6 @@ impl McpManifest {
         }
     }
 
-    /// 从某条服务器里摘掉一个客户端；摘空则整条删除
     pub fn forget_client(&mut self, name: &str, client: &str) {
         if let Some(entry) = self.servers.get_mut(name) {
             entry.clients.retain(|c| c != client);
@@ -110,7 +99,6 @@ impl McpManifest {
     }
 }
 
-/// 当前 Unix 时间戳（秒），用于安装时间戳
 pub fn now_unix() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

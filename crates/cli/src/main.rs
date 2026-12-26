@@ -34,7 +34,6 @@ struct Cli {
     command: Command,
 }
 
-/// 解析模板目录，构造 Templates 实例
 fn load_templates(templates: &Option<PathBuf>) -> anyhow::Result<pengj_core::Templates> {
     let dir = match templates {
         Some(p) => p.clone(),
@@ -882,13 +881,9 @@ enum SelfCommand {
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    // 后台更新检查本体：先于一切分发处理，不加载模板、也不会再触发一次检查
     if matches!(cli.command, Command::BackgroundUpdateCheck) {
         std::process::exit(update::run_background());
     }
-    // 更新检查只影响「提示」这一层，不改变任何命令的行为。
-    // gate 跑在 git 钩子里，要求绝对安静、绝对快，一律跳过；
-    // check-update 自己就会同步联网，不必再派生后台检查。
     let skip = cli.no_update_check
         || matches!(
             cli.command,
@@ -905,7 +900,6 @@ fn main() -> anyhow::Result<()> {
 }
 
 fn run(cli: Cli) -> anyhow::Result<()> {
-    // check-update 只查版本，不依赖模板目录，提前分发
     if let Command::CheckUpdate { json, timeout } = &cli.command {
         let options = update::CheckOptions {
             json: *json,
@@ -914,22 +908,18 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         update::run_check(&options)?;
         return Ok(());
     }
-    // repo 子命令只作用于项目目录，不依赖模板目录，提前分发
     if let Command::Repo { cmd } = &cli.command {
         return cmd_repo(cmd.clone());
     }
     if let Command::Fleet(args) = &cli.command {
         return fleet::cmd_fleet(args);
     }
-    // self 子命令作用于装在机器上的程序本身，同样不依赖模板目录
     if let Command::SelfCmd { cmd } = &cli.command {
         return cmd_self(cmd.clone());
     }
-    // mcp 子命令作用于机器上的客户端配置，不依赖模板目录，提前分发
     if let Command::Mcp { cmd } = &cli.command {
         return cmd_mcp(cmd.clone());
     }
-    // gate 子命令作用于当前仓库的门禁检查，同样不依赖模板目录，提前分发
     if let Command::Gate { args } = &cli.command {
         let code =
             pengj_gate::cli::run(args).map_err(|message| anyhow::anyhow!("[gate] {message}"))?;
@@ -938,15 +928,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         }
         return Ok(());
     }
-    // subrepo 子命令读取项目里的子仓库登记表，同样不依赖模板目录，提前分发
     if let Command::Subrepo { cmd } = &cli.command {
         return cmd_subrepo(cmd.clone());
     }
-    // migration 子命令读取项目里的迁移水位线配置，同样不依赖模板目录，提前分发
     if let Command::Migration { cmd } = &cli.command {
         return cmd_migration(cmd.clone());
     }
-    // worktree 子命令只作用于项目目录（推导共享编译目录、新建工作树），不依赖模板目录
     if let Command::Worktree { cmd } = &cli.command {
         return cmd_worktree(cmd.clone());
     }
@@ -956,7 +943,6 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     if let Command::TestPart { cmd } = &cli.command {
         return cmd_test_part(cmd.clone());
     }
-    // doctor 子命令读取项目 manifest，不依赖模板目录，提前分发
     if let Command::Doctor {
         dir,
         fix,
@@ -966,7 +952,6 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     {
         return cmd_doctor(dir, *fix, lang.as_deref(), *json);
     }
-    // setup 子命令读取项目 manifest，不依赖模板目录，提前分发
     if let Command::Setup {
         dir,
         dry_run,
@@ -1145,8 +1130,6 @@ fn cmd_list_layers(templates: &pengj_core::Templates, json: bool) -> anyhow::Res
             println!("[]");
             return Ok(());
         }
-        // 空模板根永远不是「正常的空状态」：指错目录后 `update` 会把整份清单
-        // 当上游删除。这里直接报错，给出可执行的下一步。
         anyhow::bail!(
             "模板根 {} 下没有任何层目录（含 layer.toml 的子目录）——--templates 要指向 templates/ 本身，而不是仓库根",
             templates.root().display()
@@ -1172,7 +1155,6 @@ fn cmd_list_layers(templates: &pengj_core::Templates, json: bool) -> anyhow::Res
     Ok(())
 }
 
-/// 解析 CLI 仓库主语言：优先 `--repo-lang`，兼容旧 `--skill-lang` 与 `--no-commit-zh`，默认 `zh`。
 fn resolve_cli_repo_lang(
     repo_lang: Option<String>,
     skill_lang: Option<String>,
@@ -1253,7 +1235,6 @@ fn cmd_create(
             );
         }
     }
-    // 构造渲染选项：仅对应层读取，其它层无副作用
     let mut options: std::collections::BTreeMap<String, serde_json::Value> = [
         ("edition", serde_json::Value::String(edition.to_string())),
         ("channel", serde_json::Value::String(channel.to_string())),
@@ -1331,7 +1312,6 @@ fn cmd_update(
     Ok(())
 }
 
-/// 打印跨过的破坏性模板变更。这些变更引擎无法自动迁移，只能由人看一眼。
 fn print_migrations(notes: &[pengj_core::MigrationNote]) {
     if notes.is_empty() {
         return;
@@ -1502,10 +1482,6 @@ fn cmd_audit(
     Ok(report.has_violations)
 }
 
-/// 校验项目的文档语言是否跟随 skill_lang 语言轴。
-///
-/// 这是「文案没翻译」这类基础错误的门禁：en 项目不得出现汉字，zh 项目里
-/// 面向人的文案不得整份缺失中文。只审计 manifest 记录的模板托管文件。
 fn cmd_check_lang(
     dir: &Path,
     override_lang: Option<pengj_core::Lang>,
@@ -1634,9 +1610,6 @@ fn cmd_adopt(
     Ok(())
 }
 
-// ---------------- mcp 子命令 ----------------
-
-/// 配方目录：优先 `PENGJ_MCP_CATALOG`，否则叠加 `~/.pengj-mcp/catalog`（存在才生效）
 fn load_catalog() -> anyhow::Result<pengj_mcp::Catalog> {
     let dir = std::env::var_os("PENGJ_MCP_CATALOG")
         .map(PathBuf::from)
@@ -1922,17 +1895,12 @@ fn cmd_mcp_doctor(
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// subrepo：子仓库登记表
-// ---------------------------------------------------------------------------
-
 fn cmd_migration(cmd: MigrationCommand) -> anyhow::Result<()> {
     match cmd {
         MigrationCommand::Check { dir, json } => cmd_migration_check(&dir, json),
     }
 }
 
-/// 依赖迁移水位线检查：逐条结论 + 分级退出码（0 通过 / 1 失败 / 2 仅警告）。
 fn cmd_migration_check(dir: &Path, json: bool) -> anyhow::Result<()> {
     let report = pengj_core::check_migration_watermarks(dir)
         .context("迁移水位线检查失败（配置文件不存在，或内容不是合法的 migrations.toml）")?;
@@ -1989,10 +1957,6 @@ fn cmd_subrepo(cmd: SubrepoCommand) -> anyhow::Result<()> {
     }
 }
 
-/// 把登记表渲染成人类可读的清单。
-///
-/// 登记表为空、或条目缺少必填字段时**报错退出**，不输出半成品：
-/// 一份「看起来完整」但实际漏了条目的清单，比明确报错更危险。
 fn cmd_subrepo_list(dir: &Path, json: bool) -> anyhow::Result<()> {
     let registry = pengj_core::SubrepoRegistry::load(dir)
         .context("读取子仓库登记表失败（登记表不存在，或内容不是合法的 TOML）")?
@@ -2053,10 +2017,6 @@ fn cmd_subrepo_list(dir: &Path, json: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 子仓库体检：逐条结论 + 分级退出码。
-///
-/// 检查逻辑在 `pengj_core::subrepo_check` 里（单一实现），自检脚本只负责转发到这里——
-/// 与提交门禁「只有一套实现」的既有原则一致。
 fn cmd_subrepo_check(dir: &Path, json: bool) -> anyhow::Result<()> {
     let report = pengj_core::check_project(dir)
         .context("子仓库体检失败（登记表不存在，或内容不是合法的登记表）")?;
@@ -2103,12 +2063,6 @@ fn cmd_subrepo_check(dir: &Path, json: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// worktree：共享编译目录与新建工作树
-// ---------------------------------------------------------------------------
-
-/// 展示用路径：剥掉 Windows 的 `\\?\` 逐字前缀（`canonicalize` 会加上它，
-/// 打印给人看只会变成噪音）。
 fn display_path(path: &Path) -> String {
     let text = path.display().to_string();
     #[cfg(windows)]
@@ -2303,10 +2257,6 @@ fn cmd_worktree(cmd: WorktreeCommand) -> anyhow::Result<()> {
     }
 }
 
-/// 打印共享编译目录的绝对路径。
-///
-/// 非 JSON 模式下**只打印路径**：构建配方把它的标准输出直接当作 `CARGO_TARGET_DIR`
-/// 的值，多打一行说明就会毒化环境变量。
 fn cmd_worktree_target_dir(dir: &Path, ensure: bool, json: bool) -> anyhow::Result<()> {
     let root = repo_root(dir)?;
     let (target, state) = if ensure {
@@ -2329,7 +2279,6 @@ fn cmd_worktree_target_dir(dir: &Path, ensure: bool, json: bool) -> anyhow::Resu
     Ok(())
 }
 
-/// 校验共享目录：存在、可写，且没有指向别处的覆盖值。
 fn cmd_worktree_check(dir: &Path, fix: bool, json: bool) -> anyhow::Result<()> {
     let root = repo_root(dir)?;
     let (target, state) = if fix {
@@ -2374,15 +2323,12 @@ fn cmd_worktree_check(dir: &Path, fix: bool, json: bool) -> anyhow::Result<()> {
     if state != pengj_core::SharedTargetState::Ready {
         update::exit(1);
     }
-    // 目录就绪但环境里有个指向别处的覆盖值：不阻断（配方会把值盖回去），
-    // 但必须让人看见——否则「裸跑 cargo」的工作树会悄悄落到另一个目录。
     if override_path.is_some() {
         update::exit(2);
     }
     Ok(())
 }
 
-/// 新建工作树：分支 + 目录一次做完，接线共享编译目录并补齐子模块。
 fn cmd_worktree_create(dir: &Path, name: &str, json: bool) -> anyhow::Result<()> {
     let root = repo_root(dir)?;
     let report = pengj_core::create_worktree(&root, name)?;
@@ -2425,10 +2371,6 @@ fn cmd_worktree_create(dir: &Path, name: &str, json: bool) -> anyhow::Result<()>
     }
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// repo：仓库级初始化
-// ---------------------------------------------------------------------------
 
 fn cmd_repo(cmd: RepoCommand) -> anyhow::Result<()> {
     match cmd {
@@ -2499,10 +2441,6 @@ fn print_repo_report(report: &pengj_core::RepoReport, json: bool) {
     println!("[repo] {}", if report.ok { "就绪" } else { "存在问题" });
 }
 
-// ---------------------------------------------------------------------------
-// doctor：项目环境自检
-// ---------------------------------------------------------------------------
-
 fn cmd_doctor(dir: &Path, fix: bool, lang: Option<&str>, json: bool) -> anyhow::Result<()> {
     let override_lang = match lang {
         None => None,
@@ -2545,10 +2483,6 @@ fn cmd_doctor(dir: &Path, fix: bool, lang: Option<&str>, json: bool) -> anyhow::
     }
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// setup：跨平台一键装机
-// ---------------------------------------------------------------------------
 
 fn cmd_setup(
     dir: &Path,

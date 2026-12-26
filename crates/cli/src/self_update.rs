@@ -1,29 +1,3 @@
-//! `self update`：把装在机器上的这个工具本身换成新版本。
-//!
-//! 与 `update` 的分工是刻意分成两层的：
-//!
-//! - `self update` 换的是**生产工具**：安装根（`%LOCALAPPDATA%\pengj-templates`
-//!   或 `$XDG_DATA_HOME/pengj-templates`）下的 `bin/pengj-templates-cli` 与
-//!   `templates/`。两者必须同版本一起换 —— engine 是运行时读模板的，只换可执
-//!   行文件会得到「新程序 + 旧模板」的错配。
-//! - `update` 换的是**被生产物**：已纳管项目里的受管产物。工具升级后项目不会
-//!   自动跟进，要同步得自己跑 `update`（命令结束时会提醒这一句）。
-//!
-//! 两条通道：
-//!
-//! - 默认走 GitHub Releases：先校验目标 Release 的 `assets` 列表真实包含当前平台
-//!   压缩包与 `SHA256SUMS.txt`（避免发版编译中途误报更新或 404），再将版本比较、
-//!   SHA-256 校验、归档安全解压、可执行文件与 `templates/` 同版本原子切换、
-//!   失败自动回滚与旧备份清理统一委托给公共自更新引擎 `unbound-updater-core`。
-//! - `--from-source` 走本机构建：`cargo build --release` 后同样通过
-//!   `unbound-updater-core` 的 `BinaryWithAssets` 布局原子切换安装。
-//!
-//! 平台细节：
-//!
-//! - PATH 上可能同时躺着好几份副本（scoop 的 `.cargo/bin`、`~/.cargo/bin`、
-//!   安装目录），排在前面的会抢占。装完顺手把它们一起刷成新版本，否则会出现
-//!   「升了，但敲命令还是旧的」。
-
 use std::env;
 use std::fs;
 use std::io::Read;
@@ -43,36 +17,25 @@ use unbound_updater_core::{
 use crate::update::{self, Version};
 
 const REPO: &str = "pengjiaxusz/pengj-templates";
-/// 便携包里的顶层目录名（release.yml 打包时固定这一层）。
 const BUNDLE_DIR: &str = "pengj-templates";
 #[cfg(windows)]
 const EXE_NAME: &str = "pengj-templates-cli.exe";
 #[cfg(not(windows))]
 const EXE_NAME: &str = "pengj-templates-cli";
 
-/// 查版本用的超时：和被动检查保持一致，失败得快一点。
 const VERSION_TIMEOUT: Duration = Duration::from_secs(8);
-/// 下载超时：便携包十几 MB，弱网也得给够。
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub struct Options {
-    /// 从当前工作区源码构建后安装，而不是下载发布包。
     pub from_source: bool,
-    /// 指定版本（回滚用）；缺省取最新发布版。
     pub version: Option<String>,
-    /// 同版本也重装、允许降级。
     pub force: bool,
-    /// 只打印计划，不落盘。
     pub dry_run: bool,
-    /// 不刷新 PATH 上的其它副本。
     pub no_path_refresh: bool,
-    /// `--from-source` 的工作区根（缺省从当前目录向上找）。
     pub workspace: Option<PathBuf>,
-    /// 查版本的联网超时（秒）。
     pub timeout: Option<u64>,
 }
 
-/// 安装布局：`<root>/bin/<exe>` + `<root>/templates`，与两个安装脚本一致。
 struct Layout {
     root: PathBuf,
     exe: PathBuf,
@@ -104,7 +67,6 @@ impl Layout {
     }
 }
 
-/// 安装根：与 engine 找模板用的是同一个位置，测试与 CI 可用 `PENGJ_INSTALL_ROOT` 改指。
 fn install_root() -> anyhow::Result<PathBuf> {
     if let Some(dir) = env::var_os("PENGJ_INSTALL_ROOT") {
         return Ok(PathBuf::from(dir));
@@ -126,12 +88,6 @@ pub fn run(options: &Options) -> anyhow::Result<()> {
     from_release(&layout, &current, options)
 }
 
-// ---------------------------------------------------------------------------
-// 通道一：GitHub Releases（委托给 unbound-updater-core）
-// ---------------------------------------------------------------------------
-
-/// 基于 `update::agent` 的发布源实现，保留代理环境变量与 `PENGJ_UPDATE_API` 兼容，
-/// 并缓存单次命令内的发布列表（含真实 `assets`），避免重复占用 GitHub API 配额。
 struct UreqReleaseSource {
     version_timeout: Duration,
     download_timeout: Duration,
@@ -206,7 +162,6 @@ impl ReleaseSource for UreqReleaseSource {
     }
 }
 
-/// 确认目标发布在 `assets` 列表中真实包含当前平台压缩包与 `SHA256SUMS.txt`。
 fn ensure_required_assets(
     release: &ReleaseMetadata,
     required_assets: &[&str],
@@ -313,7 +268,6 @@ fn from_release(layout: &Layout, current: &SemVer, options: &Options) -> anyhow:
     Ok(())
 }
 
-/// 委托 `unbound_updater_core::UpdaterEngine` 执行资产预检、校验、解压与 `bin/<exe>` + `templates/` 原子切换。
 fn execute_release_update<S: ReleaseSource, E: ArchiveExtractor>(
     source: S,
     extractor: E,
@@ -379,11 +333,6 @@ fn format_update_error(err: UpdateError) -> anyhow::Error {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 通道二：本机构建
-// ---------------------------------------------------------------------------
-
-/// 将本机构建产物与工作区 `templates/` 装载至 `UpdaterEngine` 暂存目录的本地解压器。
 struct LocalSourceExtractor {
     built_exe: PathBuf,
     templates_dir: PathBuf,
@@ -456,8 +405,6 @@ fn from_source(layout: &Layout, options: &Options) -> anyhow::Result<()> {
         refresh_path_copies(layout);
     }
 
-    // 本机构建的版本号来自 Cargo.toml，可能和已发布版本相同而内容不同，
-    // 所以这里以实际装上的为准，不拿 current 作比较。
     match probe_version(&layout.exe) {
         Some(version) => {
             println!("验证: 已安装 {version}（本机构建）");
@@ -480,7 +427,6 @@ fn build(workspace: &Path) -> anyhow::Result<PathBuf> {
         ])
         .current_dir(workspace)
         .stdout(Stdio::piped())
-        // 编译进度照常打到终端，别让人对着黑屏等两分钟
         .stderr(Stdio::inherit())
         .output()
         .context("无法启动 cargo（未安装或不在 PATH）")?;
@@ -494,7 +440,6 @@ fn build(workspace: &Path) -> anyhow::Result<PathBuf> {
     if let Some(path) = artifact_from_messages(&output.stdout) {
         return Ok(path);
     }
-    // 兜底：cargo 的 JSON 格式变过，拿不到就按默认布局猜
     let fallback = workspace.join("target").join("release").join(EXE_NAME);
     if fallback.is_file() {
         return Ok(fallback);
@@ -502,9 +447,6 @@ fn build(workspace: &Path) -> anyhow::Result<PathBuf> {
     bail!("找不到构建产物：cargo 输出里没有可执行文件路径");
 }
 
-/// 从 `cargo build --message-format=json` 的流里捞出 bin 的绝对路径。
-///
-/// 比猜 `target/release` 稳：`CARGO_TARGET_DIR`、`--target` 一改，猜的路径就落空。
 fn artifact_from_messages(stdout: &[u8]) -> Option<PathBuf> {
     let text = String::from_utf8_lossy(stdout);
     let mut found = None;
@@ -545,11 +487,6 @@ fn find_workspace() -> Option<PathBuf> {
     None
 }
 
-// ---------------------------------------------------------------------------
-// 落盘与 PATH 副本刷新
-// ---------------------------------------------------------------------------
-
-/// 递归复制模板目录树至暂存目录（跳过符号链接以防安装目录指向外部敏感路径）。
 fn copy_dir(source: &Path, dest: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dest)?;
     for entry in fs::read_dir(source)? {
@@ -568,7 +505,6 @@ fn copy_dir(source: &Path, dest: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 委托 `unbound-updater-core` 的 `SingleBinary` 布局原子替换单个可执行文件副本并清理旧备份。
 fn install_binary(source: &Path, dest: &Path) -> anyhow::Result<()> {
     let parent = dest
         .parent()
@@ -606,9 +542,6 @@ fn install_binary(source: &Path, dest: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 把 PATH 上的其它副本一起换成新版本。
-///
-/// 不刷新的话，排在前面的旧副本会一直抢占命令名 —— 升级像是没生效。
 fn refresh_path_copies(layout: &Layout) {
     let mut refreshed = 0usize;
     let mut failed = 0usize;
@@ -645,12 +578,9 @@ fn path_copies() -> Vec<PathBuf> {
         let Ok(meta) = fs::symlink_metadata(&candidate) else {
             continue;
         };
-        // Unix 一键装常是软链，指向的就是安装根那一份；换成实体文件会把链路弄断
         if meta.file_type().is_symlink() || !meta.is_file() {
             continue;
         }
-        // `target/debug`、`target/release` 是编译产物，不是安装副本：覆盖它会让
-        // cargo 的增量判断与实际内容对不上，下一次构建还以为是最新的
         if is_build_artifact(&candidate) {
             continue;
         }
@@ -662,7 +592,6 @@ fn path_copies() -> Vec<PathBuf> {
     out
 }
 
-/// 路径是否落在 `<...>/target/{debug,release}/` 里（含 `target/<triple>/release/`）。
 fn is_build_artifact(path: &Path) -> bool {
     let mut current = path.parent();
     let mut saw_profile = false;
@@ -686,10 +615,6 @@ fn same_file(left: &Path, right: &Path) -> bool {
         _ => left == right,
     }
 }
-
-// ---------------------------------------------------------------------------
-// 收尾
-// ---------------------------------------------------------------------------
 
 fn verify(layout: &Layout, expected: Option<&SemVer>) -> anyhow::Result<()> {
     let probed = probe_version(&layout.exe);
@@ -972,7 +897,6 @@ mod tests {
         fs::write(layout.templates.join("layer.toml"), b"old-tpl").expect("写旧模板");
 
         let asset = "pengj-templates-cli-linux-x86_64.tar.gz";
-        // 仅上传了压缩包，尚缺 SHA256SUMS.txt（典型发版编译窗口期）
         let release_no_sums = release_with_assets("v0.99.0", &[asset]);
         let source_no_sums = MemoryReleaseSource::new().with_release(release_no_sums);
         let err = execute_release_update(
@@ -990,7 +914,6 @@ mod tests {
             "实际错误: {err}"
         );
 
-        // 仅上传了 Windows 包和 SHA256SUMS.txt，尚缺 Linux 包
         let release_no_linux = release_with_assets(
             "v0.99.0",
             &[
@@ -1064,7 +987,6 @@ mod tests {
         assert!(!is_build_artifact(Path::new(
             "C:/Users/me/.cargo/bin/pengj-templates-cli.exe"
         )));
-        // 带目标三元组目录的构建产物同样跳过
         assert!(is_build_artifact(Path::new(
             "/w/target/x86_64-pc-windows-msvc/release/x.exe"
         )));

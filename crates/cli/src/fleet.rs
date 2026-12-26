@@ -1,9 +1,3 @@
-//! 远端 GitHub 仓库模板状态全景盘点（`pengj-templates-cli fleet`）。
-//!
-//! 枚举当前凭证可访问的全部 GitHub 仓库，自动拉取 `.pengj-templates/manifest.json`、
-//! `AGENTS.md`/`CLAUDE.md`、`docs/agents/` 与仓库标签，汇总模板版本落后情况、
-//! `setup-matt-pocock-skills` 就绪状态与标签卫生度，支持表格与 `--json` 输出。
-
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
@@ -17,7 +11,6 @@ use serde::{Deserialize, Serialize};
 const DEFAULT_API_BASE: &str = "https://api.github.com";
 const USER_AGENT: &str = concat!("pengj-templates-cli/", env!("CARGO_PKG_VERSION"));
 
-/// 受管 GitHub 标签集合（与 `setup-matt-pocock-skills/scripts/gh-issue-ops.mjs` 对齐）。
 const MANAGED_LABELS: &[&str] = &[
     "spec",
     "ticket:feat",
@@ -38,7 +31,6 @@ const MANAGED_LABELS: &[&str] = &[
     "needs-triage",
 ];
 
-/// GitHub 默认噪音标签（需在 `sync-labels --prune-defaults` 时清理，严格保护 `autorelease:*`）。
 const DEPRECATED_LABELS: &[&str] = &[
     "enhancement",
     "documentation",
@@ -107,7 +99,6 @@ pub struct FleetArgs {
     pub timeout_secs: u64,
 }
 
-/// `setup-matt-pocock-skills` 初始化状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MattSetupStatus {
@@ -126,7 +117,6 @@ impl MattSetupStatus {
     }
 }
 
-/// GitHub 受管标签巡检状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LabelsStatus {
@@ -145,7 +135,6 @@ impl LabelsStatus {
     }
 }
 
-/// 单个仓库的模板巡检结果。
 #[derive(Debug, Clone, Serialize)]
 pub struct FleetRepoStatus {
     pub repo: String,
@@ -166,7 +155,6 @@ pub struct FleetRepoStatus {
     pub html_url: String,
 }
 
-/// 全景汇总计数。
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct FleetSummary {
     pub total_accessible: usize,
@@ -176,7 +164,6 @@ pub struct FleetSummary {
     pub labels_need_sync: usize,
 }
 
-/// `fleet --json` 顶层输出结构。
 #[derive(Debug, Clone, Serialize)]
 pub struct FleetReport {
     pub current_cli_version: String,
@@ -208,7 +195,6 @@ struct GhLabel {
     name: String,
 }
 
-/// 执行 `pengj-templates-cli fleet` 命令。
 pub fn cmd_fleet(args: &FleetArgs) -> Result<()> {
     let token = resolve_github_token(args.token.as_deref())?;
     let current_ver = env!("CARGO_PKG_VERSION");
@@ -338,7 +324,6 @@ pub fn cmd_fleet(args: &FleetArgs) -> Result<()> {
     Ok(())
 }
 
-/// 按优先级解析 GitHub Token：`--token` > `GITHUB_TOKEN` > `GH_TOKEN` > `~/.config/gh_token` > `gh auth token`。
 fn resolve_github_token(explicit: Option<&str>) -> Result<String> {
     if let Some(t) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
         return Ok(t.to_string());
@@ -465,7 +450,6 @@ fn check_matt_setup(
     full_name: &str,
     branch: &str,
 ) -> MattSetupStatus {
-    // 1. 检查 CLAUDE.md 或 AGENTS.md 是否包含 `## Agent skills`
     let mut has_section = false;
     for doc in ["CLAUDE.md", "AGENTS.md"] {
         if let Ok(Some(text)) = fetch_file_text(agent, api_base, token, full_name, branch, doc)
@@ -479,7 +463,6 @@ fn check_matt_setup(
         return MattSetupStatus::Missing;
     }
 
-    // 2. 检查 docs/agents/ 下是否存在 issue-tracker.md 与 domain.md
     let url = format!("{api_base}/repos/{full_name}/contents/docs/agents?ref={branch}");
     let Ok(Some(items)) = gh_get_json::<Vec<GhContentDirItem>>(agent, &url, token) else {
         return MattSetupStatus::Missing;
@@ -506,7 +489,6 @@ fn check_repo_labels(
     evaluate_labels(&names)
 }
 
-/// 评估仓库标签是否齐备以及是否残留默认噪音标签（保护 `autorelease:*`）。
 fn evaluate_labels(existing: &[String]) -> (LabelsStatus, Vec<String>, Vec<String>) {
     let lower_set: BTreeSet<String> = existing.iter().map(|s| s.to_ascii_lowercase()).collect();
     let missing: Vec<String> = MANAGED_LABELS
@@ -530,7 +512,6 @@ fn evaluate_labels(existing: &[String]) -> (LabelsStatus, Vec<String>, Vec<Strin
     (status, missing, noise)
 }
 
-/// 比较仓库记录的模板版本是否落后于当前 CLI 版本。
 fn is_version_outdated(repo_version: &str, current_version: &str) -> bool {
     match (
         parse_semver_triple(repo_version),
@@ -634,7 +615,6 @@ fn print_table(report: &FleetReport) {
     }
 }
 
-/// 轻量标准 Base64 解码器（自动忽略 GitHub API 响应中的换行与空白）。
 fn decode_base64(input: &str) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(input.len() * 3 / 4);
     let mut buf = [0u8; 4];
@@ -708,7 +688,7 @@ mod tests {
         assert!(missing.is_empty());
         assert!(noise.is_empty());
 
-        labels.pop(); // remove autorelease
+        labels.pop();
         labels.retain(|l| l != "spec");
         labels.push(String::from("enhancement"));
         labels.push(String::from("autorelease: tagged"));

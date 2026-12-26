@@ -1,16 +1,7 @@
-//! CI 工作流语言门禁（`.github/workflows/*.yml` / `*.yaml`）。
-//!
-//! 依据 `.pengj-templates/gate.toml` 的顶层 `repo_lang`（缺省回退 `commit.subject_lang`，
-//! 两者均缺省时默认 `zh`）校验工作流面向用户的元信息语言：
-//! - `repo_lang = "zh"`：每个非纯内部 `workflow_call` 的用户可见工作流，其顶层 `name:`
-//!   必须存在且包含至少 1 个汉字（job ID 与 required status check 名称保持 ASCII，不受限）。
-//! - `repo_lang = "en"`：顶层 `name:`、step `name:` 与输入 `description:` 均不得包含任何汉字。
-
 use std::path::Path;
 
 use crate::config::{Config, SubjectLang};
 
-/// 单条 CI 工作流语言违规记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Violation {
     pub path: String,
@@ -22,7 +13,6 @@ fn contains_han(text: &str) -> bool {
     text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
 }
 
-/// 剥离 YAML 值尾部非引号内的 `#` 注释，并去掉成对单/双引号。
 fn clean_yaml_scalar(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -41,12 +31,12 @@ fn clean_yaml_scalar(raw: &str) -> String {
             '\\' if in_double => escaped = true,
             '\'' if !in_double => in_single = !in_single,
             '"' if !in_single => in_double = !in_double,
-            '#' if !in_single && !in_double => {
-                // YAML 要求行内注释前有空白或位于开头
-                if idx == 0 || trimmed[..idx].ends_with(char::is_whitespace) {
-                    end = idx;
-                    break;
-                }
+            '#' if !in_single
+                && !in_double
+                && (idx == 0 || trimmed[..idx].ends_with(char::is_whitespace)) =>
+            {
+                end = idx;
+                break;
             }
             _ => {}
         }
@@ -75,7 +65,6 @@ fn starts_block_scalar(val_after_colon: &str) -> bool {
     )
 }
 
-/// 判断工作流是否仅包含 `workflow_call` 触发器（纯内部可复用工作流）。
 fn is_pure_workflow_call(content: &str) -> bool {
     let mut in_on = false;
     let mut trigger_indent: Option<usize> = None;
@@ -96,7 +85,6 @@ fn is_pure_workflow_call(content: &str) -> bool {
             {
                 let rest = clean_yaml_scalar(rest);
                 if !rest.is_empty() {
-                    // 行内形式：`on: workflow_call` 或 `on: [workflow_call]`
                     let inner = rest
                         .strip_prefix('[')
                         .and_then(|s| s.strip_suffix(']'))
@@ -146,7 +134,6 @@ fn is_pure_workflow_call(content: &str) -> bool {
     !triggers.is_empty() && triggers.iter().all(|t| t == "workflow_call")
 }
 
-/// 校验单个工作流文件的内容。
 pub fn inspect_workflow(rel_path: &str, content: &str, lang: SubjectLang) -> Vec<Violation> {
     let mut violations = Vec::new();
     let pure_reusable = is_pure_workflow_call(content);
@@ -163,7 +150,6 @@ pub fn inspect_workflow(rel_path: &str, content: &str, lang: SubjectLang) -> Vec
         }
         let indent = indent_of(raw_line);
 
-        // 跳过多行块标量（如 `run: |`）正文
         if let Some(parent_indent) = block_scalar_parent_indent {
             if indent > parent_indent {
                 continue;
@@ -175,14 +161,12 @@ pub fn inspect_workflow(rel_path: &str, content: &str, lang: SubjectLang) -> Vec
             continue;
         }
 
-        // 退出 steps 作用域
         if let Some(s_indent) = steps_indent
             && indent <= s_indent
         {
             steps_indent = None;
         }
 
-        // 识别顶层 `name:`
         if indent == 0
             && let Some(rest) = trimmed.strip_prefix("name:")
         {
@@ -190,13 +174,11 @@ pub fn inspect_workflow(rel_path: &str, content: &str, lang: SubjectLang) -> Vec
             top_name = Some((line_no, value));
         }
 
-        // 识别 `steps:` 起始缩进
         if trimmed == "steps:" || trimmed.starts_with("steps: #") {
             steps_indent = Some(indent);
         }
 
         if lang == SubjectLang::En {
-            // 校验 step `name:`（位于 `steps:` 块下）
             if steps_indent.is_some() {
                 let step_name_val = trimmed
                     .strip_prefix("- name:")
@@ -215,7 +197,6 @@ pub fn inspect_workflow(rel_path: &str, content: &str, lang: SubjectLang) -> Vec
                 }
             }
 
-            // 校验输入 `description:`
             if let Some(rest) = trimmed.strip_prefix("description:") {
                 let value = clean_yaml_scalar(rest);
                 if contains_han(&value) {
@@ -230,7 +211,6 @@ pub fn inspect_workflow(rel_path: &str, content: &str, lang: SubjectLang) -> Vec
             }
         }
 
-        // 若本行开启了多行块标量，记录其父缩进以便跳过后续脚本正文
         if let Some((_, after_colon)) = trimmed.split_once(':')
             && starts_block_scalar(after_colon)
         {
@@ -281,7 +261,6 @@ pub fn inspect_workflow(rel_path: &str, content: &str, lang: SubjectLang) -> Vec
     violations
 }
 
-/// 扫描 `<repo_root>/.github/workflows/*.{yml,yaml}` 并返回所有语言违规。
 pub fn find_violations(repo_root: &Path, lang: SubjectLang) -> Result<Vec<Violation>, String> {
     let wf_dir = repo_root.join(".github").join("workflows");
     if !wf_dir.is_dir() {
@@ -321,7 +300,6 @@ pub fn find_violations(repo_root: &Path, lang: SubjectLang) -> Result<Vec<Violat
     Ok(violations)
 }
 
-/// 执行 CI 工作流语言门禁。返回 `0` 表示通过，`1` 表示存在违规。
 pub fn check(repo_root: &Path, config: &Config) -> Result<u8, String> {
     let lang = config.repo_lang()?;
     let violations = find_violations(repo_root, lang)?;
@@ -381,7 +359,8 @@ jobs:
 
     #[test]
     fn zh_rejects_ascii_only_or_missing_top_name_for_visible_workflows() {
-        let ascii_yaml = "name: Rust Workspace CI\non:\n  push:\njobs:\n  ci:\n    runs-on: ubuntu-latest\n";
+        let ascii_yaml =
+            "name: Rust Workspace CI\non:\n  push:\njobs:\n  ci:\n    runs-on: ubuntu-latest\n";
         let v1 = inspect_workflow(".github/workflows/ci.yml", ascii_yaml, SubjectLang::Zh);
         assert_eq!(v1.len(), 1);
         assert_eq!(v1[0].line, 1);
@@ -441,7 +420,11 @@ jobs:
         assert_eq!(violations.len(), 3, "{violations:?}");
         assert!(violations.iter().any(|v| v.reason.contains("top-level")));
         assert!(violations.iter().any(|v| v.reason.contains("step `name:`")));
-        assert!(violations.iter().any(|v| v.reason.contains("`description:`")));
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.reason.contains("`description:`"))
+        );
     }
 
     #[test]

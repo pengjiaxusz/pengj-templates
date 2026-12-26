@@ -1,12 +1,3 @@
-//! 声明式测试分区规划与执行引擎（本机与 CI 唯一事实源）。
-//!
-//! 从 `.pengj-templates/test-partitions.toml` 读取分区声明，结合工作区 `Cargo.toml`
-//! 的内部依赖拓扑（含 dev/build/target 依赖）与 `git diff` 变动文件，计算受影响的
-//! 测试分区并执行（或输出 GitHub Actions 动态 `matrix` JSON）。
-//!
-//! 零配置兼容：若项目尚未编写 `[[partition]]`，自动将所有非排除工作区包归入单个
-//! `default` 分区，保证单包小仓库开箱即用。
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Command;
@@ -15,10 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
 
-/// 测试分区配置文件相对于项目根目录的路径。
 pub const TEST_PARTITIONS_REL: &str = ".pengj-templates/test-partitions.toml";
 
-/// 分区前置探针测试（例如 GPU/Lavapipe 设备路由核验）。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct TestProbe {
@@ -26,7 +15,6 @@ pub struct TestProbe {
     pub test: String,
 }
 
-/// 单个声明式测试分区。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct TestPartition {
@@ -45,24 +33,18 @@ pub struct TestPartition {
     pub apt_packages: Vec<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
-    /// 可选并发分片数（>= 2 时在 `gha-matrix` 中自动展开为 `--partition slice:i/N`）。
     #[serde(default)]
     pub shards: Option<u32>,
 }
 
-/// 模块级路径过滤规则：当某包内的所有直接改动均命中规则时，仅运行匹配的 nextest 过滤子集。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ModuleFilterRule {
-    /// 触发该规则的文件路径前缀（如 `crates/unbound-widgets/src/button`）。
     pub path_prefix: String,
-    /// 归属的 Cargo 包名（限定仅对该包生效）。
     pub package: String,
-    /// 对应的 `cargo nextest run -E` 过滤表达式（如 `test(button)`）。
     pub filter: String,
 }
 
-/// `.pengj-templates/test-partitions.toml` 顶层结构。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct TestPartitionsConfig {
@@ -74,7 +56,6 @@ pub struct TestPartitionsConfig {
     pub full_run_paths: Vec<String>,
     #[serde(default, rename = "partition")]
     pub partitions: Vec<TestPartition>,
-    /// 可选模块级路径映射规则（专用于巨无霸单 crate 的细粒度按需测试）。
     #[serde(default, rename = "module_filter")]
     pub module_filters: Vec<ModuleFilterRule>,
 }
@@ -91,7 +72,6 @@ impl Default for TestPartitionsConfig {
     }
 }
 
-/// 触发全量回归的默认全局路径清单。
 pub fn default_full_run_paths() -> Vec<String> {
     vec![
         "Cargo.toml".to_string(),
@@ -104,7 +84,6 @@ pub fn default_full_run_paths() -> Vec<String> {
 }
 
 impl TestPartitionsConfig {
-    /// 加载项目的测试分区配置；文件不存在时返回零配置默认值。
     pub fn load_or_default(dir: &Path) -> Result<Self> {
         let path = dir.join(TEST_PARTITIONS_REL);
         if !path.is_file() {
@@ -118,7 +97,6 @@ impl TestPartitionsConfig {
         Ok(cfg)
     }
 
-    /// 校验分区声明的唯一性与合法性。
     pub fn validate(&self) -> Result<()> {
         let mut seen = BTreeSet::new();
         for part in &self.partitions {
@@ -136,7 +114,6 @@ impl TestPartitionsConfig {
     }
 }
 
-/// 工作区内的单个 crate 元数据。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct WorkspaceCrate {
     pub name: String,
@@ -145,7 +122,6 @@ pub struct WorkspaceCrate {
     pub internal_deps: BTreeSet<String>,
 }
 
-/// 规划模式：全量兜底或按依赖图裁剪。
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PlanMode {
@@ -153,7 +129,6 @@ pub enum PlanMode {
     Affected,
 }
 
-/// 测试分区规划结果。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct PartitionPlan {
     pub mode: PlanMode,
@@ -162,16 +137,13 @@ pub struct PartitionPlan {
     pub direct_packages: Vec<String>,
     pub affected_packages: Vec<String>,
     pub partitions: Vec<TestPartition>,
-    /// 当某直接改动包的所有变动文件均命中 `[[module_filter]]` 时，记录其精确 nextest 过滤子集。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub module_filters: BTreeMap<String, Vec<String>>,
-    /// 本次 PR 新增或修改的集成测试文件对应的显式放行过滤表达式（避免因属于慢测被 PR 门禁跳过）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modified_test_filters: Vec<String>,
     pub warnings: Vec<String>,
 }
 
-/// GitHub Actions 动态 matrix 条目。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct GhaMatrixEntry {
     pub name: String,
@@ -181,13 +153,11 @@ pub struct GhaMatrixEntry {
     pub crate_count: usize,
 }
 
-/// GitHub Actions 动态 matrix 输出结构。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct GhaMatrix {
     pub include: Vec<GhaMatrixEntry>,
 }
 
-/// 执行分区测试的参数选项。
 #[derive(Debug, Clone)]
 pub struct RunPartitionOptions {
     pub profile: String,
@@ -197,7 +167,6 @@ pub struct RunPartitionOptions {
     pub extra_args: Vec<String>,
 }
 
-/// 扫描项目工作区（同时兼容单 crate 仓库与多 crate workspace），构建内部依赖图。
 pub fn discover_workspace(dir: &Path) -> Result<BTreeMap<String, WorkspaceCrate>> {
     let root_manifest_path = dir.join("Cargo.toml");
     if !root_manifest_path.is_file() {
@@ -231,7 +200,6 @@ pub fn discover_workspace(dir: &Path) -> Result<BTreeMap<String, WorkspaceCrate>
                 }
             }
         }
-        // 根 Cargo.toml 若同时包含 [package]（非虚拟工作区），也纳入扫描
         if root_val.get("package").is_some() {
             member_dirs.push(String::new());
         }
@@ -284,7 +252,6 @@ pub fn discover_workspace(dir: &Path) -> Result<BTreeMap<String, WorkspaceCrate>
     Ok(result)
 }
 
-/// 展开工作区成员路径中的简单通配符（例如 `crates/*`）。
 fn expand_member_pattern(dir: &Path, pattern: &str) -> Result<Vec<String>> {
     let norm = pattern.trim_end_matches('/').replace('\\', "/");
     if let Some(prefix) = norm.strip_suffix("/*") {
@@ -310,7 +277,6 @@ fn expand_member_pattern(dir: &Path, pattern: &str) -> Result<Vec<String>> {
     }
 }
 
-/// 从单个 crate 的 Cargo.toml 收集所有工作区内部依赖（含 dev/build/target 段）。
 fn collect_internal_deps(
     manifest: &toml::Value,
     self_name: &str,
@@ -352,7 +318,6 @@ fn extract_dep_table(
     }
 }
 
-/// 解析最终生效的分区列表：支持零配置默认分区，并对未登记的新 crate 自动兜底告警。
 pub fn resolve_partitions(
     config: &TestPartitionsConfig,
     crates: &BTreeMap<String, WorkspaceCrate>,
@@ -417,7 +382,6 @@ pub fn resolve_partitions(
     (partitions, warnings)
 }
 
-/// 判断改动路径是否命中全局全量兜底规则。
 fn matches_full_run(path: &str, patterns: &[String]) -> bool {
     let norm = path.replace('\\', "/");
     for pat in patterns {
@@ -432,7 +396,6 @@ fn matches_full_run(path: &str, patterns: &[String]) -> bool {
     false
 }
 
-/// 给定改动文件列表与工作区依赖图，纯函数计算受影响分区（便于单元测试覆盖）。
 pub fn compute_plan_from_files(
     config: &TestPartitionsConfig,
     crates: &BTreeMap<String, WorkspaceCrate>,
@@ -487,7 +450,6 @@ pub fn compute_plan_from_files(
         };
     }
 
-    // 反向依赖图：dep -> 直接依赖它的上层 crate 集合
     let mut rev_deps: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (pkg, info) in crates {
         for dep in &info.internal_deps {
@@ -495,7 +457,6 @@ pub fn compute_plan_from_files(
         }
     }
 
-    // 按目录前缀从长到短匹配，避免根目录单包抢匹配子目录成员
     let mut dir_entries: Vec<(&str, String)> = crates
         .values()
         .map(|c| {
@@ -530,7 +491,6 @@ pub fn compute_plan_from_files(
         }
     }
 
-    // 传递展开所有反向依赖
     let mut affected: BTreeSet<String> = direct.clone();
     let mut stack: Vec<String> = direct.iter().cloned().collect();
     while let Some(curr) = stack.pop() {
@@ -564,8 +524,6 @@ pub fn compute_plan_from_files(
     }
 }
 
-
-/// 将测试分区裁剪为仅包含 `affected` 中的精确受影响包，避免同分区无关 crate 连坐运行。
 pub fn prune_partition_to_affected(
     part: &TestPartition,
     affected: &BTreeSet<String>,
@@ -575,7 +533,6 @@ pub fn prune_partition_to_affected(
     pruned
 }
 
-/// 根据文件路径反查所属的工作区包与包内相对路径（按目录前缀从长到短匹配）。
 fn match_file_to_crate<'a, 'b>(
     norm_path: &'a str,
     crates: &'b BTreeMap<String, WorkspaceCrate>,
@@ -610,10 +567,6 @@ fn match_file_to_crate<'a, 'b>(
     None
 }
 
-/// 计算直接改动包的模块级 nextest 过滤子集。
-///
-/// 安全回退策略：仅当某包内所有变动文件都命中 `[[module_filter]]` 规则时才收窄；
-/// 只要存在任意未命中规则的文件（如 `lib.rs` / `Cargo.toml`），则回退为整包运行。
 fn compute_module_filters(
     config: &TestPartitionsConfig,
     changed_files: &[String],
@@ -667,7 +620,6 @@ fn compute_module_filters(
     result
 }
 
-/// 从变动文件中提取本次 PR 新增或修改的集成测试文件，生成显式放行的 nextest 过滤表达式。
 fn extract_modified_test_filters(
     changed_files: &[String],
     crates: &BTreeMap<String, WorkspaceCrate>,
@@ -694,9 +646,7 @@ fn extract_modified_test_filters(
                 if leaf == "main" || leaf == "mod" || leaf == "common" {
                     filters.insert(format!("(package({pkg}) & binary({entry}))"));
                 } else {
-                    filters.insert(format!(
-                        "(package({pkg}) & binary({entry}) & test({leaf}))"
-                    ));
+                    filters.insert(format!("(package({pkg}) & binary({entry}) & test({leaf}))"));
                 }
             }
             _ => {}
@@ -705,11 +655,7 @@ fn extract_modified_test_filters(
     filters.into_iter().collect()
 }
 
-/// 构造显式放行本次 PR 新增/修改集成测试的 nextest 命令（使用 `default` 档覆盖 `[profile.pr]` 的慢测排除）。
-pub fn build_modified_tests_command(
-    filters: &[String],
-    use_bque: bool,
-) -> Option<Vec<String>> {
+pub fn build_modified_tests_command(filters: &[String], use_bque: bool) -> Option<Vec<String>> {
     if filters.is_empty() {
         return None;
     }
@@ -733,7 +679,6 @@ pub fn build_modified_tests_command(
     Some(cmd)
 }
 
-/// 显式执行本次 PR 新增或修改的测试文件，确保慢测/GUI 新用例在 PR 门禁中同样经过验证。
 pub fn run_modified_tests(
     dir: &Path,
     filters: &[String],
@@ -765,7 +710,6 @@ pub fn run_modified_tests(
     Ok(())
 }
 
-/// 采集 git 变动文件并计算测试分区规划。
 pub fn plan_partitions(
     dir: &Path,
     base: Option<&str>,
@@ -785,7 +729,6 @@ pub fn plan_partitions(
     ))
 }
 
-/// 从文件逐行读取变更路径并计算测试分区规划（无需调用 `git diff`）。
 pub fn plan_partitions_from_changed_files_file(
     dir: &Path,
     changed_files_file: &Path,
@@ -810,7 +753,6 @@ pub fn plan_partitions_from_changed_files_file(
     ))
 }
 
-/// 自动探测本机默认的对比基线分支（优先 `origin/main` -> `main` -> `HEAD~1`）。
 pub fn detect_default_base(dir: &Path) -> Option<String> {
     for candidate in ["origin/main", "main", "HEAD~1"] {
         let status = Command::new("git")
@@ -831,7 +773,6 @@ pub fn detect_default_base(dir: &Path) -> Option<String> {
     None
 }
 
-/// 获取 git 改动文件清单；基线不可用或全零 SHA 时返回 `Ok(None)` 触发全量兜底。
 fn git_changed_files(
     dir: &Path,
     base: Option<&str>,
@@ -863,7 +804,6 @@ fn git_changed_files(
         let out = if three_dot.status.success() {
             three_dot
         } else {
-            // 浅克隆场景下三点 diff 缺少 merge-base，回退到两点 diff
             let two_dot = Command::new("git")
                 .args(["diff", "--name-only", base_ref, head])
                 .current_dir(dir)
@@ -907,7 +847,6 @@ fn git_changed_files(
     Ok(Some(files.into_iter().collect()))
 }
 
-/// 将规划结果转换为 GitHub Actions 动态 `matrix` 结构（支持 `shards >= 2` 自动展开并发分片）。
 pub fn build_gha_matrix(plan: &PartitionPlan) -> GhaMatrix {
     let mut include = Vec::new();
     for p in &plan.partitions {
@@ -937,7 +876,6 @@ pub fn build_gha_matrix(plan: &PartitionPlan) -> GhaMatrix {
     GhaMatrix { include }
 }
 
-/// 组装单个分区需要执行的命令序列（含预构建、前置探针、nextest 与过滤后的 `--doc`）。
 pub fn build_partition_commands(
     part: &TestPartition,
     crates: &BTreeMap<String, WorkspaceCrate>,
@@ -1020,7 +958,6 @@ pub fn build_partition_commands(
     commands
 }
 
-/// 按顺序执行单个分区的所有命令，并注入该分区声明的环境变量。
 pub fn run_partition(
     dir: &Path,
     part: &TestPartition,
@@ -1056,9 +993,6 @@ pub fn run_partition(
     Ok(())
 }
 
-/// 为受影响包列表构造增量 `cargo clippy --no-deps` 命令。
-///
-/// 当 `packages` 为空时返回 `None`；启用 `use_bque` 时在 Windows 上自动包装 `bque run --`。
 pub fn build_clippy_affected_command(
     packages: &[String],
     use_bque: bool,
@@ -1092,7 +1026,6 @@ pub fn build_clippy_affected_command(
     Some(cmd)
 }
 
-/// 仅对受改动影响的 crate 执行 `cargo clippy --no-deps --all-targets -- -D warnings`。
 pub fn run_clippy_affected(
     dir: &Path,
     packages: &[String],
@@ -1280,7 +1213,6 @@ mod tests {
                 extra_args: Vec::new(),
             },
         );
-        // app-bin 是纯二进制包，不应生成 cargo test --doc 命令
         assert_eq!(cmds.len(), 1);
         assert_eq!(cmds[0][1], "nextest");
     }
@@ -1436,7 +1368,6 @@ mod tests {
             },
         ];
 
-        // 全部改动均命中规则 -> 启用精确模块过滤
         let plan_hit = compute_plan_from_files(
             &cfg,
             &sample_crates(),
@@ -1447,10 +1378,8 @@ mod tests {
             plan_hit.module_filters.get("ui-widgets"),
             Some(&vec!["test(button)".to_string()])
         );
-        // 反向依赖传递受影响的 app-bin 不应被错误套用模块过滤
         assert!(!plan_hit.module_filters.contains_key("app-bin"));
 
-        // 混入未命中规则的 lib.rs -> 安全回退到整包运行
         let plan_fallback = compute_plan_from_files(
             &cfg,
             &sample_crates(),
@@ -1483,7 +1412,10 @@ mod tests {
             ]
         );
         let cmd = build_modified_tests_command(&plan.modified_test_filters, false).unwrap();
-        assert_eq!(cmd[0..5], ["cargo", "nextest", "run", "--profile", "default"]);
+        assert_eq!(
+            cmd[0..5],
+            ["cargo", "nextest", "run", "--profile", "default"]
+        );
         assert!(cmd.iter().any(|a| a == "-E"));
     }
 }

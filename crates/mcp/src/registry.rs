@@ -1,5 +1,3 @@
-//! 安装与注册编排：解析配方 → 装主体 → 解析绝对路径 → 写各客户端配置
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -12,20 +10,13 @@ use crate::error::{McpError, Result};
 use crate::manifest::{InstalledServer, McpManifest, now_unix};
 use crate::paths;
 
-/// `add` 的选项
 #[derive(Debug, Clone, Default)]
 pub struct AddOptions {
-    /// 目标客户端 id；空表示全部
     pub clients: Vec<String>,
-    /// 只写配置，跳过主体安装
     pub skip_install: bool,
-    /// 只打印计划，不落盘
     pub dry_run: bool,
-    /// 附属产物的源目录（仓库副本根目录）
     pub source_root: Option<PathBuf>,
-    /// 是否执行附属产物拷贝
     pub with_side: bool,
-    /// 是否改写第三方程序配置以启用（如 RenderDoc 的 AlwaysLoad_Extensions）
     pub enable_app: bool,
 }
 
@@ -62,11 +53,9 @@ pub struct RemoveReport {
     pub name: String,
     pub writes: Vec<ClientWrite>,
     pub purged: bool,
-    /// 是否连带删掉了托管源码缓存
     pub cache_removed: bool,
 }
 
-/// 一条配方在本机的状态（供 `mcp list`）
 #[derive(Debug, Clone, Serialize)]
 pub struct ServerStatus {
     pub name: String,
@@ -76,7 +65,6 @@ pub struct ServerStatus {
     pub clients: Vec<String>,
 }
 
-/// 安装并注册一条配方
 pub fn add(catalog: &Catalog, name: &str, opts: &AddOptions) -> Result<AddReport> {
     let recipe = catalog.require(name)?.clone();
 
@@ -161,7 +149,6 @@ pub fn add(catalog: &Catalog, name: &str, opts: &AddOptions) -> Result<AddReport
     })
 }
 
-/// 从所有客户端移除，可选卸载主体
 pub fn remove(catalog: &Catalog, name: &str, purge: bool) -> Result<RemoveReport> {
     let mut writes = Vec::new();
     for client in all_clients() {
@@ -187,7 +174,6 @@ pub fn remove(catalog: &Catalog, name: &str, purge: bool) -> Result<RemoveReport
                 .status()?;
             purged = status.success();
         }
-        // 托管源码缓存一并清掉，避免留下只读不用的仓库副本
         if let Ok(dir) = source_cache_dir(name)
             && dir.is_dir()
         {
@@ -208,7 +194,6 @@ pub fn remove(catalog: &Catalog, name: &str, purge: bool) -> Result<RemoveReport
     })
 }
 
-/// 列出配方 + 本机安装状态
 pub fn status_list(catalog: &Catalog) -> Result<Vec<ServerStatus>> {
     let clients = all_clients();
     let mut out = Vec::new();
@@ -245,7 +230,6 @@ pub fn status_list(catalog: &Catalog) -> Result<Vec<ServerStatus>> {
     Ok(out)
 }
 
-/// 确保主体可用，返回（状态描述, 本次是否新装）
 fn ensure_body(recipe: &ServerRecipe, opts: &AddOptions) -> Result<(String, bool)> {
     match recipe.install.kind {
         InstallKind::UvGit => {
@@ -276,7 +260,6 @@ fn ensure_body(recipe: &ServerRecipe, opts: &AddOptions) -> Result<(String, bool
     }
 }
 
-/// 解析要写进客户端配置的命令：优先绝对路径（GUI 客户端继承的 PATH 往往不全）
 fn resolve_run_command(
     recipe: &ServerRecipe,
     opts: &AddOptions,
@@ -295,7 +278,6 @@ fn resolve_run_command(
     Err(McpError::CommandNotFound(raw.to_string()))
 }
 
-/// 在 PATH（以及 uv 的 shim 目录）里查找可执行文件
 pub fn resolve_command(name: &str) -> Option<PathBuf> {
     if name.is_empty() {
         return None;
@@ -305,8 +287,6 @@ pub fn resolve_command(name: &str) -> Option<PathBuf> {
         return direct.is_file().then_some(direct);
     }
 
-    // Windows 上优先找真正的可执行文件：npm 的 shim 目录里同时存在
-    // 无扩展名的 shell 脚本与 .cmd，前者无法被 CreateProcess 直接启动
     let exts: &[&str] = if cfg!(windows) {
         &[".exe", ".cmd", ".bat", ""]
     } else {
@@ -339,7 +319,6 @@ fn probe_dir(dir: &Path, name: &str, exts: &[&str]) -> Option<PathBuf> {
         .find(|cand| cand.is_file())
 }
 
-/// `uv tool dir --bin`，uv 的 shim 目录不一定在 PATH 上
 fn uv_tool_bin_dir() -> Option<PathBuf> {
     let out = Command::new("uv")
         .args(["tool", "dir", "--bin"])
@@ -356,7 +335,6 @@ fn uv_tool_bin_dir() -> Option<PathBuf> {
     }
 }
 
-/// `uv tool list` 里是否已有该工具
 pub fn uv_tool_installed(entry: &str) -> bool {
     let Ok(out) = Command::new("uv").args(["tool", "list"]).output() else {
         return false;
@@ -383,15 +361,10 @@ fn install_uv_git(package: &str, entry: &str) -> Result<()> {
     Ok(())
 }
 
-/// 托管源码缓存目录：`~/.pengj-mcp/src/<name>`
-///
-/// 只发源码的项目（wheel 里不含扩展等附属产物）需要一份仓库副本，
-/// 这份副本统一由工具托管，`remove --purge` 会一并删除。
 pub fn source_cache_dir(name: &str) -> Result<PathBuf> {
     Ok(paths::config_dir()?.join("src").join(name))
 }
 
-/// `git+https://host/repo` → `https://host/repo`
 fn git_url(package: &str) -> Option<String> {
     package
         .strip_prefix("git+")
@@ -418,11 +391,9 @@ fn clone_shallow(url: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// 拷贝附属产物（C 类：主程序之外还要落进别的程序目录）
 fn apply_side(recipe: &ServerRecipe, side: &SideSpec, opts: &AddOptions) -> Result<StepResult> {
     let hint = side.hint.clone().unwrap_or_default();
 
-    // 源码来源：显式 --source-root > 托管缓存 > 按配方的 git 源自动浅克隆
     let source: Option<PathBuf> = match &opts.source_root {
         Some(root) => Some(root.clone()),
         None => {
@@ -500,7 +471,6 @@ fn copy_dir_all(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// 改写第三方程序配置以启用（如 RenderDoc 的 `AlwaysLoad_Extensions`）
 fn apply_enable(recipe: &ServerRecipe, spec: &EnableSpec, dry_run: bool) -> Result<StepResult> {
     let file = paths::expand(&spec.file);
     if !file.exists() {
@@ -611,7 +581,6 @@ fn process_running(image: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// 供报告输出：把客户端 id 列表拼成一行
 pub fn join_ids(ids: &[String]) -> String {
     if ids.is_empty() {
         "-".to_string()

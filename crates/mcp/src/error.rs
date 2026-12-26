@@ -1,5 +1,3 @@
-//! 错误类型
-
 use thiserror::Error;
 
 #[derive(Debug, Error)]

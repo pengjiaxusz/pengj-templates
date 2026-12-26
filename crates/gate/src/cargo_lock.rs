@@ -1,20 +1,7 @@
-//! 离线 `Cargo.lock` 一致性门禁（零第三方依赖、零 `cargo` 调用）。
-//!
-//! 用于在受限环境（如 2 核云端沙盒 `PENGJ_CLOUD_SANDBOX=1`）或未启用远程 CI 的私有仓库中，
-//! 在 `pre-commit` / `pre-push` / `gate check-cargo-lock` 阶段秒级拦截会击穿 `cargo build --locked`
-//! 的锁文件漂移：
-//! - workspace 成员缺失或版本不一致；
-//! - workspace 成员的 `dependencies` / `dev-dependencies` / `build-dependencies`（含 `target.*`）
-//!   在 `Cargo.lock` 中缺失或残留多余项；
-//! - 非 `[patch]` 覆盖的 `git` + `rev` 依赖在 `Cargo.lock` 中未指向目标提交；
-//! - 非 workspace 本地 `path` 依赖（如子模块 crate）的非可选 `dependencies` / `build-dependencies`
-//!   在 `Cargo.lock` 中缺失或版本不一致。
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-/// 单条 `Cargo.lock` 漂移诊断。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriftIssue {
     pub crate_name: String,
@@ -27,12 +14,10 @@ impl std::fmt::Display for DriftIssue {
     }
 }
 
-/// 判断给定变更路径集合是否触及可能影响 `Cargo.lock` 的清单或子模块文件。
 pub fn touches_cargo_files(files: &[String]) -> bool {
     files.iter().any(|path| is_cargo_manifest_or_lock(path))
 }
 
-/// 判断单条相对路径是否属于 `Cargo.toml`、`Cargo.lock` 或 `submodules/` 路径。
 pub fn is_cargo_manifest_or_lock(path: &str) -> bool {
     let norm = path.replace('\\', "/");
     let trimmed = norm.trim().trim_start_matches("./");
@@ -43,9 +28,6 @@ pub fn is_cargo_manifest_or_lock(path: &str) -> bool {
         || trimmed == "submodules"
 }
 
-/// 在 `dir` 根目录执行离线 `Cargo.lock` 一致性检查，返回 CLI 退出码（0 通过，1 拦截）。
-///
-/// 若根目录不存在 `Cargo.toml` 或 `Cargo.lock`，静默放行返回 0。
 pub fn check(dir: &Path) -> Result<u8, String> {
     let root_manifest = dir.join("Cargo.toml");
     let lock_path = dir.join("Cargo.lock");
@@ -71,7 +53,6 @@ pub fn check(dir: &Path) -> Result<u8, String> {
     Ok(1)
 }
 
-/// 核心离线检查逻辑，返回所有检测到的漂移问题（空列表表示一致）。
 pub fn evaluate(root: &Path) -> Result<Vec<DriftIssue>, String> {
     let root_manifest_path = root.join("Cargo.toml");
     let lock_path = root.join("Cargo.lock");
@@ -150,8 +131,6 @@ pub fn evaluate(root: &Path) -> Result<Vec<DriftIssue>, String> {
         );
     }
 
-    // 遍历非 workspace 本地 path 依赖（如子模块 crate）：
-    // 按其所属子模块 workspace 解析 `workspace = true` 继承，仅校验非可选 dependencies 与 build-dependencies。
     let empty_deps: BTreeMap<String, RawDepSpec> = BTreeMap::new();
     while let Some(crate_dir) = path_queue.pop_front() {
         let manifest_path = crate_dir.join("Cargo.toml");
@@ -667,7 +646,6 @@ fn collect_manifest_deps(
             continue;
         }
 
-        // `[dependencies.<key>]` 或 `[target.<cfg>.dependencies.<key>]` 子表形式
         if let Some(sub_key) = subtable_dep_key(section) {
             let spec = parse_raw_dep_spec(&TomlValue::Table(table.clone()));
             if let Some(dep) = resolve_dep(
@@ -831,10 +809,6 @@ fn parse_raw_dep_spec(val: &TomlValue) -> RawDepSpec {
     }
     spec
 }
-
-// ---------------------------------------------------------------------------
-// 轻量零依赖 TOML 子集解析器（覆盖 Cargo.toml 与 Cargo.lock）
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
 enum TomlValue {
@@ -1010,7 +984,6 @@ fn insert_dotted_key(table: &mut BTreeMap<String, TomlValue>, keys: &[String], v
     }
 }
 
-/// 将原始文本合并为逻辑行：自动剥离注释并拼接多行数组/内联表。
 fn logical_lines(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut buf = String::new();
@@ -1280,7 +1253,6 @@ fn parse_value(raw: &str) -> Option<TomlValue> {
         }
         return Some(TomlValue::Table(map));
     }
-    // 其他字面量（数字等）保留为字符串即可
     Some(TomlValue::Str(s.to_string()))
 }
 

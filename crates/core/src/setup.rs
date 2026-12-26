@@ -1,8 +1,3 @@
-//! 跨平台一键装机（setup）：以 `.pengj-templates/manifest.json` 为唯一事实源，
-//! 按项目启用的层推导装机计划，并通过单一高层「环境探针与执行器」接缝（[`SetupEnv`]）
-//! 隔离操作系统探测、磁盘空间查询、免密 `sudo` 探测与外部命令执行，支持离线单元测试与
-//! `--dry-run` 预演。
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -22,19 +17,14 @@ use crate::setup_ephemeral::{
     detect_ephemeral, detect_no_build, execute_ephemeral_step, plan_ephemeral_step,
 };
 
-/// 临时受限环境自动判定的可用磁盘空间阈值（20 GiB）
 pub const EPHEMERAL_AVAIL_THRESHOLD_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 
-/// 临时受限环境自动判定的分区总容量阈值（40 GiB）
 pub const EPHEMERAL_TOTAL_THRESHOLD_BYTES: u64 = 40 * 1024 * 1024 * 1024;
 
-/// 免编译环境自动判定的物理内存总容量阈值（4 GiB）
 pub const NO_BUILD_TOTAL_MEM_THRESHOLD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
-/// 免编译环境自动判定的可用内存阈值（3 GiB）
 pub const NO_BUILD_AVAIL_MEM_THRESHOLD_BYTES: u64 = 3 * 1024 * 1024 * 1024;
 
-/// 目标操作系统类型（供装机计划按平台裁剪，并允许测试注入任意平台）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SetupOs {
@@ -44,7 +34,6 @@ pub enum SetupOs {
 }
 
 impl SetupOs {
-    /// 获取当前编译目标的操作系统
     pub fn current() -> Self {
         #[cfg(target_os = "windows")]
         {
@@ -60,7 +49,6 @@ impl SetupOs {
         }
     }
 
-    /// 平台对应的自定义扩展脚本后缀
     pub fn script_ext(self) -> &'static str {
         match self {
             Self::Windows => "ps1",
@@ -68,7 +56,6 @@ impl SetupOs {
         }
     }
 
-    /// 平台对应的自定义扩展脚本通配符
     pub fn script_glob(self) -> &'static str {
         match self {
             Self::Windows => "*.ps1 / *.cmd / *.bat",
@@ -76,7 +63,6 @@ impl SetupOs {
         }
     }
 
-    /// 判断文件名是否匹配当前平台支持的 `setup.d/` 扩展脚本后缀
     pub fn matches_setup_script(self, filename: &str) -> bool {
         let Some(ext) = Path::new(filename).extension().and_then(|e| e.to_str()) else {
             return false;
@@ -92,41 +78,28 @@ impl SetupOs {
     }
 }
 
-/// 磁盘空间统计（字节）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct DiskSpace {
-    /// 可用字节数
     pub available_bytes: u64,
-    /// 分区总字节数
     pub total_bytes: u64,
 }
 
-/// 系统内存统计（字节）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct MemoryInfo {
-    /// 可用内存字节数
     pub available_bytes: u64,
-    /// 物理内存总字节数
     pub total_bytes: u64,
 }
 
-/// 外部命令执行规格
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandSpec {
-    /// 可执行程序名或路径
     pub program: String,
-    /// 命令行参数
     pub args: Vec<String>,
-    /// 可选工作目录
     pub cwd: Option<PathBuf>,
-    /// 需要设置的环境变量
     pub env: Vec<(String, String)>,
-    /// 需要移除的环境变量
     pub env_remove: Vec<String>,
 }
 
 impl CommandSpec {
-    /// 构造一个基础外部命令规格
     pub fn new(program: impl Into<String>, args: &[&str]) -> Self {
         Self {
             program: program.into(),
@@ -137,28 +110,21 @@ impl CommandSpec {
         }
     }
 
-    /// 设置工作目录
     pub fn cwd(mut self, dir: impl Into<PathBuf>) -> Self {
         self.cwd = Some(dir.into());
         self
     }
 }
 
-/// 外部命令执行结果
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandOutput {
-    /// 退出码（无法获取时为 -1）
     pub status_code: i32,
-    /// 是否以 0 退出
     pub success: bool,
-    /// 标准输出
     pub stdout: String,
-    /// 标准错误
     pub stderr: String,
 }
 
 impl CommandOutput {
-    /// 构造成功输出
     pub fn ok(stdout: impl Into<String>) -> Self {
         Self {
             status_code: 0,
@@ -168,7 +134,6 @@ impl CommandOutput {
         }
     }
 
-    /// 构造失败输出
     pub fn fail(status_code: i32, stderr: impl Into<String>) -> Self {
         Self {
             status_code,
@@ -179,59 +144,40 @@ impl CommandOutput {
     }
 }
 
-/// 装机模块唯一的「环境探针与执行器」接缝。
-///
-/// 覆盖目标平台、命令存在性/版本探测、磁盘空间查询、环境变量读取、免密 `sudo -n` 探测、
-/// 文件读写与外部命令执行；生产代码使用 [`SystemSetupEnv`]，离线测试使用 [`FakeSetupEnv`]。
 pub trait SetupEnv {
-    /// 当前目标操作系统
     fn target_os(&self) -> SetupOs;
 
-    /// 探测指定命令是否可用，并返回首行版本字符串
     fn probe_command_version(&self, program: &str, args: &[&str]) -> Option<String>;
 
-    /// 探测指定命令是否存在于 `PATH` 中
     fn has_command(&self, program: &str) -> bool {
         self.probe_command_version(program, &["--version"])
             .is_some()
     }
 
-    /// 查询指定路径所在分区的磁盘空间
     fn disk_space(&self, path: &Path) -> Option<DiskSpace>;
 
-    /// 查询系统物理内存与可用内存
     fn memory_info(&self) -> Option<MemoryInfo> {
         None
     }
 
-    /// 读取环境变量
     fn env_var(&self, key: &str) -> Option<String>;
 
-    /// 获取用户主目录
     fn home_dir(&self) -> Option<PathBuf>;
 
-    /// 探测当前环境是否具备免密 `sudo -n` 权限
     fn has_passwordless_sudo(&self) -> bool;
 
-    /// 路径是否存在
     fn path_exists(&self, path: &Path) -> bool;
 
-    /// 路径是否为目录
     fn is_dir(&self, path: &Path) -> bool;
 
-    /// 读取文本文件
     fn read_file(&self, path: &Path) -> std::io::Result<String>;
 
-    /// 写入文本文件（自动补建父目录）
     fn write_file(&self, path: &Path, content: &str) -> std::io::Result<()>;
 
-    /// 列出目录下的直接子文件名（不含子目录）
     fn list_dir_files(&self, dir: &Path) -> std::io::Result<Vec<String>>;
 
-    /// 执行外部命令
     fn run_command(&self, spec: &CommandSpec) -> std::io::Result<CommandOutput>;
 
-    /// 进程内执行离线 `doctor --fix`（默认直调 [`crate::doctor::run_doctor`]，测试可按需注入结果）
     fn run_doctor_fix(&self, root: &Path, lang: Lang) -> Result<DoctorReport> {
         run_doctor(
             root,
@@ -243,7 +189,6 @@ pub trait SetupEnv {
     }
 }
 
-/// 基于真实操作系统的 [`SetupEnv`] 默认实现
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemSetupEnv;
 
@@ -293,8 +238,6 @@ impl SetupEnv for SystemSetupEnv {
     fn has_passwordless_sudo(&self) -> bool {
         #[cfg(unix)]
         {
-            // 部分沙盒/容器仅对包管理器开放免密 sudo（拒绝 `sudo -n true`），
-            // 因此依次探测 `true` 与主流包管理器的无害 `--version` 调用。
             const PROBES: &[&[&str]] = &[
                 &["-n", "true"],
                 &["-n", "apt-get", "--version"],
@@ -443,7 +386,6 @@ fn probe_windows_disk_space(path: &Path) -> Option<DiskSpace> {
     }
 }
 
-/// 解析 `df -Pk <path>` 输出（1024 字节块），返回总容量与可用空间
 #[cfg(any(unix, test))]
 fn parse_posix_df_pk(stdout: &str) -> Option<DiskSpace> {
     let data_line = stdout.lines().nth(1)?;
@@ -451,7 +393,6 @@ fn parse_posix_df_pk(stdout: &str) -> Option<DiskSpace> {
     if cols.len() < 4 {
         return None;
     }
-    // POSIX `df -Pk` 列序：Filesystem 1024-blocks Used Available Capacity Mounted_on
     let total_kib: u64 = cols[1].parse().ok()?;
     let avail_kib: u64 = cols[3].parse().ok()?;
     Some(DiskSpace {
@@ -567,7 +508,6 @@ fn probe_windows_memory() -> Option<MemoryInfo> {
     }
 }
 
-/// 离线测试用内存替身（可注入任意操作系统、已装命令、磁盘余量、环境变量与虚拟文件）
 #[derive(Debug)]
 pub struct FakeSetupEnv {
     os: SetupOs,
@@ -585,7 +525,6 @@ pub struct FakeSetupEnv {
 }
 
 impl FakeSetupEnv {
-    /// 构造指定操作系统的内存替身（默认无已装工具、无 CI 环境变量、磁盘空间充足）
     pub fn new(os: SetupOs) -> Self {
         let default_home = match os {
             SetupOs::Windows => PathBuf::from(r"C:\Users\demo"),
@@ -613,37 +552,31 @@ impl FakeSetupEnv {
         }
     }
 
-    /// 注入一个已安装命令及其版本输出
     pub fn with_command(mut self, program: impl Into<String>, version: impl Into<String>) -> Self {
         self.commands.insert(program.into(), version.into());
         self
     }
 
-    /// 设置磁盘空间查询结果
     pub fn with_disk_space(mut self, disk: Option<DiskSpace>) -> Self {
         self.disk = disk;
         self
     }
 
-    /// 设置系统内存查询结果
     pub fn with_memory_info(mut self, memory: Option<MemoryInfo>) -> Self {
         self.memory = memory;
         self
     }
 
-    /// 注入一个环境变量
     pub fn with_env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.env_vars.insert(key.into(), value.into());
         self
     }
 
-    /// 设置免密 `sudo -n` 探测结果
     pub fn with_passwordless_sudo(mut self, allowed: bool) -> Self {
         self.passwordless_sudo = allowed;
         self
     }
 
-    /// 注入一个虚拟文件（同时登记其父目录）
     pub fn with_file(self, path: impl Into<PathBuf>, content: impl Into<String>) -> Self {
         let p = path.into();
         if let Some(parent) = p.parent()
@@ -657,30 +590,25 @@ impl FakeSetupEnv {
         self
     }
 
-    /// 预置一条外部命令返回结果（按 FIFO 顺序消费）
     pub fn push_command_output(&self, output: CommandOutput) {
         if let Ok(mut queue) = self.command_outputs.lock() {
             queue.push_back(output);
         }
     }
 
-    /// 读取已记录的外部命令调用列表
     pub fn executed_commands(&self) -> Vec<CommandSpec> {
         self.executed.lock().map(|v| v.clone()).unwrap_or_default()
     }
 
-    /// 设置模拟的用户主目录（传 `None` 模拟主目录不可用）
     pub fn with_home_dir(mut self, home: Option<PathBuf>) -> Self {
         self.home = home;
         self
     }
 
-    /// 读取虚拟文件内容
     pub fn read_virtual_file(&self, path: &Path) -> Option<String> {
         self.files.lock().ok()?.get(path).cloned()
     }
 
-    /// 列出所有已写入或预置的虚拟文件路径
     pub fn virtual_file_paths(&self) -> Vec<PathBuf> {
         self.files
             .lock()
@@ -688,7 +616,6 @@ impl FakeSetupEnv {
             .unwrap_or_default()
     }
 
-    /// 注入预置的离线 `doctor --fix` 报告（未注入时默认真实执行 `crate::doctor::run_doctor`）
     pub fn with_doctor_report(self, report: DoctorReport) -> Self {
         if let Ok(mut slot) = self.doctor_report.lock() {
             *slot = Some(report);
@@ -825,106 +752,66 @@ impl SetupEnv for FakeSetupEnv {
     }
 }
 
-/// 装机运行选项
 #[derive(Debug, Clone, Default)]
 pub struct SetupOptions {
-    /// 仅计算并输出装机计划，不执行任何下载、安装或写入
     pub dry_run: bool,
-    /// 显式覆盖临时受限环境判定：`Some(true)` 对应 `--ephemeral`/`--ci`，
-    /// `Some(false)` 对应 `--no-ephemeral`，`None` 按 CI 与磁盘空间自动探测
     pub ephemeral: Option<bool>,
-    /// 可选的输出语言覆盖（优先级高于 `manifest.options.skill_lang`）
     pub lang: Option<Lang>,
 }
 
-/// 单步装机状态
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SetupStatus {
-    /// 预演计划中待执行
     Planned,
-    /// 已完成安装或写入
     Installed,
-    /// 已满足或当前项目不需要，幂等跳过
     Skipped,
-    /// 执行失败（阻断，退出码为 1）
     Failed,
-    /// 非阻断告警（退出码仍为 0）
     Warn,
 }
 
-/// 装机报告中的单个步骤
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SetupStep {
-    /// 稳定步骤标识（如 `submodules`、`just`、`pwsh`、`bque`、`rust`、`nextest`、`lld`、`ephemeral`、`doctor-fix`、`setup-d`）
     pub id: String,
-    /// 分类（如 `repo`、`tool`、`env`、`doctor`、`custom`）
     pub category: String,
-    /// 步骤状态
     pub status: SetupStatus,
-    /// 单行摘要说明
     pub summary: String,
-    /// 可选详细信息（例如默认安装路径、体积参考、将写入的配置项等）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    /// 可选修复或手动操作建议
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remedy: Option<String>,
 }
 
-/// 一次装机（或 `--dry-run` 预演）的完整结构化报告
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SetupReport {
-    /// 项目根目录绝对路径
     pub root: String,
-    /// 生效的输出语言（`zh` 或 `en`）
     pub lang: String,
-    /// 是否为 `--dry-run` 预演模式
     pub dry_run: bool,
-    /// manifest 中记录的已启用层列表
     pub layers: Vec<String>,
-    /// 是否启用临时受限环境优化
     pub ephemeral: bool,
-    /// 临时受限环境判定原因说明
     pub ephemeral_reason: String,
-    /// 是否处于免编译环境（总内存 <= 4 GiB 或可用内存 < 3 GiB 且非 CI 运行器）
     pub no_build: bool,
-    /// 免编译环境判定原因说明
     pub no_build_reason: String,
-    /// 整体是否成功（无失败步骤即为 true）
     pub ok: bool,
-    /// 总步骤数
     pub total: usize,
-    /// 计划待执行步骤数
     pub planned: usize,
-    /// 已安装/已写入步骤数
     pub installed: usize,
-    /// 已跳过步骤数
     pub skipped: usize,
-    /// 告警步骤数
     pub warnings: usize,
-    /// 失败步骤数
     pub failed: usize,
-    /// 逐项装机步骤
     pub steps: Vec<SetupStep>,
 }
 
 impl SetupReport {
-    /// 统一退出码：存在失败步骤返回 `1`，否则返回 `0`（仅告警或预演仍返回 `0`）
     pub fn exit_code(&self) -> i32 {
         if self.failed > 0 { 1 } else { 0 }
     }
 }
 
-/// 使用真实系统环境执行装机（或 `--dry-run` 预演）。
-///
-/// 以 `.pengj-templates/manifest.json` 为唯一事实源；缺失时返回 `CoreError::MissingManifest`。
 pub fn run_setup(project_dir: &Path, opts: &SetupOptions) -> Result<SetupReport> {
     let env = SystemSetupEnv;
     run_setup_with_env(project_dir, opts, &env)
 }
 
-/// 通过注入的 [`SetupEnv`] 接缝执行装机（或 `--dry-run` 预演），供核心逻辑与离线测试共用。
 pub fn run_setup_with_env(
     project_dir: &Path,
     opts: &SetupOptions,
@@ -1009,10 +896,6 @@ pub fn run_setup_with_env(
     })
 }
 
-// ---------------------------------------------------------------------------
-// 装机计划推导（--dry-run 与执行模式共享同一份推导）
-// ---------------------------------------------------------------------------
-
 #[allow(clippy::too_many_arguments)]
 fn build_setup_plan(
     root: &Path,
@@ -1027,12 +910,10 @@ fn build_setup_plan(
     let os = env.target_os();
     let mut steps = Vec::new();
 
-    // 1. 子模块拉齐
     if let Some(step) = plan_submodules(root, manifest, env, lang) {
         steps.push(step);
     }
 
-    // 2. just 层（以及 Windows 下的 pwsh）
     if has_layer(manifest, "just") {
         steps.push(plan_just(os, env, lang));
         if os == SetupOs::Windows {
@@ -1040,18 +921,14 @@ fn build_setup_plan(
         }
     }
 
-    // 3. bque 层
     if has_layer(manifest, "bque") {
         steps.push(plan_bque(os, env, lang));
     }
 
-    // 3.5 gh CLI（启用 agent 层或检测到 GitHub 仓库时安装，免编译轻量沙箱同样装齐）
     if needs_gh(root, manifest, env) {
         steps.push(plan_gh(os, env, lang));
     }
 
-    // 4. rust / rust-workspace 层（含强制测试运行器 nextest，以及 Linux 且启用 use_lld 时的 lld）
-    // 在免编译（no_build）轻量云端沙箱环境下跳过重型工具链、nextest 与 lld 安装。
     let has_rust = has_layer(manifest, "rust") || has_layer(manifest, "rust-workspace");
     let has_hakari = root.join(".config").join("hakari.toml").is_file();
     if has_rust {
@@ -1086,7 +963,6 @@ fn build_setup_plan(
         }
     }
 
-    // 5. 临时受限环境优化（见 setup_ephemeral.rs）
     steps.push(plan_ephemeral_step(
         has_rust,
         ephemeral,
@@ -1096,10 +972,8 @@ fn build_setup_plan(
         lang,
     ));
 
-    // 6. 本地离线初始化：进程内调用 doctor --fix
     steps.push(plan_doctor_fix(lang));
 
-    // 7. 项目自定义扩展：.pengj-templates/scripts/setup.d/
     steps.push(plan_setup_d(root, os, env, lang));
 
     steps
@@ -1701,10 +1575,6 @@ fn plan_setup_d(root: &Path, os: SetupOs, env: &dyn SetupEnv, lang: Lang) -> Set
     }
 }
 
-// ---------------------------------------------------------------------------
-// 装机步骤执行调度
-// ---------------------------------------------------------------------------
-
 #[allow(clippy::too_many_arguments)]
 fn execute_planned_step(
     root: &Path,
@@ -2086,11 +1956,6 @@ fn sanitize_en_message(msg: &str, fallback: &str) -> String {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 人类可读双语渲染
-// ---------------------------------------------------------------------------
-
-/// 将装机报告格式化为面向人的终端文本（遵循 `zh` / `en` 语言轴，英文模式零汉字）
 pub fn format_setup_report(report: &SetupReport, lang: Lang) -> String {
     let mut out = String::new();
 
@@ -2276,7 +2141,6 @@ mod tests {
     #[test]
     fn 按层裁剪dry_run装机计划() {
         let dir = temp_dir("layer-pruning");
-        // 仅 common 层：不应出现 just / pwsh / bque / rust / lld / submodules
         write_manifest(&dir, &["common"], BTreeMap::new());
         let env = FakeSetupEnv::new(SetupOs::Linux);
         let report_common = run_setup_with_env(
@@ -2301,7 +2165,6 @@ mod tests {
         assert!(ids.contains(&"doctor-fix"));
         assert!(ids.contains(&"setup-d"));
 
-        // Linux 启用 just + bque + rust + subrepo：应包含 just / bque / rust / lld / submodules，不含 pwsh
         write_manifest(
             &dir,
             &["common", "just", "bque", "rust", "subrepo"],
@@ -2332,7 +2195,6 @@ mod tests {
             .expect("nextest");
         assert_eq!(nextest_pos, rust_pos + 1, "nextest 步骤应紧跟在 rust 之后");
 
-        // Windows 启用 just + rust：应包含 pwsh，不含 lld
         let env_win = FakeSetupEnv::new(SetupOs::Windows);
         let report_win = run_setup_with_env(
             &dir,
@@ -2349,7 +2211,6 @@ mod tests {
         assert!(ids_win.contains(&"nextest"));
         assert!(!ids_win.contains(&"lld"));
 
-        // Linux 上关闭 use_lld=false：应裁剪 lld
         let mut opts = BTreeMap::new();
         opts.insert("use_lld".to_string(), serde_json::json!(false));
         write_manifest(&dir, &["common", "rust"], opts);
@@ -2406,7 +2267,6 @@ mod tests {
             );
         }
 
-        // 未安装工具时应标记 Planned 并带默认路径与大致体积参考
         let empty_env = FakeSetupEnv::new(SetupOs::Linux);
         let report_missing = run_setup_with_env(
             &dir,
@@ -2439,7 +2299,6 @@ mod tests {
         assert!(lld_detail.contains("/usr/bin/ld.lld"));
         assert!(lld_detail.contains("MB"));
 
-        // 已安装旧版 just（低于 1.56.0）时应标记 Planned 而非 Skipped
         let old_just_env = FakeSetupEnv::new(SetupOs::Linux).with_command("just", "just 1.45.0-1");
         let report_old = run_setup_with_env(
             &dir,
@@ -2467,7 +2326,6 @@ mod tests {
         let dir = temp_dir("ephemeral-matrix");
         write_manifest(&dir, &["common", "rust"], BTreeMap::new());
 
-        // 1. 磁盘充裕且无 CI -> false
         let ample = FakeSetupEnv::new(SetupOs::Linux).with_disk_space(Some(DiskSpace {
             available_bytes: 120 * 1024 * 1024 * 1024,
             total_bytes: 512 * 1024 * 1024 * 1024,
@@ -2484,7 +2342,6 @@ mod tests {
         .expect("充裕磁盘预演应成功");
         assert!(!r1.ephemeral);
 
-        // 2. 磁盘可用 < 20 GiB -> true
         let small_disk = FakeSetupEnv::new(SetupOs::Linux).with_disk_space(Some(DiskSpace {
             available_bytes: 12 * 1024 * 1024 * 1024,
             total_bytes: 64 * 1024 * 1024 * 1024,
@@ -2507,7 +2364,6 @@ mod tests {
             .expect("应有 ephemeral 步骤");
         assert_eq!(eph_step.status, SetupStatus::Planned);
 
-        // 3. CI=true -> true，但 --no-ephemeral 覆盖为 false
         let ci_env = FakeSetupEnv::new(SetupOs::Linux).with_env("CI", "true");
         let r3_ci = run_setup_with_env(
             &dir,
@@ -2533,7 +2389,6 @@ mod tests {
         .expect("--no-ephemeral 预演应成功");
         assert!(!r3_override_off.ephemeral);
 
-        // 4. 磁盘充裕但显式 --ephemeral -> true
         let r4_override_on = run_setup_with_env(
             &dir,
             &SetupOptions {
@@ -2567,7 +2422,6 @@ mod tests {
                 "#!/bin/sh\n",
             );
 
-        // 英文模式（来自 manifest skill_lang=en）：文本与全部字段零汉字，JSON 键名全英文
         let report_en = run_setup_with_env(
             &dir,
             &SetupOptions {
@@ -2603,7 +2457,6 @@ mod tests {
         let json_en = serde_json::to_value(&report_en).expect("JSON 序列化应成功");
         assert_json_keys_ascii(&json_en);
 
-        // 中文模式（--lang zh 覆盖）：包含「装机」「临时受限环境」术语，且 JSON 键名仍全英文
         let report_zh = run_setup_with_env(
             &dir,
             &SetupOptions {
@@ -2655,7 +2508,6 @@ mod tests {
     #[test]
     fn doctor_fix串联真实临时仓库激活钩子与agent工作区链接() {
         let dir = temp_dir("doctor-fix-real");
-        // 初始化真实 git 仓库，准备 gate 钩子与 .agents 工作区
         let init_status = Command::new("git")
             .args(["init", "-q"])
             .current_dir(&dir)
@@ -2706,7 +2558,6 @@ exit 0
         );
         assert_eq!(report.exit_code(), 0);
 
-        // 验证 git config core.hooksPath 已被激活为 .githooks
         let hooks_path_out = Command::new("git")
             .args(["config", "--local", "--get", "core.hooksPath"])
             .current_dir(&dir)
@@ -2718,7 +2569,6 @@ exit 0
             ".githooks"
         );
 
-        // 验证 agent 工作区链接已就绪
         assert!(dir.join(".trae").exists(), ".trae 链接应已创建");
         assert!(
             dir.join(".claude/skills").exists(),
@@ -2737,7 +2587,6 @@ exit 0
         let dir = temp_dir("doctor-fix-mapping");
         write_manifest(&dir, &["common"], BTreeMap::new());
 
-        // 1. 全通过 -> Installed，退出码 0
         let ok_report = sample_doctor_report(
             Lang::En,
             vec![crate::doctor::DoctorItem {
@@ -2769,7 +2618,6 @@ exit 0
         assert_eq!(r_ok.exit_code(), 0);
         assert!(!contains_han(&format_setup_report(&r_ok, Lang::En)));
 
-        // 2. 存在非阻断警告 -> Warn，退出码仍为 0，展开明细与建议
         let warn_report = sample_doctor_report(
             Lang::En,
             vec![crate::doctor::DoctorItem {
@@ -2820,7 +2668,6 @@ exit 0
         );
         assert!(!contains_han(&format_setup_report(&r_warn, Lang::En)));
 
-        // 3. 存在错误 -> Failed，退出码为 1，展开明细与建议
         let err_report = sample_doctor_report(
             Lang::En,
             vec![crate::doctor::DoctorItem {
@@ -2882,7 +2729,6 @@ exit 0
         let abs = absolute(&dir).expect("路径归一化失败");
         let setup_d_dir = abs.join(".pengj-templates/scripts/setup.d");
 
-        // Unix 平台：只执行 *.sh 且按字典序排序，忽略 *.ps1 / *.cmd / README.md
         let env_unix = FakeSetupEnv::new(SetupOs::Linux)
             .with_doctor_report(sample_doctor_report(Lang::Zh, Vec::new()))
             .with_file(
@@ -2954,7 +2800,6 @@ exit 0
             );
         }
 
-        // Windows 平台：执行 *.ps1 / *.cmd / *.bat 且按字典序排序，忽略 *.sh
         let env_win = FakeSetupEnv::new(SetupOs::Windows)
             .with_doctor_report(sample_doctor_report(Lang::En, Vec::new()))
             .with_file(
@@ -3018,7 +2863,6 @@ exit 0
         write_manifest(&dir, &["common"], BTreeMap::new());
         let abs = absolute(&dir).expect("路径归一化失败");
 
-        // 1. 无脚本时标记 Skipped，退出码 0
         let env_empty = FakeSetupEnv::new(SetupOs::Linux)
             .with_doctor_report(sample_doctor_report(Lang::En, Vec::new()));
         let r_empty = run_setup_with_env(
@@ -3040,7 +2884,6 @@ exit 0
         assert_eq!(r_empty.exit_code(), 0);
         assert!(env_empty.executed_commands().is_empty());
 
-        // 2. 第二个脚本返回非零退出码 -> Failed，附带输出摘要，退出码 1，且英文零汉字
         let setup_d_dir = abs.join(".pengj-templates/scripts/setup.d");
         let env_fail = FakeSetupEnv::new(SetupOs::Linux)
             .with_doctor_report(sample_doctor_report(Lang::En, Vec::new()))
@@ -3097,7 +2940,6 @@ exit 42
         let json_en = serde_json::to_value(&r_fail).expect("JSON 序列化应成功");
         assert_json_keys_ascii(&json_en);
 
-        // 中文模式也应包含清晰的中文摘要与输出
         let env_fail_zh = FakeSetupEnv::new(SetupOs::Linux)
             .with_doctor_report(sample_doctor_report(Lang::Zh, Vec::new()))
             .with_file(
@@ -3244,7 +3086,6 @@ Filesystem     1024-blocks      Used Available Capacity Mounted on
         assert_eq!(step_status("lld"), Some(SetupStatus::Skipped));
         assert_eq!(step_status("doctor-fix"), Some(SetupStatus::Planned));
 
-        // 英文模式零汉字
         let report_en = run_setup_with_env(
             &dir,
             &SetupOptions {

@@ -1,11 +1,3 @@
-//! 下游迁移水位线（migration watermark）：解析 `.pengj-templates/migrations.toml`、
-//! 确定性探测当前仓库的三类上游依赖实际指针（`submodule` / `cargo-git` / `release-pin`），
-//! 并与 `last_migrated_ref` 水位线比对，输出未消费迁移告警与结构化报告。
-//!
-//! 本模块全链路纯离线执行（严禁发起网络请求），供 `doctor` 自检与 `migration check`
-//! 子命令共用单一实现；退出码约定与 `subrepo_check` 一致：`0` 全部通过、`1` 有失败、
-//! `2` 仅有警告。
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,30 +8,23 @@ use crate::error::{CoreError, Result};
 use crate::i18n_audit::Lang;
 use crate::subrepo_check::CheckLevel;
 
-/// 水位线配置相对项目根的路径（模板产物目录内，不占用项目根命名空间）
 pub const MIGRATION_WATERMARK_REL: &str = ".pengj-templates/migrations.toml";
 
-/// 上游依赖接入形态：封闭枚举
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum UpstreamKind {
-    /// Git 子模块接入（通过 `path` 定位）
     Submodule,
-    /// Cargo Git 依赖接入（通过 `manifest_path` 定位 `Cargo.toml` + `Cargo.lock`）
     CargoGit,
-    /// 发布版本/二进制锁定（通过 `path` + `pattern` 正则提取 release tag）
     ReleasePin,
 }
 
 impl UpstreamKind {
-    /// 全集（用于报错提示可用值）
     pub const ALL: [UpstreamKind; 3] = [
         UpstreamKind::Submodule,
         UpstreamKind::CargoGit,
         UpstreamKind::ReleasePin,
     ];
 
-    /// 稳定字面量（写进配置文件与命令输出的规范写法）
     pub fn as_str(self) -> &'static str {
         match self {
             UpstreamKind::Submodule => "submodule",
@@ -48,7 +33,6 @@ impl UpstreamKind {
         }
     }
 
-    /// 解析字面量；未知形态一律硬错误，不静默跳过
     pub fn parse(value: &str) -> Result<Self> {
         match value {
             "submodule" => Ok(UpstreamKind::Submodule),
@@ -65,7 +49,6 @@ impl UpstreamKind {
         }
     }
 
-    /// 面向人的中文说明
     pub fn describe(self) -> &'static str {
         match self {
             UpstreamKind::Submodule => "git 子模块",
@@ -75,39 +58,27 @@ impl UpstreamKind {
     }
 }
 
-/// 单条上游依赖水位线登记
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpstreamEntry {
-    /// 上游唯一名称
     pub name: String,
-    /// 上游仓库标识（`owner/repo`）
     pub repo: String,
-    /// 依赖接入形态
     pub kind: UpstreamKind,
-    /// 相对项目根路径（`submodule` 与 `release-pin` 必填）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// Cargo 清单相对路径（`cargo-git` 必填）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manifest_path: Option<String>,
-    /// 提取发布版本的正则表达式（`release-pin` 必填；优先取第 1 捕获组，否则取整段匹配）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<String>,
-    /// 最近一次完成迁移的上游引用（commit SHA 或 release tag）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_migrated_ref: Option<String>,
-    /// 已消费并适配的迁移账本条目 ID 列表
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub applied_ids: Vec<String>,
-    /// 经评估无需适配而显式忽略的迁移账本条目 ID 列表
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dismissed_ids: Vec<String>,
 }
 
-/// 迁移水位线配置表
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MigrationWatermarkRegistry {
-    /// 登记的上游条目列表
     #[serde(default, rename = "upstream")]
     pub entries: Vec<UpstreamEntry>,
 }
@@ -132,7 +103,6 @@ struct RawUpstreamEntry {
 }
 
 impl MigrationWatermarkRegistry {
-    /// 从 TOML 文本解析并校验全部必填字段与正则语法。
     pub fn parse(text: &str) -> Result<Self> {
         #[derive(Deserialize)]
         struct RawRegistry {
@@ -232,9 +202,6 @@ impl MigrationWatermarkRegistry {
         })
     }
 
-    /// 从项目根加载水位线配置。
-    ///
-    /// 文件不存在时返回 `Ok(None)`；文件存在但解析失败时返回 `Err`。
     pub fn load(project_dir: &Path) -> Result<Option<Self>> {
         let path = Self::path_in(project_dir);
         if !path.is_file() {
@@ -244,69 +211,50 @@ impl MigrationWatermarkRegistry {
         Ok(Some(Self::parse(&text)?))
     }
 
-    /// 水位线配置文件在项目内的路径
     pub fn path_in(project_dir: &Path) -> PathBuf {
         project_dir.join(MIGRATION_WATERMARK_REL)
     }
 
-    /// 按上游名称查找条目
     pub fn find(&self, name: &str) -> Option<&UpstreamEntry> {
         self.entries.iter().find(|e| e.name == name)
     }
 }
 
-/// 单条迁移水位线检查结论
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MigrationCheckItem {
-    /// 上游名称（或配置级项名）
     pub name: String,
-    /// 上游仓库标识（`owner/repo`）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
-    /// 依赖接入形态
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<UpstreamKind>,
-    /// 结论级别（`pass` / `warn` / `fail`）
     pub level: CheckLevel,
-    /// 当前探测到的实际引用
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current_ref: Option<String>,
-    /// 配置记录的最近已迁移引用
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_migrated_ref: Option<String>,
-    /// 本地探测到的待消费迁移文件列表（仅在本地可获取 git diff 时填充）
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_migrations: Vec<String>,
-    /// 结论说明
     pub detail: String,
-    /// 可操作的修复建议
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remedy: Option<String>,
 }
 
-/// 一次迁移水位线检查的完整报告
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MigrationCheckReport {
-    /// 项目根绝对路径
     pub root: String,
-    /// 水位线配置相对路径
     pub config_path: String,
-    /// 逐条检查结论
     pub items: Vec<MigrationCheckItem>,
 }
 
 impl MigrationCheckReport {
-    /// 存在失败项
     pub fn has_failures(&self) -> bool {
         self.items.iter().any(|i| i.level == CheckLevel::Fail)
     }
 
-    /// 存在警告项
     pub fn has_warnings(&self) -> bool {
         self.items.iter().any(|i| i.level == CheckLevel::Warn)
     }
 
-    /// 退出码：`0` 全部通过，`1` 有失败项，`2` 仅有警告项（与 `subrepo check` 保持一致）
     pub fn exit_code(&self) -> i32 {
         if self.has_failures() {
             1
@@ -318,14 +266,10 @@ impl MigrationCheckReport {
     }
 }
 
-/// 对给定项目执行迁移水位线检查（默认中文输出）。
 pub fn check_migration_watermarks(project_dir: &Path) -> Result<MigrationCheckReport> {
     check_migration_watermarks_with_lang(project_dir, Lang::Zh)
 }
 
-/// 按指定语言对给定项目执行迁移水位线检查。
-///
-/// `Lang::En` 下所有条目名称、详情与修复建议均不含汉字，供 `doctor` 双语复用。
 pub fn check_migration_watermarks_with_lang(
     project_dir: &Path,
     lang: Lang,
@@ -380,7 +324,6 @@ pub fn check_migration_watermarks_with_lang(
     })
 }
 
-/// 计算 `applied_ids` 与 `dismissed_ids` 的排序交集。
 fn find_overlapping_ids(applied_ids: &[String], dismissed_ids: &[String]) -> Vec<String> {
     let applied: HashSet<&str> = applied_ids
         .iter()
@@ -398,16 +341,13 @@ fn find_overlapping_ids(applied_ids: &[String], dismissed_ids: &[String]) -> Vec
     overlap
 }
 
-/// 检查单条上游依赖的实际指针与水位线一致性
 fn check_entry(root: &Path, entry: &UpstreamEntry, lang: Lang) -> MigrationCheckItem {
     let overlap = find_overlapping_ids(&entry.applied_ids, &entry.dismissed_ids);
     if !overlap.is_empty() {
         let joined = overlap.join(", ");
         let (detail, remedy) = match lang {
             Lang::Zh => (
-                format!(
-                    "账本状态冲突：applied_ids 与 dismissed_ids 存在重叠条目（{joined}）"
-                ),
+                format!("账本状态冲突：applied_ids 与 dismissed_ids 存在重叠条目（{joined}）"),
                 format!(
                     "在 {MIGRATION_WATERMARK_REL} 中为 {} 保持每个 ID 仅属于 applied_ids 或 dismissed_ids 之一（可用 migration-ledger.mjs mark-applied 自动互斥去重）",
                     entry.name
@@ -496,7 +436,6 @@ fn check_entry(root: &Path, entry: &UpstreamEntry, lang: Lang) -> MigrationCheck
     };
 
     if refs_match(&current_ref, last_ref) {
-        // 对本地已 fetch 的子模块，若远端跟踪分支领先于当前检出提交，仅给出非阻断提示（保持 Pass）
         let remote_hint = if entry.kind == UpstreamKind::Submodule {
             entry
                 .path
@@ -546,7 +485,6 @@ fn check_entry(root: &Path, entry: &UpstreamEntry, lang: Lang) -> MigrationCheck
         };
     }
 
-    // 发生水位线漂移：子模块场景下尝试离线提取区间内未消费的 docs/migrations/*.md 清单
     let pending_migrations = if entry.kind == UpstreamKind::Submodule {
         entry
             .path
@@ -629,11 +567,6 @@ fn check_entry(root: &Path, entry: &UpstreamEntry, lang: Lang) -> MigrationCheck
     }
 }
 
-// ---------------------------------------------------------------------------
-// 三类上游依赖的确定性引用探测
-// ---------------------------------------------------------------------------
-
-/// 探测 `submodule` 当前实际提交 SHA：优先读取子模块工作树 HEAD，未初始化时回落父仓 gitlink。
 fn probe_submodule_ref(
     root: &Path,
     entry: &UpstreamEntry,
@@ -650,7 +583,6 @@ fn probe_submodule_ref(
         }
     }
 
-    // 回落读取父仓 HEAD 中的 gitlink（模式 160000）
     let normalized = normalize_rel_path(rel_path);
     if let Some(tree_line) = git_output(root, &["ls-tree", "HEAD", "--", &normalized])
         && let Some(sha) = parse_gitlink_sha(&tree_line)
@@ -676,7 +608,6 @@ fn probe_submodule_ref(
 }
 
 fn parse_gitlink_sha(line: &str) -> Option<String> {
-    // 格式：`160000 commit <sha>\t<path>`
     let first_line = line.lines().next()?.trim();
     let mut parts = first_line.split_whitespace();
     let mode = parts.next()?;
@@ -689,7 +620,6 @@ fn parse_gitlink_sha(line: &str) -> Option<String> {
     }
 }
 
-/// 离线提取子模块在 `(old_ref, new_ref]` 区间内新增或修改且未被消费/忽略的迁移文档路径。
 fn probe_submodule_pending_migrations(
     sub_dir: &Path,
     old_ref: &str,
@@ -741,7 +671,6 @@ fn probe_submodule_pending_migrations(
     pending
 }
 
-/// 离线检查子模块本地已存在的远端跟踪引用是否领先于当前提交（仅作非阻断提示）。
 fn probe_submodule_local_remote_ahead(
     sub_dir: &Path,
     current_ref: &str,
@@ -757,7 +686,6 @@ fn probe_submodule_local_remote_ahead(
             if remote_sha.is_empty() || refs_match(current_ref, remote_sha) {
                 return None;
             }
-            // 仅当 current_ref 是 remote_sha 的祖先时判定为远端领先
             let is_ancestor = Command::new("git")
                 .arg("-C")
                 .arg(sub_dir)
@@ -774,7 +702,6 @@ fn probe_submodule_local_remote_ahead(
     None
 }
 
-/// 探测 `cargo-git` 依赖当前实际锁定引用：结合 `manifest_path`（`Cargo.toml`）与工作区 `Cargo.lock`。
 fn probe_cargo_git_ref(
     root: &Path,
     entry: &UpstreamEntry,
@@ -855,7 +782,6 @@ fn probe_cargo_git_ref(
         return Err((detail, remedy));
     };
 
-    // 1. 优先使用 Cargo.toml 显式锁定的 rev 或 tag
     if let Some(rev) = spec.rev {
         return Ok(rev);
     }
@@ -863,7 +789,6 @@ fn probe_cargo_git_ref(
         return Ok(tag);
     }
 
-    // 2. Cargo.toml 未写 rev/tag（如仅写 git/branch）时，从最近的 Cargo.lock 提取实际解析提交 SHA
     if let Some(lock_sha) = find_cargo_lock_git_rev(root, &manifest_file, &entry.repo) {
         return Ok(lock_sha);
     }
@@ -955,7 +880,6 @@ fn collect_cargo_dep_tables(doc: &toml::Value) -> Vec<&toml::map::Map<String, to
     out
 }
 
-/// 从 `manifest_file` 所在目录向上查找至 `root` 定位 `Cargo.lock`，提取匹配 `target_repo` 的 git 提交 SHA。
 fn find_cargo_lock_git_rev(root: &Path, manifest_file: &Path, target_repo: &str) -> Option<String> {
     let mut dir = manifest_file.parent();
     while let Some(current) = dir {
@@ -988,7 +912,6 @@ fn find_cargo_lock_git_rev(root: &Path, manifest_file: &Path, target_repo: &str)
     None
 }
 
-/// 探测 `release-pin` 锁定文件里的实际发布版本号/tag。
 fn probe_release_pin_ref(
     root: &Path,
     entry: &UpstreamEntry,
@@ -1072,10 +995,6 @@ fn probe_release_pin_ref(
     Err((detail, remedy))
 }
 
-// ---------------------------------------------------------------------------
-// 通用辅助函数
-// ---------------------------------------------------------------------------
-
 fn trim_non_empty(value: Option<String>) -> Option<String> {
     value
         .map(|s| s.trim().to_string())
@@ -1110,15 +1029,12 @@ fn is_valid_owner_repo(value: &str) -> bool {
         && !repo.chars().any(char::is_whitespace)
 }
 
-/// 判断一个 git URL（HTTPS 或 SSH）是否指向指定的 `owner/repo`（大小写不敏感）。
 fn git_url_matches_repo(url: &str, target_repo: &str) -> bool {
     let cleaned = url.trim().trim_end_matches('/');
     let cleaned = cleaned.strip_suffix(".git").unwrap_or(cleaned);
     let path_part = if let Some(rest) = cleaned.split_once("://").map(|(_, r)| r) {
-        // 去掉 host 部分（如 github.com/owner/repo -> owner/repo）
         rest.split_once('/').map(|(_, p)| p).unwrap_or("")
     } else if let Some((_, p)) = cleaned.split_once(':') {
-        // SSH scp 语法（如 git@github.com:owner/repo -> owner/repo）
         p
     } else {
         cleaned
@@ -1128,7 +1044,6 @@ fn git_url_matches_repo(url: &str, target_repo: &str) -> bool {
         .eq_ignore_ascii_case(target_repo.trim_matches('/'))
 }
 
-/// 判断两个引用是否等价：支持精确匹配以及长度 >= 7 的十六进制短/全 SHA 前缀匹配。
 pub fn refs_match(a: &str, b: &str) -> bool {
     let a = a.trim();
     let b = b.trim();
@@ -1193,14 +1108,6 @@ fn display_path(path: &Path) -> String {
     let s = path.to_string_lossy();
     s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
 }
-
-// ---------------------------------------------------------------------------
-// 零第三方依赖轻量级正则引擎（专用于 release-pin 版本号/tag 确定性提取）
-//
-// 支持语法：`^`、`$`、`.`、`\d`/`\D`/`\w`/`\W`/`\s`/`\S`、字面转义、
-// 字符类 `[...]`/`[^...]`（含范围）、捕获组 `(...)`、非捕获组 `(?:...)`、
-// 分支 `|`、贪婪与懒惰量词 `*`/`+`/`?`/`*?`/`+?`/`??`/`{m}`/`{m,}`/`{m,n}`。
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
 struct MiniRegex {
@@ -1444,7 +1351,7 @@ impl RegexParser {
                 && self.peek() == Some('-')
                 && self.chars.get(self.pos + 1).copied() != Some(']')
             {
-                self.bump(); // '-'
+                self.bump();
                 let Some(hi_raw) = self.bump() else {
                     return Err("字符类未闭合 ']'".to_string());
                 };
@@ -1496,7 +1403,7 @@ impl RegexParser {
     }
 
     fn parse_brace_quantifier(&mut self) -> std::result::Result<(usize, Option<usize>), String> {
-        self.bump(); // '{'
+        self.bump();
         let min = self.parse_usize()?;
         match self.peek() {
             Some('}') => {
@@ -1559,8 +1466,6 @@ impl MiniRegex {
         })
     }
 
-    /// 提取首个匹配：优先逐行匹配（兼容 `^`/`$` 行锚点），未命中再尝试全文匹配；
-    /// 若存在第 1 捕获组则返回捕获组内容，否则返回整段匹配。
     fn extract_first(&self, text: &str) -> Option<String> {
         for line in text.lines() {
             if let Some(m) = self.match_in_str(line) {
@@ -1662,7 +1567,10 @@ fn eval_seq(
     out
 }
 
-#[expect(clippy::too_many_arguments, reason = "正则量词递归求值需要传递匹配范围与捕获状态")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "正则量词递归求值需要传递匹配范围与捕获状态"
+)]
 fn eval_repeat(
     inner: &RegexNode,
     min: usize,
@@ -1683,7 +1591,6 @@ fn eval_repeat(
 
     if can_more {
         for (next_pos, next_caps) in eval_node(inner, chars, pos, caps) {
-            // 防止零宽匹配在无上限量词中死循环
             if next_pos == pos && count >= min {
                 continue;
             }
@@ -1798,7 +1705,6 @@ last_migrated_ref = "v0.2.0"
 
     #[test]
     fn rejects_invalid_kind_and_missing_required_fields() {
-        // 非法 kind
         let err = MigrationWatermarkRegistry::parse(
             r#"
 [[upstream]]
@@ -1811,7 +1717,6 @@ path = "vendor/bad"
         .expect_err("非法 kind 应报错");
         assert!(err.to_string().contains("未知的依赖接入形态"));
 
-        // submodule 缺 path
         let err = MigrationWatermarkRegistry::parse(
             r#"
 [[upstream]]
@@ -1823,7 +1728,6 @@ kind = "submodule"
         .expect_err("submodule 缺 path 应报错");
         assert!(err.to_string().contains("path"));
 
-        // cargo-git 缺 manifest_path
         let err = MigrationWatermarkRegistry::parse(
             r#"
 [[upstream]]
@@ -1835,7 +1739,6 @@ kind = "cargo-git"
         .expect_err("cargo-git 缺 manifest_path 应报错");
         assert!(err.to_string().contains("manifest_path"));
 
-        // release-pin 缺 pattern
         let err = MigrationWatermarkRegistry::parse(
             r#"
 [[upstream]]
@@ -1848,7 +1751,6 @@ path = "release.yml"
         .expect_err("release-pin 缺 pattern 应报错");
         assert!(err.to_string().contains("pattern"));
 
-        // release-pin 非法正则
         let err = MigrationWatermarkRegistry::parse(
             r#"
 [[upstream]]
@@ -1862,7 +1764,6 @@ pattern = "(unclosed"
         .expect_err("非法正则应报错");
         assert!(err.to_string().contains("正则"));
 
-        // 非法 repo
         let err = MigrationWatermarkRegistry::parse(
             r#"
 [[upstream]]
@@ -2041,7 +1942,6 @@ applied_ids = ["2026-12-15-applied"]
             vec!["docs/migrations/2026-12-16-pending.md"]
         );
 
-        // 推进水位线后应全部通过（退出码 0）
         std::fs::write(
             root.join(MIGRATION_WATERMARK_REL),
             format!(
@@ -2089,8 +1989,8 @@ dismissed_ids = ["2026-12-15-b", "2026-12-16-c"]
         assert!(zh.items[0].detail.contains("2026-12-15-b"));
         assert!(zh.items[0].remedy.is_some());
 
-        let en =
-            check_migration_watermarks_with_lang(&root, Lang::En).expect("重叠检查（英文）应返回报告");
+        let en = check_migration_watermarks_with_lang(&root, Lang::En)
+            .expect("重叠检查（英文）应返回报告");
         assert_eq!(en.exit_code(), 1);
         assert_eq!(en.items[0].level, CheckLevel::Fail);
         assert!(en.items[0].detail.contains("2026-12-15-b"));

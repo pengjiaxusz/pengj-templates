@@ -1,16 +1,3 @@
-//! Code-language guard.
-//!
-//! Ported rule-for-rule from the former `check-lang.mjs`, including its
-//! per-file ratio tolerance, its `lang-ok:` / `lang-allow:` certification
-//! markers and its distinction between prose and machine vocabulary.
-//!
-//! Two modes:
-//! - `english`: identifiers must be Latin, copy must not contain a foreign
-//!   script (CJK, kana, hangul, Cyrillic, Hebrew, Arabic, Devanagari).
-//! - `chinese`: copy must contain Han characters, identifiers are free (the
-//!   Chinese-programming convention keeps English anchors on purpose), and
-//!   only human prose is judged so machine tokens stay English.
-
 use crate::config::Mode;
 use crate::scanner::{self, Token};
 use std::collections::BTreeMap;
@@ -142,9 +129,6 @@ fn has_han(text: &str) -> bool {
     text.chars().any(is_han)
 }
 
-/// Drop `\n`, `\t`, `\x41` and friends: an escape sequence is punctuation, not
-/// vocabulary. Mirrors the original single-character escape class, where the
-/// longer `\xNN` / `\u{...}` alternatives were unreachable.
 fn strip_escapes(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -166,7 +150,6 @@ fn strip_escapes(text: &str) -> String {
     out
 }
 
-/// Drop `{...}` format placeholders: what matters is the prose around them.
 fn strip_placeholders(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -220,11 +203,6 @@ fn ascii_words(text: &str) -> Vec<String> {
     words
 }
 
-/// True when an English literal reads like a sentence a human wrote.
-///
-/// Chinese mode needs this because "does this ASCII string need translating?"
-/// is genuinely ambiguous: `"total_cases"`, `"-spirv"` and `"{unique}.hlsl"`
-/// are not copy, while "Detour already initialized" is.
 fn looks_like_prose(text: &str) -> bool {
     let stripped = strip_placeholders(&strip_escapes(text));
     if !stripped.chars().any(char::is_whitespace) {
@@ -255,10 +233,6 @@ fn looks_like_prose(text: &str) -> bool {
     })
 }
 
-/// True when the literal is human-readable copy that must follow the project
-/// language. Machine vocabulary stays in the denominator either way: it is
-/// still a string literal, and shrinking the denominator would silently tighten
-/// every file's budget.
 fn is_copy(text: &str, mode: Mode) -> bool {
     let without_escapes = strip_escapes(text);
     if !has_language_letters(&strip_placeholders(&without_escapes)) {
@@ -286,9 +260,6 @@ pub struct Report {
     pub string_violations: Vec<Token>,
 }
 
-/// Classify one file. Exempt lines are dropped from both numerator and
-/// denominator: a certified fixture should not make the rest of the file look
-/// cleaner than it is.
 pub fn classify(file: &str, source: &str, mode: Mode) -> Report {
     let scan = scanner::scan(source);
     let mut report = Report {
@@ -350,7 +321,6 @@ fn allowance(items: usize, ratio: f64) -> usize {
     if items == 0 {
         return 0;
     }
-    // Guard against binary float noise: 200 * 0.01 must be exactly 2.
     (items as f64 * ratio + 1e-9).floor() as usize
 }
 
@@ -391,10 +361,6 @@ fn collect_targets(files: &[String]) -> Vec<String> {
             .map(|file| file.replace('\\', "/"))
             .collect();
     }
-    // A full audit walks the repository root and lets SKIP_DIRS prune build
-    // output, dependency copies, generated code and submodules. Repository
-    // layouts vary, so hard-coded roots would audit nothing in a project that
-    // does not match them.
     let mut out = Vec::new();
     walk(Path::new("."), &mut out);
     out
@@ -440,7 +406,6 @@ struct Failure {
     string_budget: usize,
 }
 
-/// Run the guard. Returns the process exit code (0 pass, 1 violations).
 pub fn audit(options: &AuditOptions) -> i32 {
     let targets = collect_targets(&options.files);
     let mut failures = Vec::new();
@@ -448,7 +413,6 @@ pub fn audit(options: &AuditOptions) -> i32 {
 
     for file in &targets {
         let Ok(source) = std::fs::read_to_string(file) else {
-            // A hook can hand over files deleted in the same commit.
             continue;
         };
         let report = classify(file, &source, options.mode);
@@ -594,8 +558,6 @@ pub fn audit(options: &AuditOptions) -> i32 {
     1
 }
 
-/// The self-test table is shared by `cargo test` and `gate selftest` so the two
-/// can never drift apart.
 pub fn self_test_cases() -> Vec<(&'static str, bool)> {
     let mut cases: Vec<(&'static str, bool)> = Vec::new();
 

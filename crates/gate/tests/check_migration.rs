@@ -1,9 +1,3 @@
-//! 迁移文档与下游水位线门禁端到端集成测试。
-//!
-//! 直接在临时 git 仓库上驱动 `pengj_gate::migration` 与 `pengj_gate::cli::run`，
-//! 覆盖上游 `[migration]` 必写账本/豁免、下游三种接入形态水位线校验、`pre-push`
-//! 推送范围校验与未配置/禁用时的零侵入跳过行为。
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -177,7 +171,6 @@ doc_dir = "docs/migrations"
     );
     assert_eq!(migration::report_and_exit_code(&report), 1);
 
-    // 非监控路径变更放行
     let repo2 = TempRepo::new("upstream-non-watched");
     repo2.write(
         ".pengj-templates/gate.toml",
@@ -220,7 +213,6 @@ doc_dir = "docs/migrations"
     repo.write("crates/core/src/lib.rs", "pub fn v1() {}\n");
     let base = repo.commit_all("chore(init): 初始化");
 
-    // 1. 仅改监控路径：通过 PR body 携带 [skip-migration: <理由>] 放行
     repo.write("crates/core/src/lib.rs", "pub fn v2() {}\n");
     let head_no_doc = repo.commit_all("refactor(core): 内部重构");
     let cfg = repo.load_config();
@@ -240,7 +232,6 @@ doc_dir = "docs/migrations"
         Some("纯内部重构，无公开 API 变动")
     );
 
-    // 2. 通过提交说明携带 [skip-migration: <理由>] 放行
     repo.write("crates/core/src/lib.rs", "pub fn v3() {}\n");
     let head_commit_exempt =
         repo.commit_all("refactor(core): 整理内部模块\n\n[skip-migration: internal only]");
@@ -260,7 +251,6 @@ doc_dir = "docs/migrations"
         Some("internal only")
     );
 
-    // 3. 同步新增 docs/migrations/*.md 放行
     repo.write("crates/core/src/lib.rs", "pub fn v4() {}\n");
     repo.write(
         "docs/migrations/2026-12-16-api-v4.md",
@@ -309,7 +299,6 @@ unbound-ui = { git = "https://github.com/unbound-ui/unbound-ui", rev = "1111111"
     );
     let base = repo.commit_all("chore(init): 初始化");
 
-    // 仅更新 Cargo.toml rev，未推进 last_migrated_ref -> 必须拦截并指出上游名称
     repo.write(
         "Cargo.toml",
         r#"
@@ -346,7 +335,6 @@ unbound-ui = { git = "https://github.com/unbound-ui/unbound-ui", rev = "2222222"
     );
     assert_eq!(migration::report_and_exit_code(&stale_report), 1);
 
-    // 同步推进 last_migrated_ref -> 放行
     repo.write(
         ".pengj-templates/migrations.toml",
         r#"
@@ -394,7 +382,6 @@ last_migrated_ref = "v0.2.0"
     );
     let base = repo.commit_all("chore(init): 初始化");
 
-    // 仅改脚本中无关注释 -> 不触发拦截
     repo.write(
         "packaging/install.ps1",
         "$INSTALLER_VERSION=\"v0.2.0\"\nWrite-Host \"hello world\"\n",
@@ -415,7 +402,6 @@ last_migrated_ref = "v0.2.0"
         0
     );
 
-    // 改版本号但未推进水位线 -> 拦截
     repo.write(
         "packaging/install.ps1",
         "$INSTALLER_VERSION=\"v0.3.0\"\nWrite-Host \"hello world\"\n",
@@ -442,7 +428,6 @@ last_migrated_ref = "v0.2.0"
         UpstreamKind::ReleasePin
     );
 
-    // 同步推进 last_migrated_ref -> 放行
     repo.write(
         ".pengj-templates/migrations.toml",
         r#"
@@ -494,7 +479,6 @@ last_migrated_ref = "{sub_v1}"
 "#
         ),
     );
-    // 用 update-index 写入真实的 160000 gitlink 条目，避免依赖本地 file:// submodule 协议开关。
     repo.git(&[
         "add",
         ".pengj-templates/gate.toml",
@@ -509,7 +493,6 @@ last_migrated_ref = "{sub_v1}"
     repo.git(&["commit", "-q", "-m", "chore(init): 绑定子模块 v1"]);
     let base = repo.git(&["rev-parse", "HEAD"]);
 
-    // 推进 gitlink 到 v2，但未更新 last_migrated_ref -> 拦截
     repo.git(&[
         "update-index",
         "--cacheinfo",
@@ -537,7 +520,6 @@ last_migrated_ref = "{sub_v1}"
         UpstreamKind::Submodule
     );
 
-    // 验证 pre-push 入口同样拦截
     let push_refs = vec![PushRef {
         local_ref: "refs/heads/main".to_string(),
         local_sha: head_stale,
@@ -549,7 +531,6 @@ last_migrated_ref = "{sub_v1}"
         1
     );
 
-    // 推进 last_migrated_ref -> 放行
     repo.write(
         ".pengj-templates/migrations.toml",
         &format!(
@@ -595,22 +576,32 @@ mode = "english"
 watch_paths = ["crates/core/src/**"]
 "#,
     );
-    repo.write("crates/core/src/lib.rs", "pub fn v1() {}
-");
-    repo.write("README.md", "# hello
-");
+    repo.write(
+        "crates/core/src/lib.rs",
+        "pub fn v1() {}
+",
+    );
+    repo.write(
+        "README.md",
+        "# hello
+",
+    );
     repo.commit_all("chore(init): 初始化");
 
-    // 创建特性分支，仅修改无关文件 README.md
     repo.git(&["checkout", "-q", "-b", "feat/readme-only"]);
-    repo.write("README.md", "# hello world
-");
+    repo.write(
+        "README.md",
+        "# hello world
+",
+    );
     let feat_head = repo.commit_all("docs(readme): 更新说明");
 
-    // 切回 main 推进一个命中 watch_paths 的并行提交（带迁移文档，但未合入 feat 分支）
     repo.git(&["checkout", "-q", "main"]);
-    repo.write("crates/core/src/lib.rs", "pub fn v2() {}
-");
+    repo.write(
+        "crates/core/src/lib.rs",
+        "pub fn v2() {}
+",
+    );
     repo.write(
         "docs/migrations/2026-12-16-v2.md",
         "---
@@ -621,7 +612,6 @@ kind: breaking
     );
     repo.commit_all("feat(core): 主干并行变更");
 
-    // 回到 feat 分支并以 main 作为 base 评估：应使用 merge-base，不把 main 并行提交反向计入 diff
     repo.git(&["checkout", "-q", "feat/readme-only"]);
     let cfg = repo.load_config();
     let report = migration::evaluate_in(
@@ -653,11 +643,13 @@ mode = "english"
 watch_paths = ["crates/core/src/**"]
 "#,
     );
-    repo.write("crates/core/src/lib.rs", "pub fn init() {}
-");
+    repo.write(
+        "crates/core/src/lib.rs",
+        "pub fn init() {}
+",
+    );
     let dev_base = repo.commit_all("chore(init): 初始化 dev 默认分支");
 
-    // 模拟远端 origin/dev 与 origin/HEAD 指向 dev_base（无 main/master 分支）
     repo.git(&["update-ref", "refs/remotes/origin/dev", &dev_base]);
     repo.git(&[
         "symbolic-ref",
@@ -665,16 +657,20 @@ watch_paths = ["crates/core/src/**"]
         "refs/remotes/origin/dev",
     ]);
 
-    // 特性分支提交 2 次：第 1 次改监控路径且无迁移文档，第 2 次仅改 README
     repo.git(&["checkout", "-q", "-b", "feat/two-commits"]);
-    repo.write("crates/core/src/lib.rs", "pub fn changed() {}
-");
+    repo.write(
+        "crates/core/src/lib.rs",
+        "pub fn changed() {}
+",
+    );
     repo.commit_all("feat(core): 修改监控路径");
-    repo.write("README.md", "note
-");
+    repo.write(
+        "README.md",
+        "note
+",
+    );
     repo.commit_all("docs(readme): 补充说明");
 
-    // 若未优先探测 origin/HEAD，将退化为 HEAD~1 漏检第 1 次提交；探测 origin/HEAD 后必须拦截
     let cfg = repo.load_config();
     let report = migration::evaluate_in(&repo.dir, &cfg, &CheckOptions::default())
         .expect("evaluate origin/HEAD");
@@ -682,5 +678,8 @@ watch_paths = ["crates/core/src/**"]
         report.has_violations(),
         "must detect watched path change in earlier commit via origin/HEAD"
     );
-    assert_eq!(report.upstream_missing_files, vec!["crates/core/src/lib.rs"]);
+    assert_eq!(
+        report.upstream_missing_files,
+        vec!["crates/core/src/lib.rs"]
+    );
 }

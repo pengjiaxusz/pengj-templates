@@ -1,20 +1,10 @@
-//! 面向用户的 UI 文案开发态内部信息泄露静态门禁。
-//!
-//! 扫描 `.pengj-templates/gate.toml` 中 `ui_copy.scan_paths` 指定的 Rust / JSON
-//! 源码与文案文件，仅检查字符串字面量，自动跳过注释、`#[cfg(test)]` 测试块、
-//! 日志/断言/panic 行、SVG path 路径串以及携带行内 `ui-copy-ok:` 豁免注释的行。
-//!
-//! 零第三方依赖，随 `pengj-templates-cli gate check-ui-copy` 与 `gate check` 暴露。
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::config::Config;
 
-/// 行内豁免标记：`// ui-copy-ok: <理由>`。
 pub const MARKER_LINE_OK: &str = "ui-copy-ok:";
 
-/// 单条内置禁用词条或规则命中结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Violation {
     pub file: String,
@@ -98,7 +88,6 @@ const LITERAL_RULES: &[RuleSet] = &[
     },
 ];
 
-/// 提取的单个字符串字面量及其起始行号（1-indexed）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StringLiteral {
     line: usize,
@@ -117,7 +106,6 @@ fn is_word_boundary_before(bytes: &[u8], idx: usize) -> bool {
     !(prev.is_ascii_alphanumeric() || prev == b'_')
 }
 
-/// 匹配 `ADR-dddd`、`RFC-dddd`、`Issue #d+`、`PR #d+`、`EPIC-d+`。
 fn find_doc_id(text: &str) -> Option<&str> {
     let bytes = text.as_bytes();
     let len = bytes.len();
@@ -259,7 +247,6 @@ fn contains_assert_macro(line: &str) -> bool {
     false
 }
 
-/// 匹配原始字符串开头：`r"..."`、`r#"..."#`、`br#"..."#`、`cr#"..."#`。
 fn match_raw_string(chars: &[char], i: usize) -> Option<(usize, usize)> {
     if i > 0 && is_ident_char(chars[i - 1]) {
         return None;
@@ -324,7 +311,6 @@ fn is_cfg_test_attr(chars: &[char], start: usize) -> Option<usize> {
     }
 }
 
-/// 跳过 `#[cfg(test)]` 修饰的整个块（`mod tests { ... }` / `fn ... { ... }`）或单语句。
 fn skip_cfg_test_item(chars: &[char], mut i: usize, line: &mut usize) -> usize {
     let n = chars.len();
     let mut brace_depth = 0usize;
@@ -430,7 +416,6 @@ fn skip_cfg_test_item(chars: &[char], mut i: usize, line: &mut usize) -> usize {
     i
 }
 
-/// 从 Rust 源码中提取字符串字面量（跳过注释和 `#[cfg(test)]` 块）。
 fn extract_rust_strings(source: &str) -> Vec<StringLiteral> {
     let chars: Vec<char> = source.chars().collect();
     let n = chars.len();
@@ -560,7 +545,6 @@ fn extract_rust_strings(source: &str) -> Vec<StringLiteral> {
     out
 }
 
-/// 从 JSON 文件中提取所有双引号字符串字面量（允许简单的 `//` 行注释）。
 fn extract_json_strings(source: &str) -> Vec<StringLiteral> {
     let chars: Vec<char> = source.chars().collect();
     let n = chars.len();
@@ -686,7 +670,6 @@ fn collect_files(target: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
-/// 扫描单个文件的内容并返回命中违规项。
 pub fn scan_content(
     rel_path: &str,
     content: &str,
@@ -774,7 +757,6 @@ pub fn scan_content(
     violations
 }
 
-/// 扫描配置的 `ui_copy.scan_paths` 并返回全部违规项（按文件与行号排序）。
 pub fn find_violations(repo_root: &Path, config: &Config) -> Result<Vec<Violation>, String> {
     let Some(scan_paths) = config.list("ui_copy.scan_paths") else {
         return Ok(Vec::new());
@@ -829,10 +811,6 @@ pub fn find_violations(repo_root: &Path, config: &Config) -> Result<Vec<Violatio
     Ok(violations)
 }
 
-/// 执行 UI 文案内部开发信息泄露静态校验。
-///
-/// 未配置 `ui_copy.scan_paths`、或已在 `[project] disabled` 中禁用 `"ui-copy-leak"`、
-/// 或无违规项时返回 `Ok(0)`；否则打印违规列表并返回 `Ok(1)`。
 pub fn check(repo_root: &Path, config: &Config) -> Result<u8, String> {
     if config.is_disabled("ui-copy-leak") {
         return Ok(0);
@@ -928,7 +906,6 @@ fn labels() -> Vec<&'static str> {
         );
         assert_eq!(hits.len(), 25);
 
-        // “防误触”是面向最终用户的常见产品词，不应作为开发黑话误报。
         let ux_copy = r#"const LABEL: &str = "开启防误触保护";"#;
         assert!(
             scan_content("src/ui.rs", ux_copy, &[], &[], &disabled).is_empty(),
@@ -996,11 +973,9 @@ mod tests {
         std::fs::write(ui_dir.join("view.rs"), r#"let s = "ADR-0007";"#).unwrap();
         std::fs::write(debug_dir.join("panel.rs"), r#"let s = "SQLite";"#).unwrap();
 
-        // 默认空 scan_paths = 不启用
         let empty_cfg = parse("mode = \"chinese\"\n").unwrap();
         assert_eq!(check(&root, &empty_cfg).unwrap(), 0);
 
-        // 配置扫描路径并豁免 debug 目录
         let cfg = parse(
             r#"
 [ui_copy]
@@ -1014,7 +989,6 @@ allow_files = ["crates/ui/src/debug/"]
         assert_eq!(found[0].file, "crates/ui/src/view.rs");
         assert_eq!(check(&root, &cfg).unwrap(), 1);
 
-        // disabled = ["ui-copy-leak"] 关闭门禁
         let disabled_cfg = parse(
             r#"
 [project]

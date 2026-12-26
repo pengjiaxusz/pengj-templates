@@ -1,9 +1,6 @@
-//! 仓库卫生巡检脚本契约回归测试：验证 Node 原生单元测试全绿及模板与本仓副本字节一致。
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// 获取仓库根目录（`crates/core` 的上两级目录）。
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

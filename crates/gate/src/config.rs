@@ -1,17 +1,3 @@
-//! `.pengj-templates/gate.toml` reader.
-//!
-//! The gate is copied verbatim into every generated project, so it must not
-//! depend on the manifest format (`options.chinese_programming` and friends).
-//! Instead the template renders the switches into a dedicated config file at
-//! generation time; the gate only ever reads that file. The manifest can then
-//! evolve without breaking old gates.
-//!
-//! The accepted syntax is a flat TOML subset: `[section]` headers, `key = value`
-//! with a string, number, boolean or array-of-strings value, and `#` comments.
-//! Unknown keys are ignored so an older binary keeps working against a newer
-//! config, but malformed values are hard errors: a typo must never silently
-//! disable a check.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -109,7 +95,6 @@ impl Value {
     }
 }
 
-/// 代码格式检查范围：`all`（默认，全仓 `cargo fmt --check`）或 `diff`（仅本次变更的 `.rs` 文件）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FmtScope {
     All,
@@ -160,7 +145,6 @@ impl Config {
         }
     }
 
-    /// 仓库主语言：优先读顶层 `repo_lang`，缺省回退读旧 `commit.subject_lang`，均缺省默认 `zh`。
     pub fn repo_lang(&self) -> Result<SubjectLang, String> {
         if let Some(raw) = self.string("repo_lang") {
             return SubjectLang::parse(raw).ok_or_else(|| {
@@ -329,11 +313,6 @@ pub fn parse(text: &str) -> Result<Config, String> {
     Ok(config)
 }
 
-/// The value type each known key must have.
-///
-/// A key whose type is wrong is a hard error rather than a silent fallback:
-/// `max_ratio = "high"` used to be swallowed and the default ratio applied,
-/// which quietly loosened the language guard instead of failing loudly.
 fn expected_kind(key: &str) -> Option<ValueKind> {
     match key {
         "mode" | "repo_lang" | "commit.subject_lang" | "fmt.scope" | "migration.doc_dir" => {
@@ -363,8 +342,6 @@ fn expected_kind(key: &str) -> Option<ValueKind> {
     }
 }
 
-/// Walk up from `start` looking for `.pengj-templates/gate.toml`, stopping at the repository
-/// root marker. Returns the config and the path it was read from.
 pub fn load(start: &Path) -> Result<(Config, Option<PathBuf>), String> {
     let mut dir = start.to_path_buf();
     for _ in 0..8 {

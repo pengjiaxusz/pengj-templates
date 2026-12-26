@@ -1,8 +1,3 @@
-//! pengj-templates 引擎
-//!
-//! 分层模板：模板按「层」组织（templates/<layer>/），生成时按依赖顺序合并渲染，
-//! 并在目标项目写入 `.pengj-templates/manifest.json` manifest，供后续 `update` 同步模板变更。
-
 pub mod block;
 pub mod ci_worker;
 pub mod context;
@@ -85,10 +80,10 @@ pub use test_partitions::{
     GhaMatrix, GhaMatrixEntry, ModuleFilterRule, PartitionPlan, PlanMode, RunPartitionOptions,
     TEST_PARTITIONS_REL, TestPartition, TestPartitionsConfig, TestProbe, WorkspaceCrate,
     build_clippy_affected_command, build_gha_matrix, build_modified_tests_command,
-    build_partition_commands, compute_plan_from_files, default_full_run_paths,
-    detect_default_base, discover_workspace, plan_partitions,
-    plan_partitions_from_changed_files_file, prune_partition_to_affected, resolve_partitions,
-    run_clippy_affected, run_modified_tests, run_partition,
+    build_partition_commands, compute_plan_from_files, default_full_run_paths, detect_default_base,
+    discover_workspace, plan_partitions, plan_partitions_from_changed_files_file,
+    prune_partition_to_affected, resolve_partitions, run_clippy_affected, run_modified_tests,
+    run_partition,
 };
 pub use worktree::{
     SharedTarget, SharedTargetState, TARGET_DIR_NAME, check_shared_target, conflicting_override,

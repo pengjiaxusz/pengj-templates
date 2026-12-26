@@ -1,8 +1,3 @@
-//! 下游迁移水位线端到端集成测试：
-//! 1. 验证 agent 层双语生成 `.pengj-templates/migrations.toml` 并通过双向语言审计；
-//! 2. 验证模板 `update` 仅刷新受管说明块，逐字节保留用户 `[[upstream]]` 条目；
-//! 3. 验证同一项目内 `submodule` / `cargo-git` / `release-pin` 三类依赖联合探测与 `doctor` 集成。
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -133,7 +128,6 @@ manifest_path = "Cargo.toml"
 last_migrated_ref = "19b83ae576640fa7be99b897aaf58cd42ea5c5ca"
 "#;
 
-    // 篡改受管说明块内容并追加用户 [[upstream]] 条目
     let stale =
         format!("# PENGJ_TEMPLATE_START\n# 旧版过时说明\n# PENGJ_TEMPLATE_END\n\n{user_block}");
     std::fs::write(&wm_path, &stale).expect("写入用户配置应成功");
@@ -184,7 +178,6 @@ fn end_to_end_three_dependency_kinds_with_doctor_and_watermark_check() {
 
     let proj = out_root.join("demo-e2e");
 
-    // 1. submodule：构造本地 git 子模块并推进 1 个含迁移文档的提交
     let sub = proj.join("submodules/unbound-ui");
     std::fs::create_dir_all(sub.join("docs/migrations")).unwrap();
     init_git_repo(&sub);
@@ -201,7 +194,6 @@ fn end_to_end_three_dependency_kinds_with_doctor_and_watermark_check() {
     git(&sub, &["commit", "-m", "v2"]);
     let sub_new = git(&sub, &["rev-parse", "HEAD"]);
 
-    // 2. cargo-git：Cargo.toml 锁定 rev（与水位线对齐）
     std::fs::write(
         proj.join("Cargo.toml"),
         r#"
@@ -215,7 +207,6 @@ unbound-updater-core = { git = "https://github.com/unbound-ui/unbound-updater.gi
     )
     .unwrap();
 
-    // 3. release-pin：工作流里锁定 v0.3.0（水位线仍停在 v0.2.0）
     std::fs::create_dir_all(proj.join(".github/workflows")).unwrap();
     std::fs::write(
         proj.join(".github/workflows/release.yml"),
@@ -269,7 +260,6 @@ last_migrated_ref = "v0.2.0"
     assert_eq!(report.items[2].level, CheckLevel::Warn);
     assert_eq!(report.items[2].current_ref.as_deref(), Some("v0.3.0"));
 
-    // 同步验证 doctor 集成输出 Warn 项
     let doctor_report = run_doctor(&proj, &DoctorOptions::default()).expect("doctor 应成功");
     let wm_item = doctor_report
         .items

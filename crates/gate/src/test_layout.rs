@@ -1,18 +1,9 @@
-//! 禁止在指定 crate 集成测试根目录散落顶层 `*.rs` 测试文件的静态门禁。
-//!
-//! 在大型 Rust 工作区中，每个顶层 `tests/<name>.rs` 都会编译为一个独立的测试二进制，
-//! 显著拉长冷编译与链接耗时。本规则允许下游仓库在 `.pengj-templates/gate.toml` 中
-//! 按需配置 `test_layout.forbid_scattered_dirs`（如 `["crates/core/tests"]`），
-//! 拦截白名单之外的顶层散落 `*.rs` 文件，引导收口到统一入口与子模块目录中。
-
 use std::path::Path;
 
 use crate::config::Config;
 
-/// 未显式配置 `test_layout.allowed_top_level_files` 时的默认白名单文件名。
 const DEFAULT_ALLOWED_FILES: &[&str] = &["main.rs", "integration.rs", "common.rs"];
 
-/// 扫描配置的集成测试根目录，返回所有违规散落的顶层 `*.rs` 相对路径（已排序）。
 pub fn find_scattered_files(repo_root: &Path, config: &Config) -> Result<Vec<String>, String> {
     let Some(dirs) = config.list("test_layout.forbid_scattered_dirs") else {
         return Ok(Vec::new());
@@ -45,7 +36,6 @@ pub fn find_scattered_files(repo_root: &Path, config: &Config) -> Result<Vec<Str
             let file_type = entry
                 .file_type()
                 .map_err(|err| format!("failed to inspect {}: {err}", entry.path().display()))?;
-            // 仅校验根目录直接子文件；子目录模块（如 tests/integration/*.rs）合法放行。
             if !file_type.is_file() {
                 continue;
             }
@@ -66,10 +56,6 @@ pub fn find_scattered_files(repo_root: &Path, config: &Config) -> Result<Vec<Str
     Ok(violations)
 }
 
-/// 执行顶层散落集成测试文件静态校验。
-///
-/// 未配置 `test_layout.forbid_scattered_dirs`、或已在 `[project] disabled` 禁用
-/// `"test-layout"`、或无违规文件时返回 `Ok(0)`；发现违规文件时输出清晰列表并返回 `Ok(1)`。
 pub fn check(repo_root: &Path, config: &Config) -> Result<u8, String> {
     if config.is_disabled("test-layout") {
         return Ok(0);

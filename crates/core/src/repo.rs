@@ -1,19 +1,8 @@
-//! 仓库级初始化：工作区链接、仓库级 Git 配置与子模块补缺。
-//!
-//! 这些操作与模板层无关，供 `just doctor --fix` 通过
-//! `pengj-templates-cli repo init` 调用。不变式：
-//! - 只补缺失项，不覆盖真实目录或指向别处的链接；
-//! - 链接目标必须未跟踪且被忽略，避免污染 `git status`；
-//! - 子模块只初始化未初始化的，不移动已有工作树；
-//! - 子模块路径是符号链接时不碰它：那是用户共享出去的同一份检出；
-//! - 重复执行无副作用。
-
 use crate::error::{CoreError, Result};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// 一条工作区链接：`link` 与 `target` 都相对项目根目录。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct LinkSpec {
     pub link: String,
@@ -21,7 +10,6 @@ pub struct LinkSpec {
 }
 
 impl LinkSpec {
-    /// 解析 `<link>=<target>` 形式的命令行参数。
     pub fn parse(raw: &str) -> Result<Self> {
         let (link, target) = raw
             .split_once('=')
@@ -40,7 +28,6 @@ impl LinkSpec {
     }
 }
 
-/// 仓库内一项检查/修复的结果状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RepoStatus {
@@ -51,7 +38,6 @@ pub enum RepoStatus {
     Skipped,
 }
 
-/// 单项结果。
 #[derive(Debug, Clone, Serialize)]
 pub struct RepoItem {
     pub name: String,
@@ -59,7 +45,6 @@ pub struct RepoItem {
     pub detail: String,
 }
 
-/// 一次 `repo status` / `repo init` 的完整报告。
 #[derive(Debug, Clone, Serialize)]
 pub struct RepoReport {
     pub root: String,
@@ -67,13 +52,6 @@ pub struct RepoReport {
     pub items: Vec<RepoItem>,
 }
 
-/// 默认工作区链接：仅在项目包含 `.agents` 时启用（agent 层产物）。
-///
-/// 分两类：
-/// - `.trae` 整目录链：Trae 同时读 `rules/`、`skills/` 与 `mcp.json`，只链技能不够；
-///   它写进 `.agents/` 的 `specs|plans|documents` 由模板随附的 `.agents/.gitignore` 挡住。
-/// - `.claude/skills`、`.workbuddy/skills` 点路径链：这两个客户端目录里还有自己的状态
-///   （Claude 的 settings、WorkBuddy 的 memory/_inbox），整目录链会把状态搬进受管目录。
 pub fn default_links(root: &Path) -> Vec<LinkSpec> {
     if !root.join(".agents").is_dir() {
         return Vec::new();
@@ -94,7 +72,6 @@ pub fn default_links(root: &Path) -> Vec<LinkSpec> {
     ]
 }
 
-/// 只检查，不修改任何文件。
 pub fn repo_status(root: &Path, links: &[LinkSpec]) -> Result<RepoReport> {
     let root = absolute(root)?;
     let mut items = Vec::new();
@@ -117,7 +94,6 @@ pub fn repo_status(root: &Path, links: &[LinkSpec]) -> Result<RepoReport> {
     Ok(finish(&root, items))
 }
 
-/// 创建缺失项；冲突项保持原样并计入失败。
 pub fn repo_init(root: &Path, links: &[LinkSpec], with_submodules: bool) -> Result<RepoReport> {
     let root = absolute(root)?;
     let mut items = Vec::new();
@@ -178,10 +154,6 @@ fn item(name: &str, status: RepoStatus, detail: impl Into<String>) -> RepoItem {
     }
 }
 
-// ---------------------------------------------------------------------------
-// git 基础
-// ---------------------------------------------------------------------------
-
 fn git(root: &Path, args: &[&str]) -> Result<std::process::Output> {
     Command::new("git")
         .arg("-C")
@@ -236,10 +208,6 @@ fn is_ignored(root: &Path, rel: &str) -> bool {
         .unwrap_or(false)
 }
 
-// ---------------------------------------------------------------------------
-// 仓库级 Git 配置
-// ---------------------------------------------------------------------------
-
 fn check_git_config(root: &Path, items: &mut Vec<RepoItem>) -> Result<()> {
     if root.join(".gitmodules").is_file() {
         match config_get(root, "submodule.recurse").as_deref() {
@@ -285,15 +253,6 @@ fn has_tracked_symlinks(root: &Path) -> Result<bool> {
     Ok(listing.lines().any(|line| line.starts_with("120000 ")))
 }
 
-// ---------------------------------------------------------------------------
-// 子模块
-// ---------------------------------------------------------------------------
-
-/// 一次子模块巡检的结果。
-///
-/// `linked` 是从索引里拿到、但工作区路径是符号链接的子模块：用户把同一份检出
-/// 共享给了多个项目，`git submodule` 会直接拒绝这种路径
-/// （`expected submodule path ... not to be a symbolic link`），所以整体跳过。
 struct SubmoduleScan {
     missing: Vec<String>,
     linked: Vec<String>,
@@ -326,7 +285,6 @@ fn scan_submodules(root: &Path) -> Result<SubmoduleScan> {
         args.extend(candidates.iter().map(String::as_str));
         let listing = git_stdout(root, &args)?;
         for line in listing.lines() {
-            // 未初始化的子模块行以 `-` 开头；已初始化的是 ` `、`+` 或 `U`。
             if let Some(rest) = line.strip_prefix('-') {
                 let mut fields = rest.split_whitespace();
                 let _sha = fields.next();
@@ -339,13 +297,11 @@ fn scan_submodules(root: &Path) -> Result<SubmoduleScan> {
     Ok(SubmoduleScan { missing, linked })
 }
 
-/// 从索引读取 gitlink 路径；不读工作区，避免符号链接让 git 直接报错。
 fn submodule_paths(root: &Path) -> Result<Vec<String>> {
     let listing = git_stdout(root, &["ls-files", "-s", "-z"])?;
     Ok(listing
         .split('\0')
         .filter_map(|entry| {
-            // 每项形如 `160000 <sha> <stage>\t<path>`。
             let (meta, path) = entry.split_once('\t')?;
             meta.starts_with("160000 ").then(|| path.to_string())
         })
@@ -417,10 +373,6 @@ fn init_submodules(root: &Path, items: &mut Vec<RepoItem>) -> Result<()> {
     ));
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// 工作区链接
-// ---------------------------------------------------------------------------
 
 fn check_link(root: &Path, spec: &LinkSpec, in_git: bool, items: &mut Vec<RepoItem>) {
     let target = root.join(&spec.target);
@@ -553,7 +505,6 @@ pub(crate) fn create_dir_link(link: &Path, target: &Path) -> std::io::Result<()>
     match std::os::windows::fs::symlink_dir(target, link) {
         Ok(()) => Ok(()),
         Err(_) => {
-            // 没有创建符号链接的权限时回落到目录联接（Junction）。
             let status = Command::new("cmd")
                 .args(["/C", "mklink", "/J"])
                 .arg(link)
@@ -612,7 +563,6 @@ mod tests {
         assert!(status.success(), "git {args:?} 失败");
     }
 
-    /// 平台不支持创建目录符号链接时（Windows 未开启开发者模式）返回 false。
     fn try_dir_symlink(target: &Path, link: &Path) -> bool {
         #[cfg(unix)]
         {
@@ -658,7 +608,6 @@ mod tests {
         assert!(report.ok, "{report:?}");
         assert!(root.join(".trae").exists());
         assert!(root.join(".claude/skills").exists());
-        // `.workbuddy` 事先不存在：父目录要由 init 自己补出来。
         assert!(root.join(".workbuddy/skills").exists());
 
         let again = repo_init(&root, &links, false).unwrap();
@@ -704,7 +653,6 @@ mod tests {
     fn init_keeps_client_state_when_linking_into_it() {
         let root = temp_root("client-state");
         fs::create_dir_all(root.join(".agents/skills")).unwrap();
-        // 客户端自己已经在 `.workbuddy` 里写了状态，链接只能补在里面。
         fs::create_dir_all(root.join(".workbuddy/memory")).unwrap();
         fs::write(root.join(".workbuddy/memory/MEMORY.md"), "keep").unwrap();
         fs::write(
@@ -757,7 +705,6 @@ mod tests {
         );
         git_run(&root, &["commit", "-q", "-m", "add submodule"]);
 
-        // 把子模块工作区换成指向共享检出的符号链接，模拟多个项目共用同一份。
         let submodule_dir = root.join("submodules/shared");
         fs::remove_dir_all(&submodule_dir).expect("移除子模块工作区");
         if !try_dir_symlink(&source, &submodule_dir) {

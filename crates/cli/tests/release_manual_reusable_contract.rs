@@ -1,9 +1,6 @@
-//! 公开仓可复用手动发版工作流契约回归测试与配套增量脚本单元测试入口。
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// 获取仓库根目录（`crates/cli` 的上两级目录）。
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -12,7 +9,6 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// 从 `workflow_call.inputs` 中提取单个输入项的缩进配置块。
 fn extract_input_block(workflow_yaml: &str, input_name: &str) -> String {
     let marker = format!("      {input_name}:");
     let mut lines = workflow_yaml.lines();
@@ -50,8 +46,7 @@ fn release_manual_reusable_inputs_are_optional_and_backward_compatible() {
         .join(".github")
         .join("workflows")
         .join("release-manual-reusable.yml");
-    let content =
-        std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
+    let content = std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
 
     assert!(content.contains("workflow_call:"));
     assert!(
@@ -59,7 +54,6 @@ fn release_manual_reusable_inputs_are_optional_and_backward_compatible() {
         "release-manual-reusable.yml 仅允许 workflow_call 手动触发，不得绑定 push"
     );
 
-    // 校验新增可选输入及其向后兼容默认值
     let expected_defaults = [
         (
             "tag_name",
@@ -67,7 +61,12 @@ fn release_manual_reusable_inputs_are_optional_and_backward_compatible() {
             "type: string",
             "default: \"auto\"",
         ),
-        ("draft", "required: false", "type: boolean", "default: false"),
+        (
+            "draft",
+            "required: false",
+            "type: boolean",
+            "default: false",
+        ),
         (
             "dry_run",
             "required: false",
@@ -184,10 +183,8 @@ fn release_manual_reusable_enforces_dry_run_draft_delta_and_packaging_hooks() {
         .join(".github")
         .join("workflows")
         .join("release-manual-reusable.yml");
-    let content =
-        std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
+    let content = std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
 
-    // dry_run 与 Draft -> Preview -> Latest 三阶段生命周期契约
     assert!(content.contains("if: ${{ !inputs.dry_run }}"));
     assert!(content.contains("if: ${{ inputs.dry_run }}"));
     assert!(content.contains("EXTRA_ARGS=(--draft)"));
@@ -200,27 +197,23 @@ fn release_manual_reusable_enforces_dry_run_draft_delta_and_packaging_hooks() {
     assert!(content.contains("uses: actions/download-artifact@v7"));
     assert!(content.contains("release-dry-run-${{ needs.prepare-release.outputs.tag_name }}"));
 
-    // 自定义打包脚本与资产收集钩子契约
     assert!(content.contains("matrix.package_cmd || inputs.package_cmd"));
     assert!(content.contains("matrix.extra_asset_globs || inputs.extra_asset_globs"));
     assert!(content.contains("RELEASE_OUT_DIR:"));
     assert!(content.contains("RELEASE_STAGE_DIR:"));
     assert!(content.contains("SHA256SUMS.txt"));
 
-    // 增量更新清单与滑动窗口协议契约
     assert!(content.contains("uses: actions/cache@v6"));
     assert!(content.contains("tools/release_delta.py"));
     assert!(content.contains("--install-only"));
     assert!(content.contains("DELTA_WINDOW: ${{ inputs.delta_window }}"));
 
-    // 校验跨平台 Python 解释器探测避免命中 Windows Store 占位符
     assert!(
         !content.contains("command -v python3 || command -v python"),
         "不得使用易命中 Windows Store 占位符的 `command -v python3 || command -v python`"
     );
     assert!(content.contains("\"$cand\" --version >/dev/null 2>&1"));
 
-    // 校验配套脚本实现 pack-manifest 与 verify-manifest 强校验
     let script_path = root.join("tools").join("release_delta.py");
     let script = std::fs::read_to_string(&script_path).expect("缺少 tools/release_delta.py");
     assert!(script.contains("DEFAULT_DELTA_WINDOW = 3"));
@@ -232,7 +225,10 @@ fn release_manual_reusable_enforces_dry_run_draft_delta_and_packaging_hooks() {
 #[test]
 fn release_delta_python_unit_tests_pass() {
     let root = repo_root();
-    let test_file = root.join("tools").join("tests").join("test_release_delta.py");
+    let test_file = root
+        .join("tools")
+        .join("tests")
+        .join("test_release_delta.py");
     assert!(
         test_file.is_file(),
         "缺少增量发布脚本单元测试文件: {}",
@@ -282,13 +278,11 @@ fn release_manual_reusable_emits_ed25519_signing_summary_reminder() {
         .join(".github")
         .join("workflows")
         .join("release-manual-reusable.yml");
-    let content =
-        std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
+    let content = std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
     assert!(content.contains("汇总 Ed25519 更新清单签名状态"));
     assert!(content.contains("gh secret set RELEASE_ED25519_PRIVATE_KEY_HEX --repo"));
     assert!(content.contains("GITHUB_STEP_SUMMARY"));
 }
-
 
 #[test]
 fn release_manual_reusable_uploads_primary_before_delta_and_merges_lightweight_sha256() {
@@ -296,8 +290,7 @@ fn release_manual_reusable_uploads_primary_before_delta_and_merges_lightweight_s
         .join(".github")
         .join("workflows")
         .join("release-manual-reusable.yml");
-    let content =
-        std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
+    let content = std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
 
     let primary_upload = content
         .find("name: 即时上传主构建产物到 GitHub Release（delta 与缓存前）")

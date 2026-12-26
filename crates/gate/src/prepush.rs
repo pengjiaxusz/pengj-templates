@@ -1,29 +1,7 @@
-//! pre-push：推送前的最后一道本地闸门。
-//!
-//! 这个钩子的存在理由只有一个——`pre-commit` 覆盖不到批量落补丁。实测的钩子触发面：
-//!
-//! | 命令 | `pre-commit` | `commit-msg` | `pre-applypatch` |
-//! | :--- | :--- | :--- | :--- |
-//! | `git commit` / `--amend` | 触发 | 触发 | — |
-//! | `git am` | 不触发 | 不触发 | 触发 |
-//! | `git cherry-pick` | 不触发 | 不触发 | — |
-//! | `git rebase` | 不触发 | 不触发 | — |
-//!
-//! 也就是说「提交时检查」只对敲命令的人有效，而批量落补丁这类最需要检查的路径反而
-//! 裸奔，问题一路藏到 CI 才暴露。`pre-push` 是唯一覆盖所有造历史方式的钩子：不管
-//! 提交是敲出来的、am 进来的还是 rebase 出来的，要发出去都得先过这里。
-//!
-//! 内置检查只有两项，都是秒级且「CI 会跑、本地最容易漏」的：`cargo fmt --check`（见
-//! [`check_fmt`]）与代码语言守卫（在 `cli` 里编排，因为它要读 `gate.toml` 的模式）。
-//! `prepush.commands` 默认留空，重型检查（clippy、全量测试等）应交由 CI；若项目显式
-//! 声明了额外命令，受限环境可通过 `PENGJ_GATE_SKIP_PREPUSH_COMMANDS=1` 跳过它们，
-//! 同时保留内置秒级门禁。
-
 use std::io::{IsTerminal, Read};
 use std::path::Path;
 use std::process::Command;
 
-/// `git push` 从 stdin 递过来的一行：本地引用、本地 sha、远端引用、远端 sha。
 pub struct PushRef {
     pub local_ref: String,
     pub local_sha: String,
@@ -31,11 +9,6 @@ pub struct PushRef {
     pub remote_sha: String,
 }
 
-/// 解析 `git push` 的 stdin。
-///
-/// 每行四个字段，tab 分隔（也可能是空格，统一按空白切）。删除分支的行本地 sha 全零，
-/// 没有内容要检查，直接丢掉；字段不足四个的行同样丢掉——宁可少报一行，也不要因为
-/// 一个陌生格式把推送拦死。
 pub fn parse_refs(stdin: &str) -> Vec<PushRef> {
     let mut refs = Vec::new();
     for line in stdin.lines() {
@@ -57,10 +30,6 @@ pub fn parse_refs(stdin: &str) -> Vec<PushRef> {
     refs
 }
 
-/// 读 stdin 里的引用列表。
-///
-/// 钩子被 git 调用时 stdin 是管道；人手动执行时 stdin 是终端，此时读会一直等下去，
-/// 所以先判终端再决定读不读。
 pub fn read_refs() -> Vec<PushRef> {
     if std::io::stdin().is_terminal() {
         return Vec::new();
@@ -76,9 +45,6 @@ fn short(sha: &str) -> &str {
     &sha[..sha.len().min(8)]
 }
 
-/// 把将要推送的引用打出来。
-///
-/// 这一段不是装饰：push 可能一次推多个分支，失败时必须能对上是哪一个。
 pub fn report_refs(refs: &[PushRef]) {
     for item in refs {
         let remote = if item.remote_sha.chars().all(|c| c == '0') {
@@ -96,10 +62,6 @@ pub fn report_refs(refs: &[PushRef]) {
     }
 }
 
-/// 判断路径是否属于纯文档类文件（与模板 `gate.yml` / `detect-changes.yml` 保持同一口径）。
-///
-/// 仅匹配根目录 `*.md`、`docs/`、`.agents/`、`.github/pull_request_template.md` 以及根目录 `LICENSE*`；
-/// 子目录下的 `.md`（如嵌入二进制的 `templates/**/*.md`）不视为纯文档，避免误跳过构建检查。
 pub fn is_doc_only_path(path: &str) -> bool {
     let normalized = path.replace('\\', "/");
     let p = normalized.trim().trim_start_matches("./");
@@ -118,12 +80,10 @@ pub fn is_doc_only_path(path: &str) -> bool {
     false
 }
 
-/// 判断给定变更文件清单中是否包含非文档代码/构建文件。
 pub fn has_code_changes(files: &[String]) -> bool {
     files.iter().any(|f| !is_doc_only_path(f))
 }
 
-/// 从增量变更文件清单中筛选去重后的 Rust 源码文件（`.rs`）。
 pub fn changed_rust_files(files: &[String]) -> Vec<String> {
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
@@ -136,10 +96,6 @@ pub fn changed_rust_files(files: &[String]) -> Vec<String> {
     out
 }
 
-/// 收集本次 `git push` 引用范围内的全部变更文件路径。
-///
-/// 任何无法安全确定范围的情况（无引用传入、强推后远端 sha 在本地不存在、git 命令失败）
-/// 一律返回 `None`，调用方据此保守执行全量检查，绝不误放行。
 pub fn changed_files_for_refs(dir: &Path, refs: &[PushRef]) -> Option<Vec<String>> {
     if refs.is_empty() {
         return None;
@@ -148,7 +104,6 @@ pub fn changed_files_for_refs(dir: &Path, refs: &[PushRef]) -> Option<Vec<String
     for item in refs {
         let is_new_branch = item.remote_sha.chars().all(|c| c == '0');
         let output = if is_new_branch {
-            // 新分支：统计本地分支相对所有已知远端引用的新增提交所触及的文件。
             Command::new("git")
                 .current_dir(dir)
                 .args([
@@ -182,10 +137,6 @@ pub fn changed_files_for_refs(dir: &Path, refs: &[PushRef]) -> Option<Vec<String
     Some(files)
 }
 
-/// 用 rustfmt 做一次只读检查，与 CI 的 `cargo fmt --check` 完全同一条命令。
-///
-/// 只读是刻意的：pre-push 阶段改文件已经进不了提交了（`git am` 会把索引重置回它自己
-/// 写的那棵树），就地格式化只会留一棵脏工作树。要改就得由人来改、人再来一次。
 pub fn check_fmt() -> Result<(), String> {
     check_fmt_with_sandbox(is_cloud_sandbox())
 }
@@ -197,8 +148,6 @@ fn check_fmt_with_sandbox(cloud_sandbox: bool) -> Result<(), String> {
         );
         return Ok(());
     }
-    // 没有 Cargo.toml 说明不是 Rust 项目，没有格式可查；静默跳过，别拿一条无关错误
-    // 去拦一次合法推送。
     if !Path::new("Cargo.toml").exists() {
         return Ok(());
     }
@@ -225,10 +174,6 @@ fn check_fmt_with_sandbox(cloud_sandbox: bool) -> Result<(), String> {
     ))
 }
 
-/// 增量格式检查：仅对本次变更涉及且仍存在的非子模块 `.rs` 文件运行 `rustfmt --check`。
-///
-/// 适用于在 `.pengj-templates/gate.toml` 中配置了 `fmt.scope = "diff"` 的仓库，避免存量格式漂移
-/// 阻塞无关提交，同时确保所有本次触及的源码文件严格符合 `rustfmt` 基线。
 pub fn check_fmt_files(files: &[String]) -> Result<(), String> {
     check_fmt_files_with_sandbox(files, is_cloud_sandbox())
 }
@@ -310,26 +255,20 @@ fn check_fmt_files_with_sandbox(files: &[String], cloud_sandbox: bool) -> Result
     Ok(())
 }
 
-/// 云端免编译沙盒环境变量名：设为 `"1"` 时跳过本地 `rustfmt` / `cargo fmt --check`，
-/// 提示改由 `devbox fmt-diff` 验证格式，同时保留 `lang-guard` 与 `commit-msg` 门禁。
 pub const CLOUD_SANDBOX_ENV: &str = "PENGJ_CLOUD_SANDBOX";
 
-/// 判断环境变量值是否命中云端免编译沙盒模式（严格匹配 `"1"`）。
 pub fn is_cloud_sandbox_value(raw: &str) -> bool {
     raw.trim() == "1"
 }
 
-/// 判断当前进程是否运行在 `PENGJ_CLOUD_SANDBOX=1` 云端沙盒中。
 pub fn is_cloud_sandbox() -> bool {
     std::env::var(CLOUD_SANDBOX_ENV)
         .map(|val| is_cloud_sandbox_value(&val))
         .unwrap_or(false)
 }
 
-/// 受限环境下跳过 `prepush.commands`（但保留内置秒级门禁）的环境变量名。
 pub const SKIP_COMMANDS_ENV: &str = "PENGJ_GATE_SKIP_PREPUSH_COMMANDS";
 
-/// 解析布尔风格的跳过标记：`1`、`true`、`yes`（忽略大小写与首尾空白）视为开启。
 pub fn parse_skip_flag(raw: &str) -> bool {
     matches!(
         raw.trim().to_ascii_lowercase().as_str(),
@@ -337,17 +276,12 @@ pub fn parse_skip_flag(raw: &str) -> bool {
     )
 }
 
-/// 判断当前进程是否请求跳过 `prepush.commands`。
 pub fn skip_commands_requested() -> bool {
     std::env::var(SKIP_COMMANDS_ENV)
         .map(|val| parse_skip_flag(&val))
         .unwrap_or(false)
 }
 
-/// 按 `prepush.commands` 的顺序跑项目自己的检查。
-///
-/// 每条写成「程序 + 参数」的普通字符串，按空白切分，不支持引号与管道——钩子里没有
-/// 第二套 shell 语义，需要复杂编排就把它包进项目的 just 配方，这里只留一个入口名。
 pub fn run_commands(commands: &[String]) -> Result<u8, String> {
     for command in commands {
         let mut parts = command.split_whitespace();
@@ -511,7 +445,6 @@ refs/heads/b\t2222\trefs/heads/b\t3333
         run_git(&["commit", "-m", "docs(init): 初始提交"]);
         let base_sha = run_git(&["rev-parse", "HEAD"]);
 
-        // 纯文档提交
         std::fs::create_dir_all(dir.join("docs/adr")).expect("mkdir");
         std::fs::write(
             dir.join("docs/adr/0001.md"),
@@ -535,7 +468,6 @@ refs/heads/b\t2222\trefs/heads/b\t3333
             "pure docs push should not have code changes"
         );
 
-        // 混合代码提交
         std::fs::create_dir_all(dir.join("src")).expect("mkdir");
         std::fs::write(
             dir.join("src/lib.rs"),
@@ -559,7 +491,6 @@ refs/heads/b\t2222\trefs/heads/b\t3333
             "code push should report code changes"
         );
 
-        // 空引用列表保守返回 None
         assert!(changed_files_for_refs(&dir, &[]).is_none());
 
         let _ = std::fs::remove_dir_all(&dir);

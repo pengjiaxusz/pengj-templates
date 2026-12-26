@@ -1,32 +1,3 @@
-//! Conventional-commit validation.
-//!
-//! Replaces `commitlint` + `@commitlint/config-conventional`. The upstream
-//! rule set was read from `commitlint --print-config` and every rule that can
-//! reject a message is implemented here, so the gate is never looser than the
-//! tool it replaces:
-//!
-//! | rule                     | level | implemented |
-//! |--------------------------|-------|-------------|
-//! | `header-trim`            | error | yes         |
-//! | `header-max-length`      | error | yes         |
-//! | `type-empty`             | error | yes         |
-//! | `type-case`              | error | yes         |
-//! | `type-enum`              | error | yes         |
-//! | `scope-enum`             | error | yes         |
-//! | `subject-empty`          | error | yes         |
-//! | `subject-full-stop`      | error | yes         |
-//! | `subject-language`       | error | yes         |
-//! | `footer-max-line-length` | error | yes         |
-//!
-//! `body-leading-blank` and `footer-leading-blank` are warnings upstream and
-//! `body-max-line-length` is disabled by the project config, so none of them
-//! can reject a message and none of them are implemented here.
-//!
-//! The header grammar follows the upstream parser pattern
-//! `/^(\w*)(?:\((.*)\))?!?: (.*)$/`: the colon must be followed by a space and
-//! the type must be made of word characters. A header that does not match
-//! leaves type and subject empty, which is what upstream reports.
-
 use crate::config::{Config, SubjectLang};
 use crate::lang_guard::is_han;
 
@@ -38,26 +9,15 @@ const DEFAULT_MIN_HAN: usize = 2;
 const DEFAULT_MAX_FOOTER_LINE: usize = 100;
 const MAX_UNQUOTED_HAN_IN_ENGLISH: usize = 4;
 
-/// Upstream splits a scope on these delimiters and accepts the scope when
-/// every part is whitelisted.
 const SCOPE_DELIMITERS: [char; 3] = ['/', '\\', ','];
 
-/// `commit.scopes` 的三种策略。
-///
-/// 未配置与空列表都归到 `None`：这是刻意收紧的默认值——没有显式声明 scope
-/// 策略的项目不接受任何 scope，"忘了配"不能再等于"全放行"。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScopePolicy {
-    /// 未配置或 `[]`：拒绝任何带 scope 的 header。
     None,
-    /// `["*"]`：放行任意合规格式的 scope（推荐默认）。
     Any,
-    /// 具体列表：只放行列出的 scope，或每个分段都在列表里的 scope。
     Whitelist(Vec<String>),
 }
 
-/// 校验通配策略下的 scope 格式：按 `/`, `\`, `,` 分段后，每段非空且只允许
-/// ASCII 小写字母、数字、`._-` 或汉字（拒绝大写字母、段内空白及异常符号）。
 fn scope_format_is_valid(scope: &str) -> bool {
     let mut has_part = false;
     for part in scope.split(SCOPE_DELIMITERS) {
@@ -79,7 +39,6 @@ fn scope_format_is_valid(scope: &str) -> bool {
 }
 
 impl ScopePolicy {
-    /// `*` 是"放行所有"的哨兵；空列表与未配置同为"拒绝所有"。
     pub fn from_config(config: &Config) -> ScopePolicy {
         match config.list("commit.scopes") {
             None => ScopePolicy::None,
@@ -89,7 +48,6 @@ impl ScopePolicy {
         }
     }
 
-    /// `scope-enum` 的裁决：整串命中，或每个分段都命中即通过。
     pub fn allows(&self, scope: &str) -> bool {
         match self {
             ScopePolicy::Any => true,
@@ -104,7 +62,6 @@ impl ScopePolicy {
         }
     }
 
-    /// 拒绝时的提示前缀。`Any` 永不拒绝，这里只为穷尽匹配。
     pub fn rejection_hint(&self) -> String {
         match self {
             ScopePolicy::Any => String::new(),
@@ -168,15 +125,11 @@ impl Rules {
     }
 }
 
-/// The message split the way the upstream parser splits it.
 pub struct Parsed {
-    /// The raw first line, whitespace included.
     pub header: String,
-    /// `None` when the header did not match the grammar.
     pub kind: Option<String>,
     pub scope: Option<String>,
     pub subject: Option<String>,
-    /// The trailer lines, if the message has any.
     pub footer: Vec<String>,
 }
 
@@ -184,11 +137,6 @@ fn is_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-/// Match `/^(\w*)(?:\((.*)\))?!?: (.*)$/`.
-///
-/// The pattern is greedy, so the type takes as many word characters as it can
-/// and the scope takes as much as it can; both fall back to shorter matches
-/// when the rest of the header does not line up.
 fn match_header(line: &str) -> (Option<String>, Option<String>, Option<String>) {
     let bytes = line.as_bytes();
     let type_len = bytes.iter().take_while(|byte| is_word_byte(**byte)).count();
@@ -196,7 +144,6 @@ fn match_header(line: &str) -> (Option<String>, Option<String>, Option<String>) 
     for split in (0..=type_len).rev() {
         let rest = &line[split..];
         if rest.starts_with('(') {
-            // Greedy scope: try the last closing parenthesis first.
             let closers: Vec<usize> = rest
                 .char_indices()
                 .filter(|(_, c)| *c == ')')
@@ -217,7 +164,6 @@ fn match_header(line: &str) -> (Option<String>, Option<String>, Option<String>) 
     (None, None, None)
 }
 
-/// Consume the optional `!` and the mandatory `: `, then read the subject.
 fn finish_header(
     line: &str,
     type_end: usize,
@@ -234,7 +180,6 @@ fn finish_header(
     ))
 }
 
-/// Upstream turns an empty capture into `null`.
 fn empty_to_none(text: &str) -> Option<String> {
     if text.is_empty() {
         None
@@ -243,10 +188,6 @@ fn empty_to_none(text: &str) -> Option<String> {
     }
 }
 
-/// Drop the lines git and commitlint drop: comments and GPG signatures.
-///
-/// Upstream trims leading and trailing newlines before it splits the message,
-/// so a blank first line never becomes the header.
 fn message_lines(raw: &str) -> Vec<&str> {
     let trimmed = raw.trim_matches(['\r', '\n']);
     trimmed
@@ -256,7 +197,6 @@ fn message_lines(raw: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Upstream's footer grammar: `^(?:BREAKING CHANGE|[\w-]+)(?::\s+|\s+#).+`
 fn is_footer_token(line: &str) -> bool {
     let trimmed = line.trim_start();
     let token_len = trimmed
@@ -268,17 +208,14 @@ fn is_footer_token(line: &str) -> bool {
     }
     let tail = &trimmed[token_len..];
     if let Some(after) = tail.strip_prefix(':') {
-        // `: ` followed by a non-empty value.
         return after.starts_with(' ') && !after.trim().is_empty();
     }
     if let Some(after) = tail.strip_prefix(' ') {
-        // ` #123` is a reference, not a footer token.
         return after.starts_with('#') && after.trim().len() > 1;
     }
     false
 }
 
-/// Upstream's note grammar: `^(?:\*\s+)?(BREAKING CHANGE|BREAKING-CHANGE):\s*`
 fn is_note(line: &str) -> bool {
     let trimmed = line
         .trim_start()
@@ -288,7 +225,6 @@ fn is_note(line: &str) -> bool {
     lowered.starts_with("breaking change:") || lowered.starts_with("breaking-change:")
 }
 
-/// The trailer lines: everything from the first note or footer token onwards.
 fn collect_footer(lines: &[&str]) -> Vec<String> {
     let start = lines
         .iter()
@@ -299,7 +235,6 @@ fn collect_footer(lines: &[&str]) -> Vec<String> {
     }
 }
 
-/// Parse a raw commit message the way the upstream parser does.
 pub fn parse(raw: &str) -> Parsed {
     let lines = message_lines(raw);
     let header = lines.first().copied().unwrap_or("").to_string();
@@ -314,7 +249,6 @@ pub fn parse(raw: &str) -> Parsed {
     }
 }
 
-/// JavaScript's `String.length` counts UTF-16 code units.
 fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
@@ -323,7 +257,6 @@ fn count_han(text: &str) -> bool {
     text.chars().any(is_han)
 }
 
-/// Remove the contents of quoted literals, the way the English rule does.
 fn strip_quoted(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -343,7 +276,6 @@ fn strip_quoted(text: &str) -> String {
     out
 }
 
-/// Upstream ignores merge commits, reverts, fixups and version bumps.
 fn is_ignored(message: &str) -> bool {
     let first_line = message.lines().next().unwrap_or("");
     if is_semver_bump(first_line) {
@@ -367,12 +299,6 @@ fn is_ignored(message: &str) -> bool {
     })
 }
 
-/// Upstream ignores `chore: 1.2.3`-style version bumps.
-///
-/// Upstream strips a leading `chore:` or `chore(scope):`, then removes any
-/// `[skip ci]` marker, and checks whether the remainder is a valid semantic
-/// version. The marker is removed with a plain replace, so it may sit
-/// anywhere in the line.
 fn is_semver_bump(line: &str) -> bool {
     let mut rest = line.trim_start();
     if let Some(after) = rest.strip_prefix("chore") {
@@ -389,8 +315,6 @@ fn is_semver_bump(line: &str) -> bool {
     is_valid_semver(rest.trim())
 }
 
-/// Remove the `[skip ci]`-style markers upstream strips before its semver
-/// check. Upstream replaces them wherever they appear, not just at the start.
 fn remove_markers(text: &str) -> String {
     let mut out = text.to_string();
     for marker in ["[skip ci]", "[ci skip]", "(skip ci)", "(ci skip)"] {
@@ -401,7 +325,6 @@ fn remove_markers(text: &str) -> String {
     out
 }
 
-/// A minimal semantic-version check, matching `semver.valid`.
 fn is_valid_semver(text: &str) -> bool {
     if text.is_empty() || text.starts_with('v') || text.starts_with('=') {
         return false;
@@ -459,7 +382,6 @@ fn is_numeric_identifier(text: &str, allow_leading_zero: bool) -> bool {
     true
 }
 
-/// The `type-case` rule: lower-case, ignoring quoted parts.
 fn type_is_lower_case(kind: &str) -> bool {
     let stripped = strip_quoted(kind);
     let stripped = stripped.trim();
@@ -469,7 +391,6 @@ fn type_is_lower_case(kind: &str) -> bool {
     stripped.chars().all(|c| !c.is_uppercase())
 }
 
-/// The `subject-full-stop` rule, checked against the raw header.
 fn subject_has_full_stop(header: &str) -> bool {
     let units: Vec<u16> = header.encode_utf16().collect();
     if let Some(colon) = units.iter().position(|unit| *unit == b':' as u16)
@@ -485,7 +406,6 @@ fn subject_has_full_stop(header: &str) -> bool {
     units.last() == Some(&dot)
 }
 
-/// A footer line is allowed to be long when it carries a URL.
 fn footer_line_is_allowed(line: &str, max: usize) -> bool {
     if has_url(line) {
         return true;
@@ -503,7 +423,6 @@ fn has_url(line: &str) -> bool {
     }
 }
 
-/// Returns the list of violations; empty means the message is acceptable.
 pub fn validate(raw: &str, rules: &Rules) -> Vec<String> {
     let message = raw.trim_end_matches(['\r', '\n']);
     if message.trim().is_empty() {
@@ -516,11 +435,9 @@ pub fn validate(raw: &str, rules: &Rules) -> Vec<String> {
     let parsed = parse(message);
     let mut issues = Vec::new();
 
-    // `header-trim`: the raw header may not start or end with whitespace.
     if parsed.header.starts_with(' ') || parsed.header.ends_with(' ') {
         issues.push("the header must not start or end with whitespace (header-trim)".to_string());
     }
-    // `header-max-length`
     if utf16_len(&parsed.header) > rules.max_header {
         issues.push(format!(
             "the header must be at most {} characters, found {} (header-max-length)",
@@ -529,8 +446,6 @@ pub fn validate(raw: &str, rules: &Rules) -> Vec<String> {
         ));
     }
 
-    // A header that does not match the grammar leaves type and subject empty,
-    // which upstream reports as two separate errors.
     let kind = parsed.kind.as_deref().unwrap_or("");
     if kind.is_empty() {
         issues.push("the type may not be empty (type-empty)".to_string());
@@ -548,10 +463,6 @@ pub fn validate(raw: &str, rules: &Rules) -> Vec<String> {
         }
     }
 
-    // `scope-enum` / `scope-format`: an absent scope is always fine; a present
-    // one is judged by the configured policy (none / any / whitelist). Under
-    // `Any`, lightweight format validation still rejects uppercase letters,
-    // whitespace inside segments, empty segments, or stray punctuation.
     if let Some(scope) = parsed.scope.as_deref() {
         if !rules.scopes.allows(scope) {
             issues.push(format!(
@@ -575,7 +486,6 @@ pub fn validate(raw: &str, rules: &Rules) -> Vec<String> {
         issues.extend(check_subject_language(message, &parsed, rules));
     }
 
-    // `footer-max-line-length`
     for line in &parsed.footer {
         if !footer_line_is_allowed(line, rules.max_footer_line) {
             issues.push(format!(
@@ -628,7 +538,6 @@ fn check_subject_language(message: &str, parsed: &Parsed, rules: &Rules) -> Vec<
     }
 }
 
-/// Read a message file, validate it and report. Returns the exit code.
 pub fn validate_file(path: &str) -> Result<u8, String> {
     let raw = std::fs::read_to_string(path)
         .map_err(|error| format!("cannot read the commit message at {path}: {error}"))?;
@@ -658,18 +567,13 @@ pub fn validate_file(path: &str) -> Result<u8, String> {
     Ok(1)
 }
 
-/// The outcome of checking a range of commits.
 #[derive(Debug, Clone)]
 pub struct CommitCheckReport {
-    /// The range that was walked, for the message.
     pub range: String,
-    /// How many commits were checked.
     pub checked: usize,
-    /// One entry per rejected commit: the sha, its subject and the issues.
     pub rejected: Vec<RejectedCommit>,
 }
 
-/// A commit whose message did not pass the rules.
 #[derive(Debug, Clone)]
 pub struct RejectedCommit {
     pub sha: String,
@@ -677,10 +581,8 @@ pub struct RejectedCommit {
     pub issues: Vec<String>,
 }
 
-/// The refs a CI run usually branches from, in the order they are tried.
 const BASE_CANDIDATES: [&str; 4] = ["origin/main", "origin/master", "main", "master"];
 
-/// Pick the base ref: the explicit one, else the first branch that exists.
 fn resolve_base(dir: &std::path::Path, explicit: Option<&str>) -> String {
     if let Some(base) = explicit {
         return base.to_string();
@@ -693,20 +595,11 @@ fn resolve_base(dir: &std::path::Path, explicit: Option<&str>) -> String {
     "HEAD~1".to_string()
 }
 
-/// Validate every commit message in a range.
-///
-/// This is the server-side counterpart of the `commit-msg` hook: it needs no
-/// local setup at all, so a pull request is guarded even when the author
-/// never installed the CLI.
 pub fn check_commits(base: Option<&str>, head: Option<&str>) -> Result<CommitCheckReport, String> {
     let cwd = std::env::current_dir().unwrap_or_default();
     check_commits_in(&cwd, base, head)
 }
 
-/// Validate every commit message in a range, working inside `dir`.
-///
-/// The repository root is resolved once and every git call runs there, so the
-/// result never depends on where the command was invoked from.
 pub fn check_commits_in(
     dir: &std::path::Path,
     base: Option<&str>,
@@ -857,8 +750,6 @@ mod tests {
             ..rules_zh()
         };
         assert!(validate("fix(core): support '中文别名' alias", &rules).is_empty());
-        // A subject that starts with Han is rejected even when the count is
-        // within the tolerance.
         assert!(!validate("fix(core): 支持 legacy 别名", &rules).is_empty());
     }
 
@@ -949,7 +840,6 @@ mod tests {
                 .iter()
                 .any(|issue| issue.contains("scope-enum"))
         );
-        // 不带 scope 的 header 始终合法。
         assert!(validate("feat: 新增参数解析支持", &rules).is_empty());
     }
 

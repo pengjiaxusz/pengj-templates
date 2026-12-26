@@ -2,23 +2,14 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
-/// 模板渲染时的上下文变量
 #[derive(Debug, Clone)]
 pub struct RenderContext {
-    /// 项目名（用户输入原样）
     pub project_name: String,
-    /// 项目名转 kebab-case（用于 Cargo/package name 等）
     pub project_slug: String,
-    /// 当前年份
     pub year: i32,
-    /// 实际启用的层（按合并顺序）
     pub layers: Vec<String>,
-    /// 用户生成时选定的选项（如 edition、use_sccache、use_lld）。
-    /// 会随 manifest 持久化，`update` 时按同一批选项重新渲染模板。
     pub options: BTreeMap<String, serde_json::Value>,
-    /// 目标项目是否包含子模块（存在非空 `.gitmodules` 或启用了 `subrepo` 层）
     pub has_submodules: bool,
-    /// 规范化后的仓库 HTTPS URL（来自 `git remote get-url origin`，无或非远程地址时为空串）
     pub repo_url: String,
 }
 
@@ -41,7 +32,6 @@ impl RenderContext {
         }
     }
 
-    /// 结合目标项目目录自动探测 `has_submodules` 与 `repo_url`
     pub fn with_project_dir(
         project_name: &str,
         layers: Vec<String>,
@@ -63,7 +53,6 @@ impl RenderContext {
     }
 }
 
-/// 判断目标项目是否包含子模块：存在非空 `.gitmodules` 或 `layers` 包含 `"subrepo"`。
 pub fn detect_has_submodules(project_dir: &Path, layers: &[String]) -> bool {
     if layers.iter().any(|l| l == "subrepo") {
         return true;
@@ -74,8 +63,6 @@ pub fn detect_has_submodules(project_dir: &Path, layers: &[String]) -> bool {
         .unwrap_or(false)
 }
 
-/// 读取目标项目 `git remote get-url origin` 并规范化为干净的 HTTPS URL。
-/// 无 `origin`、非 Git 仓库或本地路径时返回空字符串。
 pub fn detect_repo_url(project_dir: &Path) -> String {
     if !project_dir.is_dir() {
         return String::new();
@@ -95,9 +82,6 @@ pub fn detect_repo_url(project_dir: &Path) -> String {
     normalize_repo_url(raw.trim())
 }
 
-/// 将常见 Git remote URL（SSH SCP 风格、`ssh://`、`git://`、`https://`、`http://`）
-/// 规范化为干净的 HTTPS URL，并剥离任何内嵌凭证（`user:token@`）。
-/// 非远程 URL（空串或本地文件系统路径）返回空字符串。
 pub fn normalize_repo_url(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -119,7 +103,6 @@ pub fn normalize_repo_url(raw: &str) -> String {
         return format_clean_https(rest);
     }
 
-    // SCP 风格 SSH：`git@github.com:owner/repo.git`
     if !trimmed.contains("://")
         && let Some((user_host, path)) = trimmed.split_once(':')
         && let Some((_, host)) = user_host.rsplit_once('@')
@@ -167,8 +150,6 @@ fn format_clean_https_strip_default_ssh_port(rest: &str) -> String {
     format!("https://{host}/{clean_path}")
 }
 
-/// 转 kebab-case slug：非 ASCII 字母数字一律转 `-`，连续 `-` 合并
-/// 纯 CJK 等场景结果为空时回退为 `project`
 pub fn slugify(s: &str) -> String {
     let mut slug = String::new();
     let mut prev_dash = false;
@@ -191,14 +172,11 @@ pub fn slugify(s: &str) -> String {
     }
 }
 
-/// 当前年份（本地时区）
 fn chrono_lite_year() -> i32 {
-    // 不引入 chrono，直接取本地时间
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    // 粗略换算 UTC 年份（够用；±1 年误差可忽略）
     (1970 + secs / 31_557_600) as i32
 }
 
@@ -264,11 +242,9 @@ mod tests {
         assert!(!detect_has_submodules(&dir, &common));
         assert!(detect_has_submodules(&dir, &with_subrepo));
 
-        // 空白 .gitmodules 不算启用子模块
         std::fs::write(dir.join(".gitmodules"), "   \n\t\n").unwrap();
         assert!(!detect_has_submodules(&dir, &common));
 
-        // 非空 .gitmodules 视为包含子模块
         std::fs::write(
             dir.join(".gitmodules"),
             "[submodule \"foo\"]\n\tpath = foo\n\turl = https://github.com/a/b.git\n",
@@ -282,7 +258,6 @@ mod tests {
     #[test]
     fn detect_repo_url_reads_and_normalizes_origin_remote() {
         let dir = temp_dir("remote");
-        // 非 git 仓库返回空串
         assert_eq!(detect_repo_url(&dir), "");
 
         let status = Command::new("git")
@@ -292,7 +267,6 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
-        // 未配置 origin 返回空串
         assert_eq!(detect_repo_url(&dir), "");
 
         let status = Command::new("git")

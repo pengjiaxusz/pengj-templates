@@ -1,13 +1,7 @@
-//! 路径展开与配置目录定位
-//!
-//! 配方里的路径统一写成 `~`、`$VAR`、`%VAR%` 形式，落盘前再展开为绝对路径，
-//! 这样同一份配方可以跨机器、跨平台复用。
-
 use std::path::PathBuf;
 
 use crate::error::{McpError, Result};
 
-/// 用户主目录（Windows 优先 USERPROFILE，其余平台回落 HOME）
 pub fn home_dir() -> Result<PathBuf> {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
@@ -17,7 +11,6 @@ pub fn home_dir() -> Result<PathBuf> {
         })
 }
 
-/// Windows 的 `%APPDATA%`（其余平台回落到 `$XDG_CONFIG_HOME` 或 `~/.config`）
 pub fn appdata_dir() -> Result<PathBuf> {
     if let Some(v) = std::env::var_os("APPDATA") {
         return Ok(PathBuf::from(v));
@@ -28,12 +21,10 @@ pub fn appdata_dir() -> Result<PathBuf> {
     Ok(home_dir()?.join(".config"))
 }
 
-/// 本工具的私有数据目录：`~/.pengj-mcp`
 pub fn config_dir() -> Result<PathBuf> {
     Ok(home_dir()?.join(".pengj-mcp"))
 }
 
-/// 展开 `~`、`$VAR`、`${VAR}`、`%VAR%`；无法识别的变量原样保留，便于报错时看出问题
 pub fn expand(raw: &str) -> PathBuf {
     let chars: Vec<char> = raw.chars().collect();
     let mut out = String::with_capacity(raw.len());
@@ -65,7 +56,6 @@ pub fn expand(raw: &str) -> PathBuf {
         i += 1;
     }
 
-    // Windows 下把正斜杠归一化，避免展开后出现 `C:\a\b/qrenderdoc/x` 这类混合写法
     if cfg!(windows) {
         PathBuf::from(out.replace('/', "\\"))
     } else {
@@ -80,7 +70,6 @@ fn push_or_literal(out: &mut String, name: &str, literal: &[char]) {
     }
 }
 
-/// 读取变量名：`%NAME%` / `$NAME` / `${NAME}`
 fn read_var(chars: &[char], start: usize, percent: bool) -> (Option<String>, usize) {
     let braced = !percent && chars.get(start) == Some(&'{');
     let mut j = if braced { start + 1 } else { start };

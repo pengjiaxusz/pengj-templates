@@ -1,8 +1,3 @@
-//! `.pengj-templates/ci-worker.toml` 静态校验（供 `doctor` 离线体检使用）。
-//!
-//! 仅做纯离线配置结构与约束校验（不发起任何网络请求），确保目标私有仓库的
-//! 代理作业清单（Worker Manifest）在推送给上游零差异 `ci-worker` 前语法正确、字段齐全。
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -12,7 +7,6 @@ use crate::doctor::{DoctorDetail, DoctorItem, DoctorLevel};
 use crate::i18n_audit::Lang;
 use crate::test_partitions::TEST_PARTITIONS_REL;
 
-/// 代理作业清单在项目仓库中的标准相对路径
 pub const CI_WORKER_REL: &str = ".pengj-templates/ci-worker.toml";
 
 const VALID_SUBMODULES: &[&str] = &["none", "shallow", "recursive"];
@@ -23,37 +17,26 @@ const VALID_PUBLIC_NOTES_MODES: &[&str] =
 const VALID_AUTO_RELEASE_GATES: &[&str] = &["head", "full_sweep"];
 const MAX_DELTA_WINDOW: u32 = 10;
 
-/// `.pengj-templates/ci-worker.toml` 顶层结构
 #[derive(Debug, Clone, Deserialize)]
 pub struct CiWorkerConfig {
-    /// 配置版本号（当前仅支持 1）
     #[serde(default = "default_version")]
     pub version: u32,
-    /// 可选 Rust 工具链覆盖（未填时由 worker 自动读取 `rust-toolchain.toml`）
     #[serde(default)]
     pub toolchain: Option<String>,
-    /// 子模块检出策略：`none` | `shallow` | `recursive`
     #[serde(default = "default_submodules")]
     pub submodules: String,
-    /// 可选依赖守卫命令
     #[serde(default)]
     pub dep_guard: Option<String>,
-    /// 可选默认分支名覆盖（未填时自动读取 GitHub 仓库默认分支）
     #[serde(default)]
     pub default_branch: Option<String>,
-    /// 可选允许写入 CI 缓存的分支名列表（默认仅 `[default_branch]`）
     #[serde(default)]
     pub save_cache_branches: Vec<String>,
-    /// 可选强制触发全量 CI（跳过 `job.paths` 过滤）的路径/glob 列表
     #[serde(default)]
     pub full_run_paths: Vec<String>,
-    /// 门禁作业配置
     #[serde(default)]
     pub gate: CiWorkerGate,
-    /// 远程作业清单
     #[serde(default, rename = "job")]
     pub jobs: Vec<CiWorkerJob>,
-    /// 可选云端手动发版配置（供 `release-run.yml` 使用）
     #[serde(default)]
     pub release: Option<CiWorkerRelease>,
 }
@@ -122,16 +105,12 @@ fn default_auto_cooldown_minutes() -> u32 {
     60
 }
 
-/// 门禁开关配置
 #[derive(Debug, Clone, Deserialize)]
 pub struct CiWorkerGate {
-    /// 是否运行 `gate` 作业（默认 true）
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// 是否在 `gate` 中运行 `cargo fmt --check`（默认 true）
     #[serde(default = "default_true")]
     pub rustfmt: bool,
-    /// 可选：PR 轻量门禁附加执行的自定义命令列表（适用于非 Rust 或自定义校验）
     #[serde(default)]
     pub commands: Vec<String>,
 }
@@ -146,65 +125,44 @@ impl Default for CiWorkerGate {
     }
 }
 
-/// 额外缓存目录条目
 #[derive(Debug, Clone, Deserialize)]
 pub struct CiWorkerExtraCache {
-    /// 需要缓存的目录路径
     pub path: String,
-    /// 缓存 key 前缀
     pub key_prefix: String,
 }
 
-/// 单个远程代理作业定义
 #[derive(Debug, Clone, Deserialize)]
 pub struct CiWorkerJob {
-    /// 作业唯一标识（ASCII `[a-z0-9_-]`，回写为 `ci/<id>`）
     pub id: String,
-    /// 可选显示名称（默认同 `id`）
     #[serde(default)]
     pub name: Option<String>,
-    /// GitHub-hosted runner 标签（如 `ubuntu-24.04`、`windows-latest`）
     pub runs_on: String,
-    /// 归属 suite 列表（默认根据 `runs_on` 推导）
     #[serde(default)]
     pub suite: Vec<String>,
-    /// 超时分钟数（默认 30）
     #[serde(default = "default_timeout_minutes")]
     pub timeout_minutes: u32,
-    /// Linux 前置安装的 apt 包
     #[serde(default)]
     pub apt_packages: Vec<String>,
-    /// 是否启用 `Swatinem/rust-cache`
     #[serde(default = "default_true")]
     pub rust_cache: bool,
-    /// 可选 `Swatinem/rust-cache` 共享缓存 key 后缀
     #[serde(default)]
     pub cache_shared_key: Option<String>,
-    /// 可选单作业缓存写入开关覆盖
     #[serde(default)]
     pub save_cache: Option<bool>,
-    /// 是否启用 `sccache`
     #[serde(default)]
     pub sccache: bool,
-    /// 是否安装 `cargo-nextest`
     #[serde(default)]
     pub nextest: bool,
-    /// 是否直接展开 `.pengj-templates/test-partitions.toml`
     #[serde(default)]
     pub use_test_partitions: bool,
-    /// 可选非默认分支按路径过滤触发的路径/glob 列表
     #[serde(default)]
     pub paths: Vec<String>,
-    /// 主命令前的环境准备命令
     #[serde(default)]
     pub setup_commands: Vec<String>,
-    /// 顺序执行的主命令列表
     #[serde(default)]
     pub commands: Vec<String>,
-    /// 注入的环境变量
     #[serde(default)]
     pub env: BTreeMap<String, String>,
-    /// 额外缓存配置
     #[serde(default)]
     pub extra_cache: Vec<CiWorkerExtraCache>,
 }
@@ -221,189 +179,130 @@ fn default_release_timeout_minutes() -> u32 {
     45
 }
 
-/// `[release]` 云端手动发版顶层配置
 #[derive(Debug, Clone, Deserialize)]
 pub struct CiWorkerRelease {
-    /// Git Tag 前缀（默认 `"v"`）
     #[serde(default = "default_tag_prefix")]
     pub tag_prefix: String,
-    /// GitHub Release 标题模板（默认 `"{tag}"`）
     #[serde(default = "default_name_template")]
     pub name_template: String,
-    /// 构建前是否同步更新根 `Cargo.toml` 的 `[package].version`（默认 true）
     #[serde(default = "default_true")]
     pub stamp_cargo_version: bool,
-    /// 可选公开镜像发版仓库（`owner/repo`）
     #[serde(default)]
     pub public_release_repo: Option<String>,
-    /// 可选增量更新发布配置（`[release.delta]`）
     #[serde(default)]
     pub delta: Option<CiWorkerReleaseDelta>,
-    /// 可选更新日志策展与公开镜像硬脱敏门禁配置（`[release.notes]`）
     #[serde(default)]
     pub notes: Option<CiWorkerReleaseNotes>,
-    /// 可选定时自动发版哨兵配置（`[release.auto]`）
     #[serde(default)]
     pub auto: Option<CiWorkerReleaseAuto>,
-    /// 发版全局环境变量
     #[serde(default)]
     pub env: BTreeMap<String, String>,
-    /// 发版目标矩阵列表
     #[serde(default, rename = "target")]
     pub targets: Vec<CiWorkerReleaseTarget>,
 }
 
-/// `[release.delta]` 增量更新清单与滑动窗口差分配置
 #[derive(Debug, Clone, Deserialize)]
 pub struct CiWorkerReleaseDelta {
-    /// 是否启用增量更新清单与差分补丁生成（默认 false）
     #[serde(default)]
     pub enabled: bool,
-    /// 历史基线滑动窗口大小 K（默认 3，合法范围 1..=10）
     #[serde(default = "default_delta_window")]
     pub window: u32,
-    /// 差分补丁相对目标压缩包体积的最大比例阈值（默认 0.70，合法范围 `(0.0, 1.0]`）
     #[serde(default = "default_delta_patch_threshold")]
     pub patch_threshold: f64,
-    /// 压缩算法：`lz`（默认）| `none`
     #[serde(default = "default_delta_compression")]
     pub compression: String,
-    /// 内容未变时跨版本复用历史不可变 URL 的组件或相对路径前缀列表
     #[serde(default)]
     pub immutable_components: Vec<String>,
-    /// 可选参与二进制差分补丁生成的相对文件路径列表
     #[serde(default)]
     pub delta_targets: Vec<String>,
-    /// 生成清单文件名前缀（默认 `"update-manifest"`）
     #[serde(default = "default_delta_manifest_prefix")]
     pub manifest_prefix: String,
-    /// 可选 `unbound-updater` 仓库覆盖（`owner/repo`）
     #[serde(default)]
     pub updater_repo: Option<String>,
-    /// 可选 `unbound-updater` Git 提交或标签锁定
     #[serde(default)]
     pub updater_rev: Option<String>,
 }
 
-/// `[release.auto]` 定时自动发版哨兵配置
 #[derive(Debug, Clone, Deserialize)]
 pub struct CiWorkerReleaseAuto {
-    /// 是否启用定时自动发版（默认 false）
     #[serde(default)]
     pub enabled: bool,
-    /// 候选提交门禁：`head`（默认）| `full_sweep`
     #[serde(default = "default_auto_release_gate")]
     pub gate: String,
-    /// 触发自动发版的最小未发布提交数（默认 3，须 >= 1）
     #[serde(default = "default_auto_min_commits")]
     pub min_commits: u32,
-    /// 首个未发布提交的最长等待兜底分钟数（默认 90，0 表示禁用）
     #[serde(default = "default_auto_max_wait_minutes")]
     pub max_wait_minutes: u32,
-    /// 距最新提交的静默防抖分钟数（默认 15）
     #[serde(default = "default_auto_quiet_minutes")]
     pub quiet_minutes: u32,
-    /// 两次发版之间的最小冷却分钟数（默认 60）
     #[serde(default = "default_auto_cooldown_minutes")]
     pub cooldown_minutes: u32,
-    /// 是否将自动发版标记为 GitHub prerelease（默认 false）
     #[serde(default)]
     pub prerelease: bool,
-    /// 仅命中这些路径/glob 时跳过发版
     #[serde(default)]
     pub ignore_paths: Vec<String>,
-    /// 可选指定构建的 `release.target` id 列表（留空则全量构建）
     #[serde(default)]
     pub targets: Vec<String>,
 }
 
-/// `[release.notes]` 更新日志策展与公开镜像硬脱敏门禁配置
 #[derive(Debug, Clone, Deserialize)]
 pub struct CiWorkerReleaseNotes {
-    /// 策展更新日志相对目录（默认 `"docs/release-notes"`）
     #[serde(default = "default_notes_curated_dir")]
     pub curated_dir: String,
-    /// 策展文件名模板，支持 `{version}` 与 `{tag}`（默认 `"v{version}.md"`）
     #[serde(default = "default_notes_filename_template")]
     pub filename_template: String,
-    /// 公开镜像仓正文策略：`curated_or_sanitized`（默认）| `curated_only` | `sanitized_auto`
     #[serde(default = "default_notes_public_mode")]
     pub public_mode: String,
-    /// 可选布尔简写，为 true 时等同 `public_mode = "curated_only"`
     #[serde(default)]
     pub require_curated: Option<bool>,
-    /// 是否对公开镜像仓启用自动清洗归类（默认 true）
     #[serde(default = "default_true")]
     pub sanitize_public: bool,
-    /// 是否剥离 `by @<handle>` 与独立 `@<handle>`（默认 true）
     #[serde(default = "default_true")]
     pub strip_authors: bool,
-    /// 是否剥离私有仓 URL 与 `<owner>/<private_repo>` 引用（默认 true）
     #[serde(default = "default_true")]
     pub strip_private_urls: bool,
-    /// 是否剥离 `**Full Changelog**: ...` 整行（默认 true）
     #[serde(default = "default_true")]
     pub strip_full_changelog: bool,
-    /// 是否剥离内部 PR/Issue 单号（默认 true）
     #[serde(default = "default_true")]
     pub strip_issue_refs: bool,
-    /// 项目自定义禁用正则列表（命中即触发硬门禁阻断）
     #[serde(default)]
     pub forbidden_patterns: Vec<String>,
-    /// 硬门禁总开关（默认 true，命中未消除敏感模式时直接中止公开 Release）
     #[serde(default = "default_true")]
     pub fail_on_leak: bool,
 }
 
-/// 单个 `[[release.target]]` 发布目标定义
 #[derive(Debug, Clone, Deserialize)]
 pub struct CiWorkerReleaseTarget {
-    /// 发布目标唯一标识（ASCII `[a-z0-9_-]`）
     pub id: String,
-    /// 可选显示名称（默认同 `id`）
     #[serde(default)]
     pub name: Option<String>,
-    /// GitHub-hosted runner 标签（如 `windows-latest`、`ubuntu-24.04`）
     pub runs_on: String,
-    /// 超时分钟数（默认 45）
     #[serde(default = "default_release_timeout_minutes")]
     pub timeout_minutes: u32,
-    /// Linux 前置安装的 apt 包
     #[serde(default)]
     pub apt_packages: Vec<String>,
-    /// 是否启用 `Swatinem/rust-cache`
     #[serde(default = "default_true")]
     pub rust_cache: bool,
-    /// 可选共享缓存 key（`resolve_release.py` 自动并入 `CARGO_*`/`RUST*` 环境变量短哈希实现 profile 隔离）
     #[serde(default)]
     pub cache_shared_key: Option<String>,
-    /// 是否保留发版工作区 crate 的 `Swatinem/rust-cache` 编译产物（默认 true）
     #[serde(default = "default_true")]
     pub cache_workspace_crates: bool,
-    /// 是否启用 `sccache`
     #[serde(default = "default_true")]
     pub sccache: bool,
-    /// 主命令前的环境准备命令
     #[serde(default)]
     pub setup_commands: Vec<String>,
-    /// 顺序执行的构建、校验与打包命令列表
     #[serde(default)]
     pub commands: Vec<String>,
-    /// 待收集并上传至 GitHub Release 的产物 glob 列表
     #[serde(default)]
     pub assets: Vec<String>,
-    /// 可选打包后扁平应用根目录相对路径（供 `[release.delta]` 消费）
     #[serde(default)]
     pub delta_root: Option<String>,
-    /// 注入的环境变量
     #[serde(default)]
     pub env: BTreeMap<String, String>,
-    /// 额外缓存配置
     #[serde(default)]
     pub extra_cache: Vec<CiWorkerExtraCache>,
 }
 
-/// 校验项目根目录下的 `.pengj-templates/ci-worker.toml`，返回供 `doctor` 汇总的检查项。
 pub fn validate_ci_worker_file(root: &Path, lang: Lang) -> DoctorItem {
     let path = root.join(CI_WORKER_REL);
     if !path.is_file() {
@@ -483,7 +382,6 @@ pub fn validate_ci_worker_file(root: &Path, lang: Lang) -> DoctorItem {
     validate_ci_worker_config(root, &config, lang)
 }
 
-/// 校验已反序列化的 [`CiWorkerConfig`]，供文件入口与单元测试共用。
 pub fn validate_ci_worker_config(root: &Path, config: &CiWorkerConfig, lang: Lang) -> DoctorItem {
     let mut details = Vec::new();
 
@@ -930,10 +828,8 @@ pub fn validate_ci_worker_config(root: &Path, config: &CiWorkerConfig, lang: Lan
                     name: "release.auto.ignore_paths".to_string(),
                     message: match lang {
                         Lang::Zh => "release.auto.ignore_paths 不能包含空白路径模式".to_string(),
-                        Lang::En => {
-                            "release.auto.ignore_paths cannot contain empty path patterns"
-                                .to_string()
-                        }
+                        Lang::En => "release.auto.ignore_paths cannot contain empty path patterns"
+                            .to_string(),
                     },
                     remedy: None,
                 });
@@ -1220,7 +1116,6 @@ fn validate_release_notes(
     }
 }
 
-/// 零第三方依赖的轻量正则表达式结构校验（拦截空串、未闭合分组/字符类、悬空转义与非法前导量词）。
 fn is_valid_regex_pattern(pattern: &str) -> bool {
     if pattern.trim().is_empty() {
         return false;
@@ -1270,7 +1165,6 @@ fn is_valid_regex_pattern(pattern: &str) -> bool {
                 after_open_paren = false;
             }
             '?' if after_open_paren => {
-                // 允许正则扩展分组前缀（如 `(?:...)`、`(?i)`、`(?=...)`）
                 prev_can_quantify = false;
                 after_open_paren = false;
             }
@@ -1278,7 +1172,6 @@ fn is_valid_regex_pattern(pattern: &str) -> bool {
                 if !prev_can_quantify {
                     return false;
                 }
-                // 允许非贪婪后缀（如 `*?`、`+?`、`??`）
                 prev_can_quantify = ch != '?';
                 after_open_paren = false;
             }

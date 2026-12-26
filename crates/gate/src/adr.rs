@@ -1,19 +1,11 @@
-//! ADR 4-digit prefix uniqueness gate.
-//!
-//! Scans `<repo_root>/docs/adr/` direct child files matching `^\d{4}-.+\.md$`
-//! (ignoring `README.md`, non-4-digit files, and subdirectories) and fails
-//! whenever two or more ADR files share the same 4-digit numeric prefix.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Extract the 4-digit ASCII prefix if `name` matches `^\d{4}-.+\.md$`.
 fn adr_prefix(name: &str) -> Option<&str> {
     if !name.ends_with(".md") {
         return None;
     }
     let bytes = name.as_bytes();
-    // 4 digits + '-' + at least 1 char + ".md" = 9 bytes minimum.
     if bytes.len() < 9 || bytes[4] != b'-' {
         return None;
     }
@@ -23,8 +15,6 @@ fn adr_prefix(name: &str) -> Option<&str> {
     Some(&name[..4])
 }
 
-/// Scan `<repo_root>/docs/adr/` and return all 4-digit prefixes that appear
-/// more than once, mapped to their sorted conflicting filenames.
 pub fn find_duplicates(repo_root: &Path) -> Result<BTreeMap<String, Vec<String>>, String> {
     let adr_dir = repo_root.join("docs").join("adr");
     if !adr_dir.is_dir() {
@@ -62,11 +52,6 @@ pub fn find_duplicates(repo_root: &Path) -> Result<BTreeMap<String, Vec<String>>
     Ok(duplicates)
 }
 
-/// Check `<repo_root>/docs/adr/` for duplicate 4-digit ADR prefixes.
-///
-/// Returns `Ok(0)` when `docs/adr/` does not exist or has no conflicts, and
-/// `Ok(1)` after printing all conflicting filenames to stderr when duplicates
-/// are found.
 pub fn check(repo_root: &Path) -> Result<u8, String> {
     let duplicates = find_duplicates(repo_root)?;
     if duplicates.is_empty() {

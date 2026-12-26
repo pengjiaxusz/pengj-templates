@@ -1,7 +1,3 @@
-//! 基于 JSON 文件的客户端适配器
-//!
-//! 覆盖四类同构配置（顶层 `mcpServers`）与 opencode 的特殊结构（`mcp.servers` + 命令数组）。
-
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -10,21 +6,16 @@ use super::{ClientAdapter, RegisteredServer, ServerSpec};
 use crate::error::{McpError, Result};
 use crate::paths;
 
-/// 条目在配置文件里的落点
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
-    /// 顶层 `mcpServers.<name>`
     McpServers,
-    /// `mcp.servers.<name>`，且 command 为数组、带 type/enabled
     Opencode,
 }
 
-/// 配置文件的定位方式（延迟到调用时解析，便于构造期不依赖环境变量）
 #[derive(Debug, Clone)]
 enum Target {
     Home(&'static str),
     AppData(&'static str),
-    /// 仅测试用：指向任意临时文件
     #[cfg(test)]
     Explicit(PathBuf),
 }
@@ -35,12 +26,10 @@ pub struct JsonFileClient {
     target: Target,
     layout: Layout,
     post_steps: &'static [&'static str],
-    /// Trae CN 的解析器不接受含空格的 command，提前拦截给出明确提示
     reject_space_in_command: bool,
 }
 
 impl JsonFileClient {
-    /// WorkBuddy：`~/.workbuddy/mcp.json`，写完需在 GUI 里点一次「信任」
     pub fn workbuddy() -> Self {
         Self {
             id: "workbuddy",
@@ -52,7 +41,6 @@ impl JsonFileClient {
         }
     }
 
-    /// opencode：`~/.config/opencode/opencode.json` 的 `mcp.servers`
     pub fn opencode() -> Self {
         Self {
             id: "opencode",
@@ -64,7 +52,6 @@ impl JsonFileClient {
         }
     }
 
-    /// Claude Code：`~/.claude.json` 顶层 `mcpServers`（文件里还有大量无关状态，必须原样保留）
     pub fn claude_code() -> Self {
         Self {
             id: "claude-code",
@@ -76,7 +63,6 @@ impl JsonFileClient {
         }
     }
 
-    /// Antigravity CLI（agy）：`~/.gemini/config/mcp_config.json`
     pub fn antigravity() -> Self {
         Self {
             id: "agy",
@@ -88,7 +74,6 @@ impl JsonFileClient {
         }
     }
 
-    /// Trae CN：`%APPDATA%/Trae CN/User/mcp.json`
     pub fn trae() -> Self {
         Self {
             id: "trae",
@@ -197,7 +182,6 @@ fn backup_path(path: &Path) -> PathBuf {
     path.with_file_name(format!("{name}.pengj-mcp.bak"))
 }
 
-/// 按平台分隔符拼接相对路径，避免出现 `C:\a/.b/c` 这种混合写法
 fn join_rel(base: PathBuf, rel: &str) -> PathBuf {
     rel.split('/')
         .filter(|s| !s.is_empty())

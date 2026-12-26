@@ -1,10 +1,3 @@
-//! 项目环境自检（doctor）：以 `.pengj-templates/manifest.json` 为唯一事实源，
-//! 按项目实际启用的层与技能在进程内执行工具链、提交门禁、工作区链接、子仓库、
-//! 共享编译目录检查及 `.pengj-templates/scripts/doctor.d/` 自定义扩展。
-//!
-//! 展示遵循「通过摘要、异常展开」：子检查全通过时仅展示一行摘要，存在警告或
-//! 错误时缩进展开具体问题明细与修复建议；`--json` 输出始终保留完整结构。
-
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,93 +18,60 @@ use crate::worktree::{
     SharedTargetState, check_shared_target, conflicting_override, ensure_shared_target,
 };
 
-/// 自检运行选项
 #[derive(Debug, Clone, Default)]
 pub struct DoctorOptions {
-    /// 本地修复模式：激活提交钩子、补齐工作区链接与共享编译目录（永不联网）
     pub fix: bool,
-    /// 可选的输出语言覆盖（优先级高于 manifest.options.skill_lang）
     pub lang: Option<Lang>,
 }
 
-/// 单项检查的结论级别
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DoctorLevel {
-    /// 通过
     Ok,
-    /// 警告（不阻断，退出码仍为 0）
     Warn,
-    /// 错误（阻断，退出码为 1）
     Error,
 }
 
-/// 子检查明细条目
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DoctorDetail {
-    /// 明细级别
     pub level: DoctorLevel,
-    /// 检查对象名称
     pub name: String,
-    /// 明细说明
     pub message: String,
-    /// 可操作的修复建议
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remedy: Option<String>,
 }
 
-/// 单项自检结果
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DoctorItem {
-    /// 稳定标识符（如 `cli`、`git`、`gate`、`repo`、`subrepo`、`worktree`、`custom:<name>`）
     pub id: String,
-    /// 分类（如 `tool`、`gate`、`agent`、`subrepo`、`worktree`、`custom`）
     pub category: String,
-    /// 结论级别
     pub level: DoctorLevel,
-    /// 单行汇总说明
     pub summary: String,
-    /// 子检查明细（为空时不序列化）
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<DoctorDetail>,
-    /// 自定义脚本的标准输出/错误输出（原样保留）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
 }
 
-/// 一次项目环境自检的完整报告
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DoctorReport {
-    /// 项目根目录绝对路径
     pub root: String,
-    /// 生效的输出语言（`zh` 或 `en`）
     pub lang: String,
-    /// manifest 中记录的已启用层列表
     pub layers: Vec<String>,
-    /// 是否通过（无错误即为 true，允许警告）
     pub ok: bool,
-    /// 总检查项数量
     pub checks: usize,
-    /// 错误数量
     pub errors: usize,
-    /// 警告数量
     pub warnings: usize,
-    /// 已执行的自定义扩展脚本数量
     pub custom_count: usize,
-    /// 逐项检查结论
     pub items: Vec<DoctorItem>,
 }
 
 impl DoctorReport {
-    /// 退出码：`errors > 0` 返回 `1`，否则返回 `0`（仅警告仍返回 `0`）
     pub fn exit_code(&self) -> i32 {
         if self.errors > 0 { 1 } else { 0 }
     }
 }
 
-/// 执行项目环境自检。
-///
-/// 以 `.pengj-templates/manifest.json` 为唯一事实源；缺失时返回 `CoreError::MissingManifest`。
 pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorReport> {
     let root = absolute(project_dir)?;
     let manifest = ProjectManifest::load(&root)?;
@@ -119,7 +79,6 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
 
     let mut items = Vec::new();
 
-    // 1. pengj-templates-cli 自身（始终通过）
     items.push(DoctorItem {
         id: "cli".to_string(),
         category: "tool".to_string(),
@@ -129,17 +88,14 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
         output: None,
     });
 
-    // 2. git（始终检查）
     items.push(check_git_tool(lang));
 
-    // 3. just 层：just（以及 Windows 下的 pwsh）
     if has_layer(&manifest, "just") {
         items.push(check_just_tool(lang));
         #[cfg(windows)]
         items.push(check_pwsh_tool(lang));
     }
 
-    // 4. rust / rust-workspace 层：cargo、rustc、cargo-nextest（Linux 启用 use_lld 时额外检查 ld.lld）与裸 cargo test 静态扫描
     if has_layer(&manifest, "rust") || has_layer(&manifest, "rust-workspace") {
         let no_build = is_no_build_env();
         items.push(check_cargo_tool(no_build, lang));
@@ -167,54 +123,44 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
         }
     }
 
-    // 5. bque 层
     if has_layer(&manifest, "bque") {
         items.push(check_bque_tool(lang));
     }
 
-    // 6. options.skills 含 mcp-bootstrap：node
     if has_skill(&manifest, "mcp-bootstrap") {
         items.push(check_node_tool(lang));
     }
 
-    // 7. gate 层：提交门禁钩子
     if has_layer(&manifest, "gate") {
         items.push(check_gate(&root, opts.fix, lang));
     }
 
-    // 8. agent 层且 .agents 存在：工作区链接与仓库初始化状态
     if has_layer(&manifest, "agent") && root.join(".agents").is_dir() {
         items.push(check_agent_repo(&root, opts.fix, lang));
     }
 
-    // 9. subrepo 层：子仓库体检
     if has_layer(&manifest, "subrepo") {
         items.push(check_subrepo(&root, opts.fix, lang));
     }
 
-    // 10. worktree 层：共享编译目录
     if has_layer(&manifest, "worktree") {
         items.push(check_worktree(&root, opts.fix, lang));
     }
 
-    // 10.5 ci 层：检查项目自建业务工作流是否配置了路径过滤与并发取消（仅告警，不阻断）
     if has_layer(&manifest, "ci")
         && let Some(item) = check_ci_workflows(&root, lang)
     {
         items.push(item);
     }
 
-    // 10.6 ci-worker 层：纯离线校验 `.pengj-templates/ci-worker.toml`
     if has_layer(&manifest, "ci-worker") {
         items.push(validate_ci_worker_file(&root, lang));
     }
 
-    // 10.7 下游迁移水位线：存在 `.pengj-templates/migrations.toml` 时自动纳入检查，无配置时静默跳过
     if root.join(MIGRATION_WATERMARK_REL).is_file() {
         items.push(check_migration_watermark(&root, lang));
     }
 
-    // 11. 自定义扩展 .pengj-templates/scripts/doctor.d/
     let custom_items = run_custom_scripts(&root, opts.fix, lang);
     let custom_count = custom_items.len();
     items.extend(custom_items);
@@ -242,9 +188,6 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
     })
 }
 
-/// 将自检报告格式化为面向人的终端文本。
-///
-/// 通过项只打印一行摘要；警告/错误项缩进展开明细与修复建议；自定义脚本有输出时原样打印。
 pub fn format_doctor_report(report: &DoctorReport, lang: Lang) -> String {
     let mut out = String::new();
 
@@ -355,10 +298,6 @@ fn custom_script_glob() -> &'static str {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 层/技能与基础工具探测
-// ---------------------------------------------------------------------------
-
 pub(crate) fn resolve_lang(manifest: &ProjectManifest, override_lang: Option<Lang>) -> Lang {
     override_lang.unwrap_or_else(|| Lang::from_repo_lang(Some(manifest.repo_lang())))
 }
@@ -426,11 +365,9 @@ fn check_git_tool(lang: Lang) -> DoctorItem {
     }
 }
 
-/// 模板 `justfile` 使用 `[unix]`/`[windows]` 修饰 `set shell`，依赖 `just >= 1.56.0`。
 pub(crate) const MIN_JUST_VERSION: (u64, u64, u64) = (1, 56, 0);
 pub(crate) const MIN_JUST_VERSION_STR: &str = "1.56.0";
 
-/// 从版本输出（如 `"just 1.56.0"`、`"1.45.0-1"`、`"1.59.0 (abc)"`）解析 `(major, minor, patch)`。
 pub(crate) fn parse_semver_triple(raw: &str) -> Option<(u64, u64, u64)> {
     let trimmed = raw.strip_prefix("just ").unwrap_or(raw).trim();
     let token = trimmed.split_whitespace().next()?;
@@ -442,7 +379,6 @@ pub(crate) fn parse_semver_triple(raw: &str) -> Option<(u64, u64, u64)> {
     Some((major, minor, patch))
 }
 
-/// 判断已安装的 `just` 版本是否满足模板最低要求（无法解析时保守放行）。
 pub(crate) fn is_just_version_supported(raw: &str) -> bool {
     match parse_semver_triple(raw) {
         Some(v) => v >= MIN_JUST_VERSION,
@@ -779,8 +715,6 @@ fn hakari_item_from_version_with_no_build(
 
 #[cfg(target_os = "linux")]
 fn check_lld_tool(no_build: bool, lang: Lang) -> DoctorItem {
-    // 模板在 Linux 的 .cargo/config.toml 启用 `-fuse-ld=lld`，实际由 gcc/clang 调用 `ld.lld`；
-    // `lld --version` 作为通用驱动会返回非零退出码，因此直接探测 `ld.lld --version`。
     lld_item_from_version_with_no_build(
         probe_tool_version("ld.lld", &["--version"]),
         no_build,
@@ -843,7 +777,6 @@ fn lld_item_from_version_with_no_build(
     }
 }
 
-/// `bque probe --json` 输出的机器资源档位摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct BqueProbeInfo {
     tier: String,
@@ -852,7 +785,6 @@ struct BqueProbeInfo {
     recommended_build_jobs: Option<u64>,
 }
 
-/// 解析 `bque probe --json` 输出；旧版 `bque` 或非预期输出返回 `None` 以便优雅降级。
 fn parse_bque_probe_json(raw: &str) -> Option<BqueProbeInfo> {
     let val: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
     let tier = val
@@ -872,7 +804,6 @@ fn parse_bque_probe_json(raw: &str) -> Option<BqueProbeInfo> {
     })
 }
 
-/// 尝试调用 `bque probe --json` 采集机器资源档位；旧版不支持该子命令时静默降级为 `None`。
 fn probe_bque_resources() -> Option<BqueProbeInfo> {
     let out = Command::new("bque")
         .args(["probe", "--json"])
@@ -885,7 +816,6 @@ fn probe_bque_resources() -> Option<BqueProbeInfo> {
     parse_bque_probe_json(&stdout)
 }
 
-/// 根据 `bque --version` 与可选的 `bque probe --json` 结果构造体检条目。
 fn bque_item_from_probe(
     version: Option<String>,
     probe: Option<&BqueProbeInfo>,
@@ -1021,10 +951,6 @@ fn check_node_tool(lang: Lang) -> DoctorItem {
         },
     }
 }
-
-// ---------------------------------------------------------------------------
-// gate 层：提交门禁钩子检查与修复
-// ---------------------------------------------------------------------------
 
 fn check_gate(root: &Path, fix: bool, lang: Lang) -> DoctorItem {
     if !pengj_gate::git::in_work_tree_in(root) {
@@ -1304,10 +1230,6 @@ fn rival_detail(rival: &pengj_gate::hooks::HookRivalWarning, lang: Lang) -> Doct
     }
 }
 
-// ---------------------------------------------------------------------------
-// agent 层：工作区链接与仓库初始化
-// ---------------------------------------------------------------------------
-
 fn check_agent_repo(root: &Path, fix: bool, lang: Lang) -> DoctorItem {
     let links = default_links(root);
     let init_err = if fix {
@@ -1447,10 +1369,6 @@ fn map_repo_item(item: &RepoItem, lang: Lang) -> DoctorDetail {
     }
 }
 
-// ---------------------------------------------------------------------------
-// subrepo 层：子仓库体检
-// ---------------------------------------------------------------------------
-
 fn check_subrepo(root: &Path, fix: bool, lang: Lang) -> DoctorItem {
     if fix {
         let _ = sync_exposed_skills(root);
@@ -1534,10 +1452,6 @@ fn check_subrepo(root: &Path, fix: bool, lang: Lang) -> DoctorItem {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 下游迁移水位线检查（.pengj-templates/migrations.toml）
-// ---------------------------------------------------------------------------
-
 fn check_migration_watermark(root: &Path, lang: Lang) -> DoctorItem {
     match check_migration_watermarks_with_lang(root, lang) {
         Ok(report) => {
@@ -1615,10 +1529,6 @@ fn check_migration_watermark(root: &Path, lang: Lang) -> DoctorItem {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// worktree 层：共享编译目录检查与修复
-// ---------------------------------------------------------------------------
 
 fn check_worktree(root: &Path, fix: bool, lang: Lang) -> DoctorItem {
     let checked = if fix {
@@ -1763,8 +1673,6 @@ fn check_worktree(root: &Path, fix: bool, lang: Lang) -> DoctorItem {
     }
 }
 
-// ---------------------------------------------------------------------------
-
 fn check_memory_env(lang: Lang) -> Option<DoctorItem> {
     let is_ci = ["CI", "GITHUB_ACTIONS"].iter().any(|k| {
         std::env::var(k)
@@ -1827,9 +1735,6 @@ fn check_memory_env(lang: Lang) -> Option<DoctorItem> {
         })
     }
 }
-
-// 自定义扩展：.pengj-templates/scripts/doctor.d/
-// ---------------------------------------------------------------------------
 
 fn run_custom_scripts(root: &Path, fix: bool, lang: Lang) -> Vec<DoctorItem> {
     let dir = root.join(".pengj-templates/scripts/doctor.d");
@@ -1944,10 +1849,6 @@ fn run_custom_scripts(root: &Path, fix: bool, lang: Lang) -> Vec<DoctorItem> {
     results
 }
 
-// ---------------------------------------------------------------------------
-// 通用辅助函数
-// ---------------------------------------------------------------------------
-
 fn max_detail_level(details: &[DoctorDetail]) -> DoctorLevel {
     if details.iter().any(|d| d.level == DoctorLevel::Error) {
         DoctorLevel::Error
@@ -1977,11 +1878,6 @@ pub(crate) fn display_path(path: &Path) -> String {
     }
 }
 
-/// 检查 `.github/workflows/` 下项目自建业务工作流是否配置了路径过滤与 `concurrency`。
-///
-/// 仅在存在非模板托管的 `push`/`pull_request` 工作流时返回检查项（跳过 `gate.yml`、
-/// `release.yml`、`detect-changes.yml` 及纯手动/标签/可复用工作流）；缺失配置只记为
-/// `Warn`（不阻断初始化）。
 fn check_ci_workflows(root: &Path, lang: Lang) -> Option<DoctorItem> {
     let wf_dir = root.join(".github").join("workflows");
     let entries = std::fs::read_dir(&wf_dir).ok()?;
@@ -2015,7 +1911,6 @@ fn check_ci_workflows(root: &Path, lang: Lang) -> Option<DoctorItem> {
         let Ok(content) = std::fs::read_to_string(&path) else {
             continue;
         };
-        // 只检查会在 push / pull_request 上自动触发的业务工作流
         let triggers_on_code_events = content.contains("pull_request")
             || (content.contains("push:") && !content.contains("tags:"));
         if !triggers_on_code_events {
@@ -2037,7 +1932,8 @@ fn check_ci_workflows(root: &Path, lang: Lang) -> Option<DoctorItem> {
                         .to_string(),
                 ),
                 Lang::En => (
-                    "missing path filter; docs-only changes trigger full build and test jobs".to_string(),
+                    "missing path filter; docs-only changes trigger full build and test jobs"
+                        .to_string(),
                     "add paths-ignore (*.md, docs/**, .agents/**) under on.push/on.pull_request"
                         .to_string(),
                 ),
@@ -2109,10 +2005,6 @@ fn check_ci_workflows(root: &Path, lang: Lang) -> Option<DoctorItem> {
     }
 }
 
-/// 静态扫描项目内的根 `justfile`、`.pengj-templates/just/*.just` 与 `.github/workflows/*.yml`（及 `.yaml`），
-/// 检测裸 `cargo test` 调用（跳过以 `#` 开头的注释行，并放行含 `--doc` 的文档测试行）。
-///
-/// 命中时返回 `DoctorLevel::Warn`（不阻断退出码），列出命中文件与行号；未命中时返回 `Ok`（无可扫描文件时返回 `None`）。
 fn check_bare_cargo_test(root: &Path, lang: Lang) -> Option<DoctorItem> {
     let mut targets: Vec<(String, PathBuf)> = Vec::new();
 
@@ -2248,7 +2140,6 @@ fn is_cli_word_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
 }
 
-/// 判断单行是否包含独立标志 `--doc`（带词边界，避免误匹配 `--document` 等）。
 fn line_has_doc_flag(line: &str) -> bool {
     let bytes = line.as_bytes();
     let needle = b"--doc";
@@ -2266,10 +2157,6 @@ fn line_has_doc_flag(line: &str) -> bool {
     false
 }
 
-/// 判断单行是否包含裸 `cargo test` 调用：
-/// - 跳过 `trim_start` 后以 `#` 开头的注释行；
-/// - 放行包含 `--doc` 标志的行；
-/// - 要求 `cargo` 与 `test` 均满足词边界（中间允许一个或多个空白字符）。
 fn line_has_bare_cargo_test(line: &str) -> bool {
     let trimmed = line.trim_start();
     if trimmed.starts_with('#') {
@@ -2302,7 +2189,6 @@ fn line_has_bare_cargo_test(line: &str) -> bool {
     false
 }
 
-/// 检查 Rust `target/` 体积与所在卷盘压；仅在超水位线或低盘压时告警，并在 `--fix` 时顺手执行非阻塞产物修剪。
 fn check_target_prune(root: &Path, fix: bool, lang: Lang) -> Option<DoctorItem> {
     let snap = crate::target_prune::inspect_target_health(root);
     if !snap.exists || (!snap.exceeds_max_size && !snap.disk_under_pressure) {
@@ -2350,7 +2236,6 @@ fn check_target_prune(root: &Path, fix: bool, lang: Lang) -> Option<DoctorItem> 
     })
 }
 
-/// 规范化 Windows 路径用于排除项前缀比对（统一小写与反斜杠、去除尾部分隔符）。
 #[cfg(any(target_os = "windows", test))]
 fn normalize_win_path_for_prefix(raw: &str) -> String {
     let trimmed = raw.trim().replace('/', "\\");
@@ -2362,7 +2247,6 @@ fn normalize_win_path_for_prefix(raw: &str) -> String {
     }
 }
 
-/// 纯函数：比对 Windows Defender 排除列表，返回尚未被覆盖的目标路径。
 #[cfg(any(target_os = "windows", test))]
 fn evaluate_defender_exclusions(exclusions: &[String], targets: &[String]) -> Vec<String> {
     let norm_exclusions: Vec<String> = exclusions
@@ -2557,7 +2441,6 @@ mod tests {
         assert!(!ids.contains(&"subrepo"));
         assert!(!ids.contains(&"worktree"));
 
-        // 启用 mcp-bootstrap 技能与 bque 层后才出现对应检查项
         let mut opts = BTreeMap::new();
         opts.insert("skills".to_string(), serde_json::json!(["mcp-bootstrap"]));
         write_manifest(&dir, &["common", "bque"], opts);
@@ -2581,7 +2464,6 @@ mod tests {
         );
         std::fs::create_dir_all(dir.join(".agents/skills")).expect("创建 .agents 失败");
 
-        // manifest 设为 en，未显式覆盖 -> 应为 en 且全链路零汉字
         let report_en = run_doctor(&dir, &DoctorOptions::default()).expect("应可自检");
         assert_eq!(report_en.lang, "en");
         let rendered_en = format_doctor_report(&report_en, Lang::En);
@@ -2608,7 +2490,6 @@ mod tests {
             }
         }
 
-        // --lang zh 覆盖 manifest 的 en
         let report_zh = run_doctor(
             &dir,
             &DoctorOptions {
@@ -2641,7 +2522,6 @@ mod tests {
             "#!/bin/sh\n# gate hook\nexit 0\n",
         );
 
-        // 只读模式：未激活应记 Warn，不修改 git config
         let readonly = run_doctor(&dir, &DoctorOptions::default()).expect("只读自检应成功");
         let gate_item = readonly
             .items
@@ -2651,7 +2531,6 @@ mod tests {
         assert_eq!(gate_item.level, DoctorLevel::Warn);
         assert_eq!(readonly.exit_code(), 0, "仅警告退出码应为 0");
 
-        // --fix 模式：激活 core.hooksPath=.githooks
         let fixed = run_doctor(
             &dir,
             &DoctorOptions {
@@ -2670,7 +2549,6 @@ mod tests {
             pengj_gate::git::probe_in(&dir, &["config", "--local", "--get", "core.hooksPath"]);
         assert_eq!(configured.as_deref(), Some(".githooks"));
 
-        // 放入竞品残留 .old 后应产生 Warn
         write_file(&dir.join(".githooks/pre-commit.old"), "# old\n");
         let with_rival = run_doctor(&dir, &DoctorOptions::default()).expect("竞品自检应成功");
         let rival_gate = with_rival
@@ -2913,17 +2791,14 @@ mod tests {
         assert_eq!(parsed.total_ram_mb, Some(8192));
         assert_eq!(parsed.recommended_build_jobs, Some(2));
 
-        // 仅含 tier 的最小 JSON 也应兼容
         let minimal = parse_bque_probe_json(r#"{"tier":"standard"}"#).expect("最小 JSON 应兼容");
         assert_eq!(minimal.tier, "standard");
         assert_eq!(minimal.logical_cores, None);
 
-        // 旧版 bque 报 unrecognized subcommand 或空输出时返回 None，优雅降级
         assert!(parse_bque_probe_json("error: unrecognized subcommand 'probe'").is_none());
         assert!(parse_bque_probe_json("").is_none());
         assert!(parse_bque_probe_json("{}").is_none());
 
-        // 中英双语展示与英文零汉字
         let item_zh = bque_item_from_probe(
             Some("bque 0.3.0".to_string()),
             Some(&parsed),
@@ -2949,7 +2824,6 @@ mod tests {
             item_en.summary
         );
 
-        // 旧版 bque 无 probe 输出时优雅降级为仅版本号，仍为 Ok
         let fallback_zh =
             bque_item_from_probe(Some("bque 0.2.0".to_string()), None, true, Lang::Zh);
         assert_eq!(fallback_zh.level, DoctorLevel::Ok);
@@ -2960,7 +2834,6 @@ mod tests {
         assert_eq!(fallback_en.level, DoctorLevel::Ok);
         assert_eq!(fallback_en.summary, "bque 0.2.0");
 
-        // 非 Windows 未安装时给出非阻断 Warn 与 install.sh 安装指引（英文零汉字）
         let missing_unix_zh = bque_item_from_probe(None, None, false, Lang::Zh);
         assert_eq!(missing_unix_zh.level, DoctorLevel::Warn);
         assert!(missing_unix_zh.summary.contains("install.sh"));
@@ -2981,7 +2854,6 @@ mod tests {
         let wf_dir = dir.join(".github").join("workflows");
         std::fs::create_dir_all(&wf_dir).expect("mkdir workflows");
 
-        // 仅含 gate.yml 时不产生额外检查项
         std::fs::write(
             wf_dir.join("gate.yml"),
             "name: gate
@@ -2992,7 +2864,6 @@ on:
         .expect("write");
         assert!(check_ci_workflows(&dir, Lang::Zh).is_none());
 
-        // 裸业务工作流应报 2 条 Warn（缺路径过滤 + 缺 concurrency）
         std::fs::write(
             wf_dir.join("ci.yml"),
             "name: CI
@@ -3021,7 +2892,6 @@ jobs:
             }
         }
 
-        // 补齐 detect-changes.yml 引用与 concurrency 后应为 Ok
         std::fs::write(
             wf_dir.join("ci.yml"),
             "name: CI
@@ -3104,7 +2974,6 @@ jobs:
 
     #[test]
     fn 裸cargo_test扫描放行注释与doc并告警裸调用及英文零汉字() {
-        // 词边界与放行规则单行校验
         assert!(!line_has_bare_cargo_test("# cargo test --workspace"));
         assert!(!line_has_bare_cargo_test("    # cargo test"));
         assert!(!line_has_bare_cargo_test("cargo test --doc"));
@@ -3122,10 +2991,8 @@ jobs:
         assert!(line_has_bare_cargo_test("cargo test --document"));
 
         let dir = temp_dir("bare-cargo-test");
-        // 无可扫描文件时返回 None
         assert!(check_bare_cargo_test(&dir, Lang::Zh).is_none());
 
-        // 仅含注释、--doc 与 cargo nextest run 时返回 Ok（不告警）
         write_file(
             &dir.join("justfile"),
             "# cargo test --workspace
@@ -3150,7 +3017,6 @@ test:
       - run: cargo test --doc
 ",
         );
-        // 扫描范围之外的文件（如 docs/README.md）即使含裸 cargo test 也不应触发告警
         write_file(
             &dir.join("docs/README.md"),
             "cargo test
@@ -3166,7 +3032,6 @@ test:
         assert_eq!(clean_en.level, DoctorLevel::Ok);
         assert!(!contains_han(&clean_en.summary));
 
-        // 写入裸 cargo test 后应返回 Warn，列出文件与行号，英文模式零汉字
         write_file(
             &dir.join("justfile"),
             "# cargo test comment
@@ -3319,7 +3184,6 @@ last_migrated_ref = "v0.2.0"
             }
         }
 
-        // 非法配置时应报 Error 且 doctor 退出码为 1
         write_file(
             &dir.join(MIGRATION_WATERMARK_REL),
             r#"

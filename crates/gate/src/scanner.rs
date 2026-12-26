@@ -1,11 +1,3 @@
-//! Rust source scanner: comments, string literals and identifiers.
-//!
-//! This is a byte-faithful port of the former `check-lang.mjs` scanner. It is
-//! deliberately not a real lexer: the guard only needs to know which string
-//! literals and identifiers a file contains, plus the certification markers
-//! that exempt them. Comments are skipped, so a Chinese doc comment never
-//! counts as copy.
-
 use std::collections::BTreeMap;
 
 pub const MARKER_FILE: &str = "lang-allow:";
@@ -21,9 +13,7 @@ pub struct Token {
 pub struct Scan {
     pub identifiers: Vec<Token>,
     pub strings: Vec<Token>,
-    /// `Some(reason)` when the file carries a `lang-allow:` marker.
     pub file_allow: Option<String>,
-    /// Per-line exemptions declared with `lang-ok:`.
     pub line_ok: BTreeMap<usize, String>,
 }
 
@@ -57,10 +47,6 @@ fn count_newlines(chars: &[char]) -> usize {
     chars.iter().filter(|&&c| c == '\n').count()
 }
 
-/// Match a raw string opener at `i`: `r"..."`, `r#"..."#`, `br#"..."`, `cr#"..."`.
-///
-/// Returns `(body_start, closer_len)`. The `closer_len` includes the closing
-/// quote, so the caller can skip the whole literal.
 fn match_raw(chars: &[char], i: usize) -> Option<(usize, usize)> {
     if i > 0 && is_ident_char(chars[i - 1]) {
         return None;
@@ -84,10 +70,6 @@ fn match_raw(chars: &[char], i: usize) -> Option<(usize, usize)> {
     Some((j + 1, hashes + 1))
 }
 
-/// Match a char literal at `i` (`'a'`, `'\n'`, `'\\'`). Returns its length.
-///
-/// A lone quote (`'static`) does not match, which is what keeps lifetimes from
-/// being mistaken for literals.
 fn match_char_literal(chars: &[char], i: usize) -> Option<usize> {
     let next = *chars.get(i + 1)?;
     if next == '\\' {
