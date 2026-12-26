@@ -52,38 +52,58 @@ const DEPRECATED_LABELS: &[&str] = &[
     "ready-for-agent",
 ];
 
-/// `pengj-templates-cli fleet` 命令行参数。
 #[derive(Debug, Clone, Args)]
 pub struct FleetArgs {
-    /// GitHub Token（默认依次读取 GITHUB_TOKEN / GH_TOKEN / ~/.config/gh_token / `gh auth token`）
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "GitHub Token（默认依次读取 GITHUB_TOKEN / GH_TOKEN / ~/.config/gh_token / `gh auth token`）"
+    )]
     pub token: Option<String>,
-    /// 仅筛选指定 owner 或组织（逗号分隔，如 pengjiaxusz,DuntingProject）
-    #[arg(long, value_delimiter = ',')]
+    #[arg(
+        long,
+        value_delimiter = ',',
+        help = "仅筛选指定 owner 或组织（逗号分隔，如 pengjiaxusz,DuntingProject）"
+    )]
     pub owner: Option<Vec<String>>,
-    /// 包含已归档仓库（默认跳过归档仓库）
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "包含已归档仓库（默认跳过归档仓库）"
+    )]
     pub include_archived: bool,
-    /// 列出全部可访问仓库（默认仅列出含 `.pengj-templates/manifest.json` 的纳管仓库）
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "列出全部可访问仓库（默认仅列出含 `.pengj-templates/manifest.json` 的纳管仓库）"
+    )]
     pub all: bool,
-    /// 仅列出模板版本落后于当前 CLI 版本的纳管仓库
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "仅列出模板版本落后于当前 CLI 版本的纳管仓库"
+    )]
     pub only_outdated: bool,
-    /// 仅列出已启用 `agent` 层但尚未完成 `setup-matt-pocock-skills` 的仓库
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "仅列出已启用 `agent` 层但尚未完成 `setup-matt-pocock-skills` 的仓库"
+    )]
     pub only_missing_setup: bool,
-    /// 跳过 GitHub 标签巡检（减少 API 请求数）
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "跳过 GitHub 标签巡检（减少 API 请求数）"
+    )]
     pub skip_labels: bool,
-    /// 以 JSON 格式输出（供 `template-sync` 技能与脚本直接消费）
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "以 JSON 格式输出（供 `template-sync` 技能与脚本直接消费）"
+    )]
     pub json: bool,
-    /// GitHub REST API 基址（默认 https://api.github.com）
-    #[arg(long, default_value = DEFAULT_API_BASE)]
+    #[arg(long, default_value = DEFAULT_API_BASE, help = "GitHub REST API 基址（默认 https://api.github.com）")]
     pub api_base: String,
-    /// 单次 HTTP 请求超时秒数（默认 15）
-    #[arg(long, default_value_t = 15)]
+    #[arg(long, default_value_t = 15, help = "单次 HTTP 请求超时秒数（默认 15）")]
     pub timeout_secs: u64,
 }
 

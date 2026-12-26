@@ -18,11 +18,17 @@ mod update;
     about = "分层模板生成与更新工具"
 )]
 struct Cli {
-    /// 模板根目录（默认定位 PENGJ_TEMPLATES > 可执行文件旁 templates > 当前目录 templates）
-    #[arg(long, global = true)]
+    #[arg(
+        long,
+        global = true,
+        help = "模板根目录（默认定位 PENGJ_TEMPLATES > 可执行文件旁 templates > 当前目录 templates）"
+    )]
     templates: Option<PathBuf>,
-    /// 跳过 CLI 自身的更新检查（等效于设置环境变量 PENGJ_NO_UPDATE_CHECK=1）
-    #[arg(long = "no-update-check", global = true)]
+    #[arg(
+        long = "no-update-check",
+        global = true,
+        help = "跳过 CLI 自身的更新检查（等效于设置环境变量 PENGJ_NO_UPDATE_CHECK=1）"
+    )]
     no_update_check: bool,
     #[command(subcommand)]
     command: Command,
@@ -43,273 +49,357 @@ fn load_templates(templates: &Option<PathBuf>) -> anyhow::Result<pengj_core::Tem
 
 #[derive(Subcommand)]
 enum Command {
-    /// 列出所有可用层
+    #[command(about = "列出所有可用层")]
     ListLayers {
-        /// 以 JSON 数组输出（供脚本消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 数组输出（供脚本消费）")]
         json: bool,
     },
-    /// 生成新项目（选层组合输出）
+    #[command(about = "生成新项目（选层组合输出）")]
     Create {
-        /// 项目名
+        #[arg(help = "项目名")]
         name: String,
-        /// 选择的层，逗号分隔，如 rust,gate
-        #[arg(short, long, value_delimiter = ',')]
+        #[arg(
+            short,
+            long,
+            value_delimiter = ',',
+            help = "选择的层，逗号分隔，如 rust,gate"
+        )]
         layers: Vec<String>,
-        /// Rust edition（仅 rust 层生效；允许 2015/2018/2021/2024）
-        #[arg(long, default_value = "2024")]
+        #[arg(
+            long,
+            default_value = "2024",
+            help = "Rust edition（仅 rust 层生效；允许 2015/2018/2021/2024）"
+        )]
         edition: String,
-        /// Rust toolchain channel（仅 rust 层生效；允许 stable/beta/nightly 或版本号如 1.82.0）
-        #[arg(long, default_value = "nightly-2026-12-15")]
+        #[arg(
+            long,
+            default_value = "nightly-2026-12-15",
+            help = "Rust toolchain channel（仅 rust 层生效；允许 stable/beta/nightly 或版本号如 1.82.0）"
+        )]
         channel: String,
-        /// 使用 sccache 编译缓存（默认关；传 --sccache 开启）
-        #[arg(long, default_value_t = false)]
+        #[arg(
+            long,
+            default_value_t = false,
+            help = "使用 sccache 编译缓存（默认关；传 --sccache 开启）"
+        )]
         sccache: bool,
-        /// 使用 lld 链接器（默认开；传 --no-lld 关闭）
-        #[arg(long = "no-lld", action = clap::ArgAction::SetFalse, default_value_t = true)]
+        #[arg(long = "no-lld", action = clap::ArgAction::SetFalse, default_value_t = true, help = "使用 lld 链接器（默认开；传 --no-lld 关闭）")]
         lld: bool,
-        /// 中文编程（仅 rust 层生效）：允许中文标识符/字面量，关闭相关命名 lint
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "中文编程（仅 rust 层生效）：允许中文标识符/字面量，关闭相关命名 lint"
+        )]
         chinese: bool,
-        /// 仓库主语言：zh 中文 / en 英文（统一驱动模板文案、提交主题语言与 CI 工作流语言门禁）
-        #[arg(long = "repo-lang")]
+        #[arg(
+            long = "repo-lang",
+            help = "仓库主语言：zh 中文 / en 英文（统一驱动模板文案、提交主题语言与 CI 工作流语言门禁）"
+        )]
         repo_lang: Option<String>,
-        /// [兼容旧参数] 等价于 --repo-lang
-        #[arg(long = "skill-lang", hide = true)]
+        #[arg(
+            long = "skill-lang",
+            hide = true,
+            help = "[兼容旧参数] 等价于 --repo-lang"
+        )]
         skill_lang: Option<String>,
-        /// [兼容旧参数] 若未显式传 --repo-lang / --skill-lang，则将仓库主语言设为 en
-        #[arg(long = "no-commit-zh", action = clap::ArgAction::SetFalse, default_value_t = true, hide = true)]
+        #[arg(long = "no-commit-zh", action = clap::ArgAction::SetFalse, default_value_t = true, hide = true, help = "[兼容旧参数] 若未显式传 --repo-lang / --skill-lang，则将仓库主语言设为 en")]
         commit_zh: bool,
-        /// 阶段性完工与收尾时是否要求自动提交并推送（仅 agent 层生效；默认关，传 --commit-and-push 开启）
-        #[arg(long = "commit-and-push", default_value_t = false)]
+        #[arg(
+            long = "commit-and-push",
+            default_value_t = false,
+            help = "阶段性完工与收尾时是否要求自动提交并推送（仅 agent 层生效；默认关，传 --commit-and-push 开启）"
+        )]
         commit_and_push: bool,
-        /// 选择的技能（仅 agent 层生效），逗号分隔如 commit,caveman,grill-me；默认全部
-        #[arg(long, value_delimiter = ',')]
+        #[arg(
+            long,
+            value_delimiter = ',',
+            help = "选择的技能（仅 agent 层生效），逗号分隔如 commit,caveman,grill-me；默认全部"
+        )]
         skills: Option<Vec<String>>,
-        /// 输出父目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "输出父目录（默认当前目录）")]
         output: PathBuf,
     },
-    /// 同步模板更新到已生成的项目
+    #[command(about = "同步模板更新到已生成的项目")]
     Update {
-        /// 项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 批量更新多个项目目录（逗号分隔，如 dir1,dir2）
-        #[arg(long, value_delimiter = ',')]
+        #[arg(
+            long,
+            value_delimiter = ',',
+            help = "批量更新多个项目目录（逗号分隔，如 dir1,dir2）"
+        )]
         dirs: Option<Vec<PathBuf>>,
-        /// 纯受管技能资产与脚本直接对齐覆盖（即使无托管块也不判定为冲突）
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "纯受管技能资产与脚本直接对齐覆盖（即使无托管块也不判定为冲突）"
+        )]
         sync_skills: bool,
-        /// 重置 options["skills"] 为当前已启用层的默认技能集合，并清理磁盘上未修改的冗余技能
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "重置 options[\"skills\"] 为当前已启用层的默认技能集合，并清理磁盘上未修改的冗余技能"
+        )]
         reset_skills: bool,
     },
-    /// 给已纳管项目增量加层（合并层清单后按新层重渲染，不做全量重纳管）
+    #[command(about = "给已纳管项目增量加层（合并层清单后按新层重渲染，不做全量重纳管）")]
     AddLayer {
-        /// 项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 要追加的层，逗号分隔，如 just,bque
-        #[arg(short, long, value_delimiter = ',')]
+        #[arg(
+            short,
+            long,
+            value_delimiter = ',',
+            help = "要追加的层，逗号分隔，如 just,bque"
+        )]
         layers: Vec<String>,
-        /// 纯受管技能资产与脚本直接对齐覆盖（即使无托管块也不判定为冲突）
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "纯受管技能资产与脚本直接对齐覆盖（即使无托管块也不判定为冲突）"
+        )]
         sync_skills: bool,
     },
-    /// 枚举当前 GitHub 凭证可访问的全部仓库，汇总模板版本、Matt setup 与受管标签状态
+    #[command(
+        about = "枚举当前 GitHub 凭证可访问的全部仓库，汇总模板版本、Matt setup 与受管标签状态"
+    )]
     Fleet(fleet::FleetArgs),
-    /// 巡检项目的模板对齐状态（只读诊断受管文件与托管块漂移）
+    #[command(about = "巡检项目的模板对齐状态（只读诊断受管文件与托管块漂移）")]
     Audit {
-        /// 目标项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(
+            short,
+            long,
+            default_value = ".",
+            help = "目标项目目录（默认当前目录）"
+        )]
         dir: PathBuf,
-        /// 批量巡检多个项目目录（逗号分隔，如 dir1,dir2）
-        #[arg(long, value_delimiter = ',')]
+        #[arg(
+            long,
+            value_delimiter = ',',
+            help = "批量巡检多个项目目录（逗号分隔，如 dir1,dir2）"
+        )]
         dirs: Option<Vec<PathBuf>>,
-        /// 显示详细差异对比（diff）
-        #[arg(long)]
+        #[arg(long, help = "显示详细差异对比（diff）")]
         diff: bool,
-        /// 以 JSON 格式输出（供脚本/自动化消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出（供脚本/自动化消费）")]
         json: bool,
     },
-    /// 校验已生成项目的文档语言：en 项目零汉字，zh 项目文案必须含中文
-    ///
-    /// 按项目 manifest 的 skill_lang 判定，可用 --lang 覆盖；只检查模板托管文件。
-    /// 与 `audit`（查模板对齐漂移）互补，专查「文案没跟着语言轴走」这类基础错误。
+    #[command(
+        about = "校验已生成项目的文档语言：en 项目零汉字，zh 项目文案必须含中文",
+        long_about = "校验已生成项目的文档语言：en 项目零汉字，zh 项目文案必须含中文\n\n按项目 manifest 的 skill_lang 判定，可用 --lang 覆盖；只检查模板托管文件。 与 `audit`（查模板对齐漂移）互补，专查「文案没跟着语言轴走」这类基础错误。"
+    )]
     CheckLang {
-        /// 目标项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(
+            short,
+            long,
+            default_value = ".",
+            help = "目标项目目录（默认当前目录）"
+        )]
         dir: PathBuf,
-        /// 覆盖语言判定：zh / en
-        #[arg(long)]
+        #[arg(long, help = "覆盖语言判定：zh / en")]
         lang: Option<String>,
-        /// 以 JSON 格式输出（供脚本/自动化消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出（供脚本/自动化消费）")]
         json: bool,
     },
-    /// 纳管存量已有项目（初始化 .pengj-templates/manifest.json 并建立基线）
+    #[command(about = "纳管存量已有项目（初始化 .pengj-templates/manifest.json 并建立基线）")]
     Adopt {
-        /// 目标项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(
+            short,
+            long,
+            default_value = ".",
+            help = "目标项目目录（默认当前目录）"
+        )]
         dir: PathBuf,
-        /// 选择的层，逗号分隔，如 common,gate,agent,rust-workspace
-        #[arg(short, long, value_delimiter = ',')]
+        #[arg(
+            short,
+            long,
+            value_delimiter = ',',
+            help = "选择的层，逗号分隔，如 common,gate,agent,rust-workspace"
+        )]
         layers: Vec<String>,
-        /// 强制覆盖已有 manifest
-        #[arg(short, long)]
+        #[arg(short, long, help = "强制覆盖已有 manifest")]
         force: bool,
-        /// Rust edition（仅 rust/rust-workspace 层生效；允许 2015/2018/2021/2024）
-        #[arg(long, default_value = "2024")]
+        #[arg(
+            long,
+            default_value = "2024",
+            help = "Rust edition（仅 rust/rust-workspace 层生效；允许 2015/2018/2021/2024）"
+        )]
         edition: String,
-        /// Rust toolchain channel（允许 stable/beta/nightly 或版本号）
-        #[arg(long, default_value = "nightly-2026-12-15")]
+        #[arg(
+            long,
+            default_value = "nightly-2026-12-15",
+            help = "Rust toolchain channel（允许 stable/beta/nightly 或版本号）"
+        )]
         channel: String,
-        /// 使用 sccache 编译缓存（默认关；传 --sccache 开启）
-        #[arg(long, default_value_t = false)]
+        #[arg(
+            long,
+            default_value_t = false,
+            help = "使用 sccache 编译缓存（默认关；传 --sccache 开启）"
+        )]
         sccache: bool,
-        /// 使用 lld 链接器（默认开；传 --no-lld 关闭）
-        #[arg(long = "no-lld", action = clap::ArgAction::SetFalse, default_value_t = true)]
+        #[arg(long = "no-lld", action = clap::ArgAction::SetFalse, default_value_t = true, help = "使用 lld 链接器（默认开；传 --no-lld 关闭）")]
         lld: bool,
-        /// 中文编程：允许中文标识符/字面量，关闭相关命名 lint
-        #[arg(long)]
+        #[arg(long, help = "中文编程：允许中文标识符/字面量，关闭相关命名 lint")]
         chinese: bool,
-        /// 仓库主语言：zh 中文 / en 英文（统一驱动模板文案、提交主题语言与 CI 工作流语言门禁）
-        #[arg(long = "repo-lang")]
+        #[arg(
+            long = "repo-lang",
+            help = "仓库主语言：zh 中文 / en 英文（统一驱动模板文案、提交主题语言与 CI 工作流语言门禁）"
+        )]
         repo_lang: Option<String>,
-        /// [兼容旧参数] 等价于 --repo-lang
-        #[arg(long = "skill-lang", hide = true)]
+        #[arg(
+            long = "skill-lang",
+            hide = true,
+            help = "[兼容旧参数] 等价于 --repo-lang"
+        )]
         skill_lang: Option<String>,
-        /// [兼容旧参数] 若未显式传 --repo-lang / --skill-lang，则将仓库主语言设为 en
-        #[arg(long = "no-commit-zh", action = clap::ArgAction::SetFalse, default_value_t = true, hide = true)]
+        #[arg(long = "no-commit-zh", action = clap::ArgAction::SetFalse, default_value_t = true, hide = true, help = "[兼容旧参数] 若未显式传 --repo-lang / --skill-lang，则将仓库主语言设为 en")]
         commit_zh: bool,
-        /// 阶段性完工与收尾时是否要求自动提交并推送（默认关，传 --commit-and-push 开启）
-        #[arg(long = "commit-and-push", default_value_t = false)]
+        #[arg(
+            long = "commit-and-push",
+            default_value_t = false,
+            help = "阶段性完工与收尾时是否要求自动提交并推送（默认关，传 --commit-and-push 开启）"
+        )]
         commit_and_push: bool,
-        /// 选择的技能，逗号分隔如 commit,caveman；默认全部
-        #[arg(long, value_delimiter = ',')]
+        #[arg(
+            long,
+            value_delimiter = ',',
+            help = "选择的技能，逗号分隔如 commit,caveman；默认全部"
+        )]
         skills: Option<Vec<String>>,
     },
-    /// 仓库级初始化：工作区链接、仓库级 Git 配置与子模块补缺
-    ///
-    /// 不依赖模板目录；供 `just doctor --fix` 调用，也可单独使用。
+    #[command(
+        about = "仓库级初始化：工作区链接、仓库级 Git 配置与子模块补缺",
+        long_about = "仓库级初始化：工作区链接、仓库级 Git 配置与子模块补缺\n\n不依赖模板目录；供 `just doctor --fix` 调用，也可单独使用。"
+    )]
     Repo {
         #[command(subcommand)]
         cmd: RepoCommand,
     },
-    /// 安装与配置 MCP 服务器（机器级，跨项目共用）
+    #[command(about = "安装与配置 MCP 服务器（机器级，跨项目共用）")]
     Mcp {
         #[command(subcommand)]
         cmd: McpCommand,
     },
-    /// 提交门禁：约定式提交校验、代码语言守卫与 git 钩子安装
-    ///
-    /// 门禁内置于本 CLI，无独立二进制；参数原样透传：
-    /// `audit`（默认）、`fmt`、`commit-msg <文件>`、`hook pre-commit|commit-msg|pre-push`、
-    /// `hooks install`、`selftest`。
+    #[command(
+        about = "提交门禁：约定式提交校验、代码语言守卫与 git 钩子安装",
+        long_about = "提交门禁：约定式提交校验、代码语言守卫与 git 钩子安装\n\n门禁内置于本 CLI，无独立二进制；参数原样透传： `audit`（默认）、`fmt`、`commit-msg <文件>`、`hook pre-commit|commit-msg|pre-push`、 `hooks install`、`selftest`。"
+    )]
     Gate {
-        /// 透传给门禁的参数
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            help = "透传给门禁的参数"
+        )]
         args: Vec<String>,
     },
-    /// 子仓库：读取机器可读的登记表，渲染清单或做健康体检
-    ///
-    /// 登记表是子仓库的唯一事实源，与子仓库同步技能读的是同一份文件。
+    #[command(
+        about = "子仓库：读取机器可读的登记表，渲染清单或做健康体检",
+        long_about = "子仓库：读取机器可读的登记表，渲染清单或做健康体检\n\n登记表是子仓库的唯一事实源，与子仓库同步技能读的是同一份文件。"
+    )]
     Subrepo {
         #[command(subcommand)]
         cmd: SubrepoCommand,
     },
-    /// 依赖迁移水位线：检查 .pengj-templates/migrations.toml 与当前实际依赖指针的一致性
-    ///
-    /// 不依赖模板目录；退出码分级与 subrepo check 一致：0 全部通过，1 有失败项，2 仅有警告项。
+    #[command(
+        about = "依赖迁移水位线：检查 .pengj-templates/migrations.toml 与当前实际依赖指针的一致性",
+        long_about = "依赖迁移水位线：检查 .pengj-templates/migrations.toml 与当前实际依赖指针的一致性\n\n不依赖模板目录；退出码分级与 subrepo check 一致：0 全部通过，1 有失败项，2 仅有警告项。"
+    )]
     Migration {
         #[command(subcommand)]
         cmd: MigrationCommand,
     },
-    /// 工作树：共享编译目录的推导与校验、按名新建工作树
-    ///
-    /// 共享目录就是主工作树的 `target/`（取 `git worktree list` 第一条），
-    /// 同一仓库的所有工作树推出同一个值，构建配方与自检读同一个值。
+    #[command(
+        about = "工作树：共享编译目录的推导与校验、按名新建工作树",
+        long_about = "工作树：共享编译目录的推导与校验、按名新建工作树\n\n共享目录就是主工作树的 `target/`（取 `git worktree list` 第一条）， 同一仓库的所有工作树推出同一个值，构建配方与自检读同一个值。"
+    )]
     Worktree {
         #[command(subcommand)]
         cmd: WorktreeCommand,
     },
-    /// Rust 编译产物修剪（target prune）：按龄与自适应低盘压回收陈旧产物，保留近期已编译依赖
-    ///
-    /// 不依赖模板目录；启用 worktree 层时自动作用于主工作树的共享编译目录。
+    #[command(
+        about = "Rust 编译产物修剪（target prune）：按龄与自适应低盘压回收陈旧产物，保留近期已编译依赖",
+        long_about = "Rust 编译产物修剪（target prune）：按龄与自适应低盘压回收陈旧产物，保留近期已编译依赖\n\n不依赖模板目录；启用 worktree 层时自动作用于主工作树的共享编译目录。"
+    )]
     Target {
         #[command(subcommand)]
         cmd: TargetCommand,
     },
 
-    /// 声明式测试分区规划与执行（读取 .pengj-templates/test-partitions.toml）
+    #[command(about = "声明式测试分区规划与执行（读取 .pengj-templates/test-partitions.toml）")]
     TestPart {
         #[command(subcommand)]
         cmd: TestPartCommand,
     },
-    /// 项目环境自检：按 manifest 启用的层检查工具链、提交钩子、工作区链接、子仓库与共享编译目录
-    ///
-    /// 不依赖模板目录；以 `.pengj-templates/manifest.json` 为唯一事实源。
-    /// 退出码：0 无错误（允许存在警告），1 存在错误。
+    #[command(
+        about = "项目环境自检：按 manifest 启用的层检查工具链、提交钩子、工作区链接、子仓库与共享编译目录",
+        long_about = "项目环境自检：按 manifest 启用的层检查工具链、提交钩子、工作区链接、子仓库与共享编译目录\n\n不依赖模板目录；以 `.pengj-templates/manifest.json` 为唯一事实源。 退出码：0 无错误（允许存在警告），1 存在错误。"
+    )]
     Doctor {
-        /// 项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 本地修复模式：激活提交钩子、补齐工作区链接与共享编译目录（永不联网）
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "本地修复模式：激活提交钩子、补齐工作区链接与共享编译目录（永不联网）"
+        )]
         fix: bool,
-        /// 覆盖输出语言：zh / en（默认取 manifest.options.repo_lang，缺省 zh）
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "覆盖输出语言：zh / en（默认取 manifest.options.repo_lang，缺省 zh）"
+        )]
         lang: Option<String>,
-        /// 以 JSON 格式输出结构化报告（键名恒为英文）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出结构化报告（键名恒为英文）")]
         json: bool,
     },
-    /// 一键装机：按 manifest 启用的层安装缺失工具链、拉齐子模块并完成本地初始化
-    ///
-    /// 不依赖模板目录；以 `.pengj-templates/manifest.json` 为唯一事实源。
-    /// 退出码：0 全部就绪或仅含告警，1 存在失败步骤。
+    #[command(
+        about = "一键装机：按 manifest 启用的层安装缺失工具链、拉齐子模块并完成本地初始化",
+        long_about = "一键装机：按 manifest 启用的层安装缺失工具链、拉齐子模块并完成本地初始化\n\n不依赖模板目录；以 `.pengj-templates/manifest.json` 为唯一事实源。 退出码：0 全部就绪或仅含告警，1 存在失败步骤。"
+    )]
     Setup {
-        /// 项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 仅计算并打印装机计划，不执行任何下载、安装或写入
-        #[arg(long = "dry-run")]
+        #[arg(
+            long = "dry-run",
+            help = "仅计算并打印装机计划，不执行任何下载、安装或写入"
+        )]
         dry_run: bool,
-        /// 强制按临时受限环境执行（自动关闭 Rust 增量编译）
-        #[arg(long, alias = "ci", conflicts_with = "no_ephemeral")]
+        #[arg(
+            long,
+            alias = "ci",
+            conflicts_with = "no_ephemeral",
+            help = "强制按临时受限环境执行（自动关闭 Rust 增量编译）"
+        )]
         ephemeral: bool,
-        /// 禁止临时受限环境优化（覆盖 CI 与磁盘空间自动探测）
-        #[arg(long = "no-ephemeral", conflicts_with = "ephemeral")]
+        #[arg(
+            long = "no-ephemeral",
+            conflicts_with = "ephemeral",
+            help = "禁止临时受限环境优化（覆盖 CI 与磁盘空间自动探测）"
+        )]
         no_ephemeral: bool,
-        /// 覆盖输出语言：zh / en（默认取 manifest.options.repo_lang，缺省 zh）
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "覆盖输出语言：zh / en（默认取 manifest.options.repo_lang，缺省 zh）"
+        )]
         lang: Option<String>,
-        /// 以 JSON 格式输出结构化报告（键名恒为英文）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出结构化报告（键名恒为英文）")]
         json: bool,
     },
-    /// 立即检查 CLI 是否有新版本（同步联网，不写提示状态之外的任何东西）
-    ///
-    /// 日常运行时由后台异步检查代替，这条命令用于脚本或想立刻知道答案的场合。
+    #[command(
+        about = "立即检查 CLI 是否有新版本（同步联网，不写提示状态之外的任何东西）",
+        long_about = "立即检查 CLI 是否有新版本（同步联网，不写提示状态之外的任何东西）\n\n日常运行时由后台异步检查代替，这条命令用于脚本或想立刻知道答案的场合。"
+    )]
     CheckUpdate {
-        /// 以 JSON 格式输出（供脚本/自动化消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出（供脚本/自动化消费）")]
         json: bool,
-        /// 联网超时（秒，默认 8）
-        #[arg(long)]
+        #[arg(long, help = "联网超时（秒，默认 8）")]
         timeout: Option<u64>,
     },
-    /// 后台更新检查本体（内部使用，不由用户直接调用）
-    #[command(name = "__update-check", hide = true)]
+    #[command(
+        name = "__update-check",
+        hide = true,
+        about = "后台更新检查本体（内部使用，不由用户直接调用）"
+    )]
     BackgroundUpdateCheck,
-    /// 更新本工具自身（二进制 + 运行时模板）
-    ///
-    /// 与 `update` 是两层事：`update` 把模板同步进项目，`self update` 换的是
-    /// 装在机器上的这个程序。默认取 GitHub Releases 的最新版，`--from-source`
-    /// 用当前工作区的构建产物（拿得到未发布的改动）。
-    #[command(name = "self")]
+    #[command(
+        name = "self",
+        about = "更新本工具自身（二进制 + 运行时模板）",
+        long_about = "更新本工具自身（二进制 + 运行时模板）\n\n与 `update` 是两层事：`update` 把模板同步进项目，`self update` 换的是 装在机器上的这个程序。默认取 GitHub Releases 的最新版，`--from-source` 用当前工作区的构建产物（拿得到未发布的改动）。"
+    )]
     SelfCmd {
         #[command(subcommand)]
         cmd: SelfCommand,
@@ -318,340 +408,357 @@ enum Command {
 
 #[derive(Subcommand, Clone)]
 enum McpCommand {
-    /// 列出配方目录中的服务器及其在本机的状态
+    #[command(about = "列出配方目录中的服务器及其在本机的状态")]
     List {
-        /// 以 JSON 数组输出（供脚本消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 数组输出（供脚本消费）")]
         json: bool,
     },
-    /// 安装主体并注册到客户端全局配置
+    #[command(about = "安装主体并注册到客户端全局配置")]
     Add {
-        /// 服务器名（见 `mcp list`）
+        #[arg(help = "服务器名（见 `mcp list`）")]
         name: String,
-        /// 目标客户端，逗号分隔；默认全部（workbuddy,opencode,claude-code,agy,trae）
-        #[arg(long, value_delimiter = ',')]
+        #[arg(
+            long,
+            value_delimiter = ',',
+            help = "目标客户端，逗号分隔；默认全部（workbuddy,opencode,claude-code,agy,trae）"
+        )]
         clients: Vec<String>,
-        /// 只写配置，跳过主体安装
-        #[arg(long)]
+        #[arg(long, help = "只写配置，跳过主体安装")]
         skip_install: bool,
-        /// 只打印计划，不落盘
-        #[arg(long)]
+        #[arg(long, help = "只打印计划，不落盘")]
         dry_run: bool,
-        /// 附属产物的源目录（对应仓库副本的根目录）
-        #[arg(long)]
+        #[arg(long, help = "附属产物的源目录（对应仓库副本的根目录）")]
         source_root: Option<PathBuf>,
-        /// 同时拷贝附属产物（如 RenderDoc UI 扩展）
-        #[arg(long)]
+        #[arg(long, help = "同时拷贝附属产物（如 RenderDoc UI 扩展）")]
         with_side: bool,
-        /// 同时改写第三方程序配置以启用（如 RenderDoc AlwaysLoad_Extensions）
-        #[arg(long = "enable-app")]
+        #[arg(
+            long = "enable-app",
+            help = "同时改写第三方程序配置以启用（如 RenderDoc AlwaysLoad_Extensions）"
+        )]
         enable_app: bool,
     },
-    /// 从所有客户端配置中移除
+    #[command(about = "从所有客户端配置中移除")]
     Remove {
         name: String,
-        /// 同时卸载主体（uv tool uninstall）
-        #[arg(long)]
+        #[arg(long, help = "同时卸载主体（uv tool uninstall）")]
         purge: bool,
     },
-    /// 打印某客户端可粘贴的配置片段
+    #[command(about = "打印某客户端可粘贴的配置片段")]
     Print {
         name: String,
-        /// 客户端 id（默认 workbuddy）
-        #[arg(long)]
+        #[arg(long, help = "客户端 id（默认 workbuddy）")]
         client: Option<String>,
     },
-    /// 巡检客户端配置并做真实握手
+    #[command(about = "巡检客户端配置并做真实握手")]
     Doctor {
-        /// 只检查指定服务器
-        #[arg(long)]
+        #[arg(long, help = "只检查指定服务器")]
         server: Option<String>,
-        /// 单步握手超时（秒）
-        #[arg(long, default_value_t = 8)]
+        #[arg(long, default_value_t = 8, help = "单步握手超时（秒）")]
         timeout: u64,
-        /// 只做静态检查，不起进程
-        #[arg(long = "static-only")]
+        #[arg(long = "static-only", help = "只做静态检查，不起进程")]
         static_only: bool,
-        /// 就地清理死链条目
-        #[arg(long)]
+        #[arg(long, help = "就地清理死链条目")]
         fix: bool,
-        /// 以 JSON 输出（供脚本消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 输出（供脚本消费）")]
         json: bool,
     },
 }
 
 #[derive(Subcommand, Clone)]
 enum SubrepoCommand {
-    /// 把登记表渲染成人类可读的清单（名称、相对路径、依赖模式、上游跟踪分支）
-    ///
-    /// 登记表为空或条目缺少必填字段时直接报错退出，不输出半成品。
+    #[command(
+        about = "把登记表渲染成人类可读的清单（名称、相对路径、依赖模式、上游跟踪分支）",
+        long_about = "把登记表渲染成人类可读的清单（名称、相对路径、依赖模式、上游跟踪分支）\n\n登记表为空或条目缺少必填字段时直接报错退出，不输出半成品。"
+    )]
     List {
-        /// 项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 以 JSON 格式输出（供脚本/自动化消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出（供脚本/自动化消费）")]
         json: bool,
     },
-    /// 对项目做子仓库体检：嵌套工作区红线、子模块就绪状态、依赖模式自洽
-    ///
-    /// 退出码分级：0 全部通过，1 有失败项，2 只有警告项。
+    #[command(
+        about = "对项目做子仓库体检：嵌套工作区红线、子模块就绪状态、依赖模式自洽",
+        long_about = "对项目做子仓库体检：嵌套工作区红线、子模块就绪状态、依赖模式自洽\n\n退出码分级：0 全部通过，1 有失败项，2 只有警告项。"
+    )]
     Check {
-        /// 项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 以 JSON 格式输出（供脚本/自动化消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出（供脚本/自动化消费）")]
         json: bool,
     },
 }
 
 #[derive(Subcommand, Clone)]
 enum MigrationCommand {
-    /// 检查当前依赖实际引用与 .pengj-templates/migrations.toml 水位线是否一致
-    ///
-    /// 退出码分级：0 全部通过，1 有失败项，2 仅有警告项。
+    #[command(
+        about = "检查当前依赖实际引用与 .pengj-templates/migrations.toml 水位线是否一致",
+        long_about = "检查当前依赖实际引用与 .pengj-templates/migrations.toml 水位线是否一致\n\n退出码分级：0 全部通过，1 有失败项，2 仅有警告项。"
+    )]
     Check {
-        /// 项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 以 JSON 格式输出（供脚本/自动化消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出（供脚本/自动化消费）")]
         json: bool,
     },
 }
 
 #[derive(Subcommand, Clone)]
 enum WorktreeCommand {
-    /// 打印共享编译目录的绝对路径（构建配方与自检都读这个值，不各自推导）
+    #[command(about = "打印共享编译目录的绝对路径（构建配方与自检都读这个值，不各自推导）")]
     TargetDir {
-        /// 项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 目录缺失时顺手创建（只补缺、不覆盖）
-        #[arg(long)]
+        #[arg(long, help = "目录缺失时顺手创建（只补缺、不覆盖）")]
         ensure: bool,
-        /// 以 JSON 格式输出（供脚本消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出（供脚本消费）")]
         json: bool,
     },
-    /// 校验共享编译目录：存在、可写、没有指向别处的覆盖值
-    ///
-    /// 退出码：0 就绪，1 缺失或不可写，2 就绪但被环境变量指向了别处。
+    #[command(
+        about = "校验共享编译目录：存在、可写、没有指向别处的覆盖值",
+        long_about = "校验共享编译目录：存在、可写、没有指向别处的覆盖值\n\n退出码：0 就绪，1 缺失或不可写，2 就绪但被环境变量指向了别处。"
+    )]
     Check {
-        /// 项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 修复模式：创建缺失的目录（只补缺、不覆盖）
-        #[arg(long)]
+        #[arg(long, help = "修复模式：创建缺失的目录（只补缺、不覆盖）")]
         fix: bool,
-        /// 以 JSON 格式输出（供脚本消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出（供脚本消费）")]
         json: bool,
     },
-    /// 新建工作树：分支 + 目录一次做完，接线共享编译目录并补齐子模块
-    ///
-    /// 目录建在主仓同级、以主仓目录名为前缀；目标已存在时明确报错。
+    #[command(
+        about = "新建工作树：分支 + 目录一次做完，接线共享编译目录并补齐子模块",
+        long_about = "新建工作树：分支 + 目录一次做完，接线共享编译目录并补齐子模块\n\n目录建在主仓同级、以主仓目录名为前缀；目标已存在时明确报错。"
+    )]
     Create {
-        /// 工作树名称（同时作为分支名与目录后缀）
+        #[arg(help = "工作树名称（同时作为分支名与目录后缀）")]
         name: String,
-        /// 主仓目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "主仓目录（默认当前目录）")]
         dir: PathBuf,
-        /// 以 JSON 格式输出（供脚本消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出（供脚本消费）")]
         json: bool,
     },
 }
 
 #[derive(Subcommand, Clone)]
 enum TestPartCommand {
-    /// 列出所有声明式测试分区及其包含的 crate
+    #[command(about = "列出所有声明式测试分区及其包含的 crate")]
     List {
-        /// 目标项目目录（默认当前目录）
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", help = "目标项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 输出 JSON
-        #[arg(long)]
+        #[arg(long, help = "输出 JSON")]
         json: bool,
     },
-    /// 根据 git diff 与 Cargo 反向依赖图计算受影响的测试分区
+    #[command(about = "根据 git diff 与 Cargo 反向依赖图计算受影响的测试分区")]
     Plan {
-        /// 目标项目目录（默认当前目录）
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", help = "目标项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 对比基线（commit SHA 或分支名）
-        #[arg(long)]
+        #[arg(long, help = "对比基线（commit SHA 或分支名）")]
         base: Option<String>,
-        /// 目标提交（默认 HEAD）
-        #[arg(long, default_value = "HEAD")]
+        #[arg(long, default_value = "HEAD", help = "目标提交（默认 HEAD）")]
         head: String,
-        /// 纳入本机工作区未提交变动
-        #[arg(long)]
+        #[arg(long, help = "纳入本机工作区未提交变动")]
         include_working_tree: bool,
-        /// 从文件逐行读取变更路径计算受影响分区（无需调用 git diff）
-        #[arg(long = "changed-files-file", value_name = "PATH")]
+        #[arg(
+            long = "changed-files-file",
+            value_name = "PATH",
+            help = "从文件逐行读取变更路径计算受影响分区（无需调用 git diff）"
+        )]
         changed_files_file: Option<PathBuf>,
-        /// 强制选择全部分区
-        #[arg(long)]
+        #[arg(long, help = "强制选择全部分区")]
         force_all: bool,
-        /// 输出格式：json / gha-matrix / names
-        #[arg(long, default_value = "json")]
+        #[arg(
+            long,
+            default_value = "json",
+            help = "输出格式：json / gha-matrix / names"
+        )]
         format: String,
     },
-    /// 执行单个命名测试分区
+    #[command(about = "执行单个命名测试分区")]
     Run {
-        /// 目标项目目录（默认当前目录）
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", help = "目标项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 分区名称
-        #[arg(long)]
+        #[arg(long, help = "分区名称")]
         partition: String,
-        /// cargo-nextest 配置档（default / fast / ci）
-        #[arg(long, default_value = "default")]
+        #[arg(
+            long,
+            default_value = "default",
+            help = "cargo-nextest 配置档（default / fast / ci）"
+        )]
         profile: String,
-        /// 同步运行该分区库包的文档测试（cargo test --doc）
-        #[arg(long)]
+        #[arg(long, help = "同步运行该分区库包的文档测试（cargo test --doc）")]
         with_doc: bool,
-        /// 通过 bque run -- 排队执行 cargo 命令
-        #[arg(long)]
+        #[arg(long, help = "通过 bque run -- 排队执行 cargo 命令")]
         bque: bool,
-        /// 仅打印待执行命令，不真正运行
-        #[arg(long)]
+        #[arg(long, help = "仅打印待执行命令，不真正运行")]
         dry_run: bool,
-        /// 透传给 cargo nextest run 的额外参数
-        #[arg(last = true)]
+        #[arg(last = true, help = "透传给 cargo nextest run 的额外参数")]
         extra_args: Vec<String>,
     },
-    /// 本机按需测试：自动计算并默认按精确受影响 crate（及模块映射）运行，PR 档自动放行改动测试
+    #[command(
+        about = "本机按需测试：自动计算并默认按精确受影响 crate（及模块映射）运行，PR 档自动放行改动测试"
+    )]
     Affected {
-        /// 目标项目目录（默认当前目录）
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", help = "目标项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 对比基线（默认自动探测 origin/main / main / HEAD~1）
-        #[arg(long)]
+        #[arg(long, help = "对比基线（默认自动探测 origin/main / main / HEAD~1）")]
         base: Option<String>,
-        /// cargo-nextest 配置档（pr / fast / default / ci）
-        #[arg(long, default_value = "pr")]
+        #[arg(
+            long,
+            default_value = "pr",
+            help = "cargo-nextest 配置档（pr / fast / default / ci）"
+        )]
         profile: String,
-        /// 回退到整分区运行（关闭默认精确 crate 级裁剪）
-        #[arg(long = "partition-level", default_value_t = false)]
+        #[arg(
+            long = "partition-level",
+            default_value_t = false,
+            help = "回退到整分区运行（关闭默认精确 crate 级裁剪）"
+        )]
         partition_level: bool,
-        /// 同步运行受影响分区库包的文档测试
-        #[arg(long)]
+        #[arg(long, help = "同步运行受影响分区库包的文档测试")]
         with_doc: bool,
-        /// 通过 bque run -- 排队执行 cargo 命令
-        #[arg(long)]
+        #[arg(long, help = "通过 bque run -- 排队执行 cargo 命令")]
         bque: bool,
-        /// 仅预览受影响分区与命令，不真正运行
-        #[arg(long)]
+        #[arg(long, help = "仅预览受影响分区与命令，不真正运行")]
         dry_run: bool,
-        /// 透传给 cargo nextest run 的额外参数
-        #[arg(last = true)]
+        #[arg(last = true, help = "透传给 cargo nextest run 的额外参数")]
         extra_args: Vec<String>,
     },
-    /// 本机按需静态检查：自动计算并仅对受影响 crate 运行 cargo clippy --no-deps
+    #[command(about = "本机按需静态检查：自动计算并仅对受影响 crate 运行 cargo clippy --no-deps")]
     ClippyAffected {
-        /// 目标项目目录（默认当前目录）
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", help = "目标项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 对比基线（默认自动探测 origin/main / main / HEAD~1）
-        #[arg(long)]
+        #[arg(long, help = "对比基线（默认自动探测 origin/main / main / HEAD~1）")]
         base: Option<String>,
-        /// 通过 bque run -- 排队执行 cargo 命令
-        #[arg(long)]
+        #[arg(long, help = "通过 bque run -- 排队执行 cargo 命令")]
         bque: bool,
-        /// 仅预览受影响包与命令，不真正运行
-        #[arg(long)]
+        #[arg(long, help = "仅预览受影响包与命令，不真正运行")]
         dry_run: bool,
-        /// 透传给 clippy lint 的额外参数
-        #[arg(last = true)]
+        #[arg(last = true, help = "透传给 clippy lint 的额外参数")]
         extra_args: Vec<String>,
     },
 }
 
 #[derive(Subcommand, Clone)]
 enum TargetCommand {
-    /// 按龄与自适应低盘压修剪 target/ 陈旧产物（绝不误删近期已编译依赖）
+    #[command(about = "按龄与自适应低盘压修剪 target/ 陈旧产物（绝不误删近期已编译依赖）")]
     Prune {
-        /// 项目目录（默认当前目录；传入 --target-dir 时忽略）
-        #[arg(short, long, default_value = ".")]
+        #[arg(
+            short,
+            long,
+            default_value = ".",
+            help = "项目目录（默认当前目录；传入 --target-dir 时忽略）"
+        )]
         dir: PathBuf,
-        /// 直接指定独立的 Cargo target/ 目录路径（用于 .dagu-verify/target/<repo> 等独立共享缓存）
-        #[arg(long = "target-dir", value_name = "PATH")]
+        #[arg(
+            long = "target-dir",
+            value_name = "PATH",
+            help = "直接指定独立的 Cargo target/ 目录路径（用于 .dagu-verify/target/<repo> 等独立共享缓存）"
+        )]
         target_dir: Option<PathBuf>,
-        /// 自动模式：走冷却期（默认 1 天）与低盘压快路径；遇 CI / 锁忙静默跳过
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "自动模式：走冷却期（默认 1 天）与低盘压快路径；遇 CI / 锁忙静默跳过"
+        )]
         auto: bool,
-        /// 预览模式：仅统计预计可回收空间，不删除任何文件
-        #[arg(long = "dry-run")]
+        #[arg(
+            long = "dry-run",
+            help = "预览模式：仅统计预计可回收空间，不删除任何文件"
+        )]
         dry_run: bool,
-        /// 活跃依赖产物保留天数（默认 14，可由 PENGJ_TARGET_KEEP_DAYS 覆盖）
-        #[arg(long = "keep-days")]
+        #[arg(
+            long = "keep-days",
+            help = "活跃依赖产物保留天数（默认 14，可由 PENGJ_TARGET_KEEP_DAYS 覆盖）"
+        )]
         keep_days: Option<u64>,
-        /// incremental/ 增量会话保留天数（默认 3）
-        #[arg(long = "incremental-keep-days")]
+        #[arg(
+            long = "incremental-keep-days",
+            help = "incremental/ 增量会话保留天数（默认 3）"
+        )]
         incremental_keep_days: Option<u64>,
-        /// 单仓 target/ 容量上限（如 20G、512M；默认 20G，可由 PENGJ_TARGET_MAX_GB 覆盖）
-        #[arg(long = "max-size")]
+        #[arg(
+            long = "max-size",
+            help = "单仓 target/ 容量上限（如 20G、512M；默认 20G，可由 PENGJ_TARGET_MAX_GB 覆盖）"
+        )]
         max_size: Option<String>,
-        /// `--auto` 冷却周期天数（默认 1，可由 PENGJ_TARGET_COOLDOWN_DAYS 覆盖）
-        #[arg(long = "cooldown-days")]
+        #[arg(
+            long = "cooldown-days",
+            help = "`--auto` 冷却周期天数（默认 1，可由 PENGJ_TARGET_COOLDOWN_DAYS 覆盖）"
+        )]
         cooldown_days: Option<u64>,
-        /// 常规热产物保护窗口小时数（默认 24，可由 PENGJ_TARGET_HOT_HOURS 覆盖）
-        #[arg(long = "hot-protect-hours")]
+        #[arg(
+            long = "hot-protect-hours",
+            help = "常规热产物保护窗口小时数（默认 24，可由 PENGJ_TARGET_HOT_HOURS 覆盖）"
+        )]
         hot_protect_hours: Option<u64>,
-        /// 额外纳入按龄/LRU 回收的 target/ 相对子目录（如 debug/test-data，可重复，亦可由 PENGJ_TARGET_EXTRA_DIRS 指定）
-        #[arg(long = "extra-dir", value_name = "RELPATH")]
+        #[arg(
+            long = "extra-dir",
+            value_name = "RELPATH",
+            help = "额外纳入按龄/LRU 回收的 target/ 相对子目录（如 debug/test-data，可重复，亦可由 PENGJ_TARGET_EXTRA_DIRS 指定）"
+        )]
         extra_dirs: Vec<String>,
-        /// 覆盖输出语言：zh / en（默认取 manifest.options.repo_lang，缺省 zh）
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "覆盖输出语言：zh / en（默认取 manifest.options.repo_lang，缺省 zh）"
+        )]
         lang: Option<String>,
-        /// 以 JSON 格式输出结构化报告（键名恒为英文）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出结构化报告（键名恒为英文）")]
         json: bool,
     },
-    /// 跨仓批量清扫工作区根目录下所有项目 target/ 及 .dagu-verify/target/*（默认跳过符号链接防跨盘重复）
+    #[command(
+        about = "跨仓批量清扫工作区根目录下所有项目 target/ 及 .dagu-verify/target/*（默认跳过符号链接防跨盘重复）"
+    )]
     Sweep {
-        /// 待扫描的工作区根目录（可重复传入，默认当前目录）
-        #[arg(long = "root", value_name = "DIR")]
+        #[arg(
+            long = "root",
+            value_name = "DIR",
+            help = "待扫描的工作区根目录（可重复传入，默认当前目录）"
+        )]
         roots: Vec<PathBuf>,
-        /// 是否穿透符号链接目录（默认 false）
-        #[arg(long = "follow-links")]
+        #[arg(long = "follow-links", help = "是否穿透符号链接目录（默认 false）")]
         follow_links: bool,
-        /// 自动模式：走冷却期与低盘压快路径；仅在实际回收空间时打印单行摘要
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "自动模式：走冷却期与低盘压快路径；仅在实际回收空间时打印单行摘要"
+        )]
         auto: bool,
-        /// 预览模式：仅统计预计可回收空间，不删除任何文件
-        #[arg(long = "dry-run")]
+        #[arg(
+            long = "dry-run",
+            help = "预览模式：仅统计预计可回收空间，不删除任何文件"
+        )]
         dry_run: bool,
-        /// 活跃依赖产物保留天数（默认 14）
-        #[arg(long = "keep-days")]
+        #[arg(long = "keep-days", help = "活跃依赖产物保留天数（默认 14）")]
         keep_days: Option<u64>,
-        /// incremental/ 增量会话保留天数（默认 3）
-        #[arg(long = "incremental-keep-days")]
+        #[arg(
+            long = "incremental-keep-days",
+            help = "incremental/ 增量会话保留天数（默认 3）"
+        )]
         incremental_keep_days: Option<u64>,
-        /// 单仓 target/ 容量上限（如 20G、512M；默认 20G）
-        #[arg(long = "max-size")]
+        #[arg(
+            long = "max-size",
+            help = "单仓 target/ 容量上限（如 20G、512M；默认 20G）"
+        )]
         max_size: Option<String>,
-        /// `--auto` 冷却周期天数（默认 1）
-        #[arg(long = "cooldown-days")]
+        #[arg(long = "cooldown-days", help = "`--auto` 冷却周期天数（默认 1）")]
         cooldown_days: Option<u64>,
-        /// 常规热产物保护窗口小时数（默认 24）
-        #[arg(long = "hot-protect-hours")]
+        #[arg(
+            long = "hot-protect-hours",
+            help = "常规热产物保护窗口小时数（默认 24）"
+        )]
         hot_protect_hours: Option<u64>,
-        /// 额外纳入回收的相对子目录（可重复）
-        #[arg(long = "extra-dir", value_name = "RELPATH")]
+        #[arg(
+            long = "extra-dir",
+            value_name = "RELPATH",
+            help = "额外纳入回收的相对子目录（可重复）"
+        )]
         extra_dirs: Vec<String>,
-        /// 覆盖输出语言：zh / en（默认 zh）
-        #[arg(long)]
+        #[arg(long, help = "覆盖输出语言：zh / en（默认 zh）")]
         lang: Option<String>,
-        /// 以 JSON 格式输出结构化报告
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出结构化报告")]
         json: bool,
     },
-    /// 管理本机 OS 级无人值守定时清扫（Windows Task Scheduler / Linux systemd --user / crontab）
+    #[command(
+        about = "管理本机 OS 级无人值守定时清扫（Windows Task Scheduler / Linux systemd --user / crontab）"
+    )]
     Schedule {
         #[command(subcommand)]
         command: TargetScheduleCommand,
@@ -660,108 +767,115 @@ enum TargetCommand {
 
 #[derive(Subcommand, Clone)]
 enum TargetScheduleCommand {
-    /// 安装或更新本机定时清扫任务（默认每 6 小时后台静默执行 target sweep --auto）
+    #[command(
+        about = "安装或更新本机定时清扫任务（默认每 6 小时后台静默执行 target sweep --auto）"
+    )]
     Install {
-        /// 待定时清扫的工作区根目录（可重复传入）
-        #[arg(long = "root", value_name = "DIR", required = true)]
+        #[arg(
+            long = "root",
+            value_name = "DIR",
+            required = true,
+            help = "待定时清扫的工作区根目录（可重复传入）"
+        )]
         roots: Vec<PathBuf>,
-        /// 调度间隔小时数（1..=24，默认 6）
-        #[arg(long = "interval-hours", default_value_t = pengj_core::DEFAULT_SCHEDULE_INTERVAL_HOURS)]
+        #[arg(long = "interval-hours", default_value_t = pengj_core::DEFAULT_SCHEDULE_INTERVAL_HOURS, help = "调度间隔小时数（1..=24，默认 6）")]
         interval_hours: u32,
-        /// 是否穿透符号链接目录（默认 false）
-        #[arg(long = "follow-links")]
+        #[arg(long = "follow-links", help = "是否穿透符号链接目录（默认 false）")]
         follow_links: bool,
-        /// 可选覆盖单仓容量上限（如 20G）
-        #[arg(long = "max-size")]
+        #[arg(long = "max-size", help = "可选覆盖单仓容量上限（如 20G）")]
         max_size: Option<String>,
-        /// 可选覆盖活跃产物保留天数
-        #[arg(long = "keep-days")]
+        #[arg(long = "keep-days", help = "可选覆盖活跃产物保留天数")]
         keep_days: Option<u64>,
-        /// 可选覆盖自动冷却天数
-        #[arg(long = "cooldown-days")]
+        #[arg(long = "cooldown-days", help = "可选覆盖自动冷却天数")]
         cooldown_days: Option<u64>,
-        /// 覆盖输出语言：zh / en（默认 zh）
-        #[arg(long)]
+        #[arg(long, help = "覆盖输出语言：zh / en（默认 zh）")]
         lang: Option<String>,
-        /// 以 JSON 格式输出状态
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出状态")]
         json: bool,
     },
-    /// 查看本机定时清扫任务状态与最近一次执行记录
+    #[command(about = "查看本机定时清扫任务状态与最近一次执行记录")]
     Status {
-        /// 覆盖输出语言：zh / en（默认 zh）
-        #[arg(long)]
+        #[arg(long, help = "覆盖输出语言：zh / en（默认 zh）")]
         lang: Option<String>,
-        /// 以 JSON 格式输出状态
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出状态")]
         json: bool,
     },
-    /// 卸载本机定时清扫任务与包装脚本
+    #[command(about = "卸载本机定时清扫任务与包装脚本")]
     Remove {
-        /// 覆盖输出语言：zh / en（默认 zh）
-        #[arg(long)]
+        #[arg(long, help = "覆盖输出语言：zh / en（默认 zh）")]
         lang: Option<String>,
-        /// 以 JSON 格式输出状态
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出状态")]
         json: bool,
     },
 }
 
 #[derive(Subcommand, Clone)]
 enum RepoCommand {
-    /// 检查工作区链接与仓库级配置（缺失或冲突时退出码非 0）
+    #[command(about = "检查工作区链接与仓库级配置（缺失或冲突时退出码非 0）")]
     Status {
-        /// 项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 追加或覆盖链接，格式 <link>=<target>（相对项目根，可重复）
-        #[arg(long = "link", value_name = "LINK=TARGET")]
+        #[arg(
+            long = "link",
+            value_name = "LINK=TARGET",
+            help = "追加或覆盖链接，格式 <link>=<target>（相对项目根，可重复）"
+        )]
         links: Vec<String>,
-        /// 以 JSON 格式输出（供脚本/自动化消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出（供脚本/自动化消费）")]
         json: bool,
     },
-    /// 创建缺失的工作区链接并补齐仓库级配置（幂等，不覆盖已有内容）
+    #[command(about = "创建缺失的工作区链接并补齐仓库级配置（幂等，不覆盖已有内容）")]
     Init {
-        /// 项目目录（默认当前目录）
-        #[arg(short, long, default_value = ".")]
+        #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
-        /// 追加或覆盖链接，格式 <link>=<target>（相对项目根，可重复）
-        #[arg(long = "link", value_name = "LINK=TARGET")]
+        #[arg(
+            long = "link",
+            value_name = "LINK=TARGET",
+            help = "追加或覆盖链接，格式 <link>=<target>（相对项目根，可重复）"
+        )]
         links: Vec<String>,
-        /// 跳过子模块补缺（默认在存在 .gitmodules 时只初始化未初始化的子模块）
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "跳过子模块补缺（默认在存在 .gitmodules 时只初始化未初始化的子模块）"
+        )]
         no_submodules: bool,
-        /// 以 JSON 格式输出（供脚本/自动化消费）
-        #[arg(long)]
+        #[arg(long, help = "以 JSON 格式输出（供脚本/自动化消费）")]
         json: bool,
     },
 }
 
 #[derive(Subcommand, Clone)]
 enum SelfCommand {
-    /// 升级安装根下的 CLI 与模板（默认最新发布版；--from-source 用本机构建）
+    #[command(about = "升级安装根下的 CLI 与模板（默认最新发布版；--from-source 用本机构建）")]
     Update {
-        /// 用当前工作区的源码构建后安装，而不是下载发布包
-        #[arg(long = "from-source")]
+        #[arg(
+            long = "from-source",
+            help = "用当前工作区的源码构建后安装，而不是下载发布包"
+        )]
         from_source: bool,
-        /// 指定版本（回滚用；缺省取最新发布版）
-        #[arg(long, value_name = "VERSION")]
+        #[arg(
+            long,
+            value_name = "VERSION",
+            help = "指定版本（回滚用；缺省取最新发布版）"
+        )]
         version: Option<String>,
-        /// 同版本也重装、允许降级
-        #[arg(long)]
+        #[arg(long, help = "同版本也重装、允许降级")]
         force: bool,
-        /// 只打印计划，不落盘
-        #[arg(long = "dry-run")]
+        #[arg(long = "dry-run", help = "只打印计划，不落盘")]
         dry_run: bool,
-        /// 不刷新 PATH 上的其它副本
-        #[arg(long = "no-path-refresh")]
+        #[arg(long = "no-path-refresh", help = "不刷新 PATH 上的其它副本")]
         no_path_refresh: bool,
-        /// --from-source 的工作区根（缺省从当前目录向上找）
-        #[arg(long, value_name = "DIR")]
+        #[arg(
+            long,
+            value_name = "DIR",
+            help = "--from-source 的工作区根（缺省从当前目录向上找）"
+        )]
         workspace: Option<PathBuf>,
-        /// 查询版本的联网超时（秒，默认 8）
-        #[arg(long, value_name = "SECONDS")]
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            help = "查询版本的联网超时（秒，默认 8）"
+        )]
         timeout: Option<u64>,
     },
 }
