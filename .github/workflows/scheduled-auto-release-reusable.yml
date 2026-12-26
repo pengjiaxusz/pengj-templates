@@ -104,7 +104,7 @@ jobs:
           persist-credentials: false
 
       - name: 等待固定周期时间间隔
-        if: inputs.delay_seconds != '' && inputs.delay_seconds != '0'
+        if: github.event_name != 'repository_dispatch' && inputs.delay_seconds != '' && inputs.delay_seconds != '0'
         shell: bash
         env:
           DELAY_SECONDS: ${{ inputs.delay_seconds || '0' }}
@@ -221,7 +221,7 @@ jobs:
             --keep-failures 3
 
       - name: 自链式调度下一次检查
-        if: always() && (github.event_name != 'workflow_dispatch' || inputs.chain != false)
+        if: always() && github.event_name != 'repository_dispatch' && (github.event_name != 'workflow_dispatch' || inputs.chain != false)
         shell: bash
         env:
           PROXY_REPO: ${{ github.repository }}

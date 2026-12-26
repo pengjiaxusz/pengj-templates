@@ -109,8 +109,14 @@ jobs:
           BRANCH: ${{ inputs.default_branch }}
           FORCE: ${{ inputs.force }}
           VAR_SHA: ${{ vars.CI_FULL_GREEN_SHA }}
+          PAUSED: ${{ vars.FULL_SWEEP_PAUSED }}
         run: |
           set -euo pipefail
+          if [ "$FORCE" != "true" ] && [ "${PAUSED:-false}" = "true" ]; then
+            echo "FULL_SWEEP_PAUSED=true; skipping full sweep."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           HEAD_SHA="$(gh api "repos/${REPO}/commits/${BRANCH}" --jq '.sha')"
           LAST_GREEN="${VAR_SHA:-}"
           if [ -z "$LAST_GREEN" ]; then
