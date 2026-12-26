@@ -160,7 +160,7 @@ jobs:
 
       - name: 安装 pengj-templates-cli
         run: |
-          curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh
+          curl -fsSL --retry 5 --retry-delay 3 --retry-connrefused https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh
           echo "${XDG_DATA_HOME:-$HOME/.local/share}/pengj-templates/bin" >> "$GITHUB_PATH"
 
       - name: 校验提交标题（gate check-commits）

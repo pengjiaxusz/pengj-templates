@@ -170,7 +170,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/pengjiaxusz/pengj-templates/main/tools/install.sh | bash
+          curl -fsSL --retry 5 --retry-delay 3 --retry-connrefused https://raw.githubusercontent.com/pengjiaxusz/pengj-templates/main/tools/install.sh | bash
           export PATH="$HOME/.local/bin:$PATH"
           MATRIX="$(pengj-templates-cli test-part plan --dir . --force-all --format gha-matrix)"
           echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
@@ -259,8 +259,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
-          curl -fsSL https://raw.githubusercontent.com/pengjiaxusz/pengj-templates/main/tools/install.sh | bash
+          curl -LsSf --retry 5 --retry-delay 3 --retry-connrefused https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+          curl -fsSL --retry 5 --retry-delay 3 --retry-connrefused https://raw.githubusercontent.com/pengjiaxusz/pengj-templates/main/tools/install.sh | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run full partition tests
