@@ -35,7 +35,7 @@ Every `--prompt-file` written by L0 must stay concise and self-contained (zero s
 
 - Trust Watchdog's 15s zero-token monitoring; **never** loop `bus read` while workers are running.
 - On `stalled` callback, check `activity=`: if `active_generating` or `subagent_running`, run `bus watch extend <tabId> --add 1800` instead of interrupting.
-- On `completed` callback: run `bus read <tabId> --last` -> verify PR/evidence landed -> immediately `bus close <tabId>` to free the slot and prevent orphan tabs.
+- On `completed` callback: run `bus read <tabId> --last` -> verify PR/evidence landed -> immediately run `bus close <tabId>` to free the slot and prevent orphan tabs (resets in place to a blank idle tab by default: held under the parent for reuse by the next `bus dispatch --parent` when parent-owned, or moved to the global idle pool on quota limits, TTL expiry, or explicit `--release-global`; **never pass `--force-close` on routine cleanup to bypass the Warm Idle Pool**—use `--force-close` only for broken, stuck, or corrupted tabs).
 - At round boundaries, run `bus watch prune`.
 
 ## 5. L0 Proactive Hot Handoff & Overnight `bus poll`
@@ -81,7 +81,7 @@ L0 写入 `/tmp/prompt-*.md` 时保持精简（严禁塞业务源码）：
 
 - 信任 Watchdog 15s 零 Token 巡检，**严禁**在 Worker 运行中高频轮询 `bus read`。
 - 收到 `stalled` 回调先看 `activity=`：若为 `active_generating` / `subagent_running`，优先 `bus watch extend <tabId> --add 1800` 续期而非误杀。
-- 收到 `completed` 回调：`bus read <tabId> --last` 核对产物落袋 → 立刻 `bus close <tabId>` 释放并发位并防孤儿标签页；每轮结束执行 `bus watch prune`。
+- 收到 `completed` 回调：`bus read <tabId> --last` 核对产物落袋 → 立刻 `bus close <tabId>` 释放并发位并防孤儿标签页（默认优先原地重置为空白空闲待命页：有父归属时优先暂留为主代理专属待命页供下一波 `bus dispatch --parent` 复用，配额受限/超时/显式 `--release-global` 时自动归入全局空闲待命页；**严禁常规收尾顺手加 `--force-close` 绕过 Warm Idle Pool 走老路**，仅在标签页异常/卡死/损坏确需彻底销毁时才加 `--force-close`）；每轮结束执行 `bus watch prune`。
 
 ## 5. L0 主动热交接与通宵 `bus poll`
 
