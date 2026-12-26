@@ -76,7 +76,7 @@ url="$BASE_URL/pengj-templates-cli-$os-$arch.tar.gz"
 
 echo "--> $(t '正在下载' 'Downloading') $url"
 if command -v curl >/dev/null 2>&1; then
-    curl -fLs --connect-timeout 15 --max-time 180 -o "$bundle" "$url"
+    curl -fLs --retry 5 --retry-delay 3 --connect-timeout 15 --max-time 180 -o "$bundle" "$url"
 elif command -v wget >/dev/null 2>&1; then
     wget -q --timeout=30 -O "$bundle" "$url"
 else

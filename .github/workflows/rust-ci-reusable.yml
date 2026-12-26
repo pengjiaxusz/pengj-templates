@@ -157,7 +157,7 @@ jobs:
       - name: 安装 pengj-templates-cli
         run: |
           CLI_LOG="$(mktemp)"
-          if ! (curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh) >"$CLI_LOG" 2>&1; then
+          if ! (curl -fsSL --retry 5 --retry-delay 3 --retry-connrefused https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh) >"$CLI_LOG" 2>&1; then
             cat "$CLI_LOG"
             rm -f "$CLI_LOG"
             exit 1
@@ -504,7 +504,7 @@ jobs:
       - name: 安装 pengj-templates-cli
         run: |
           CLI_LOG="$(mktemp)"
-          if ! (curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh) >"$CLI_LOG" 2>&1; then
+          if ! (curl -fsSL --retry 5 --retry-delay 3 --retry-connrefused https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh) >"$CLI_LOG" 2>&1; then
             cat "$CLI_LOG"
             rm -f "$CLI_LOG"
             exit 1
