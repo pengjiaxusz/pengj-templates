@@ -8416,7 +8416,7 @@ body
                             assert!(manifest.layers.iter().any(|l| l == "rust-workspace"));
                             assert!(!manifest.layers.iter().any(|l| l == "visual-delivery"));
                             assert!(!manifest.layers.iter().any(|l| l == "delta-release"));
-                            assert!(!manifest.layers.iter().any(|l| l == "auto-release"));
+                            assert!(manifest.layers.iter().any(|l| l == "auto-release"));
                             assert!(proj.join(".config/hakari.toml").is_file());
                             assert_eq!(
                                 manifest

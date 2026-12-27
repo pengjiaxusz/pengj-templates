@@ -25,7 +25,7 @@
 | 原型预设 | `public` 开源轨道展开层 | `private` 私有轨道展开层 | 默认选项 |
 | --- | --- | --- | --- |
 | `rust-cli`（命令行工具） | 基础 6 层 + `worktree, bque, rust, rust-ci, release, auto-release` | 基础 6 层 + `worktree, bque, rust, ci-worker, auto-release` | `desktop_app = false`，开源轨 `release_mode = "cli"` |
-| `rust-lib-workspace`（多 Crate 库工作区） | 基础 6 层 + `worktree, bque, rust-workspace, rust-ci, release` | 基础 6 层 + `worktree, bque, rust-workspace, ci-worker` | `desktop_app = false`，开源轨 `release_mode = "library"` |
+| `rust-lib-workspace`（多 Crate 库工作区） | 基础 6 层 + `worktree, bque, rust-workspace, rust-ci, release, auto-release` | 基础 6 层 + `worktree, bque, rust-workspace, ci-worker, auto-release` | `desktop_app = false`，开源轨 `release_mode = "library"` |
 | `rust-desktop-app`（重型桌面应用） | 基础 6 层 + `worktree, bque, rust-workspace, visual-delivery, delta-release, rust-ci, release, auto-release` | 基础 6 层 + `worktree, bque, rust-workspace, visual-delivery, delta-release, ci-worker, auto-release` | `desktop_app = true`，开源轨 `release_mode = "desktop"`（特定 UI 框架层如 `unbound-ui` 保持显式按需叠加） |
 
 ## Rust 编译、内存、测试基线与四档编译配置

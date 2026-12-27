@@ -86,9 +86,11 @@ impl Archetype {
                     Visibility::Public => {
                         out.push("rust-ci".to_string());
                         out.push("release".to_string());
+                        out.push("auto-release".to_string());
                     }
                     Visibility::Private => {
                         out.push("ci-worker".to_string());
+                        out.push("auto-release".to_string());
                     }
                 }
             }
@@ -292,6 +294,10 @@ mod tests {
                 let layers = archetype.layers(*visibility);
                 assert!(layers.iter().any(|l| l == "worktree"));
                 assert!(layers.iter().any(|l| l == "bque"));
+                assert!(
+                    layers.iter().any(|l| l == "auto-release"),
+                    "{archetype}/{visibility} 应默认包含 auto-release 层"
+                );
                 assert!(
                     !layers.iter().any(|l| l == "unbound-ui"),
                     "{archetype}/{visibility} 不应硬绑定 unbound-ui"
