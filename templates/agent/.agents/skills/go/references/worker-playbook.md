@@ -25,7 +25,7 @@
 - Merge conflict-free slice branches onto the integration branch (if merge conflicts arise, report to `Go Commander` to dispatch `Merger` or bounce drift rebases back to the owning `Implementer`).
 - Open the Draft PR linking closing references for the parent Spec and all child tickets; when changes match `.github/visual-manifest.toml` `ui_paths`, include visual evidence or `[skip-visual: <reason>]` in the initial PR body.
 - Acquire **one** warm worker for the unified `Verify ↔ Fix` cycle via `devbox acquire --owner <run-owner> ...` and return `run_id` + `owner` in the receipt to `Go Commander`.
-- Keep the lease continuously across the entire cycle; release via `devbox release` ONLY when verification is all-green and ready to close, or on wave-boundary `【auto-resume】` / user `handoff`.
+- Keep the lease continuously across the entire cycle; release via `devbox release` ONLY when verification is all-green and ready to close, or on wave-boundary checkpoint handover / user `handoff`.
 
 ## 5. `Verifier` — Remote Build, Lockfile & Rebase Verification
 
@@ -73,7 +73,7 @@
 - 将无冲突切片分支合拢至集成分支（遇合并冲突时回传 `Go Commander` 派发 `Merger` 或回派原 `Implementer` 变基）。
 - 首次合并后开 Draft PR（关联关闭父 Spec 与全部子工单；改动命中 `.github/visual-manifest.toml` `ui_paths` 时在初始 PR 正文即附视觉证据或 `[skip-visual: <理由>]`）。
 - 统一执行 `devbox acquire --owner <run-owner> ...` 拿下 **1 台热机**，将 `run_id` 与 `owner` 回传 `Go Commander` 状态面板。
-- 整个 `Verify ↔ Fix` 循环期间持续持有租约；仅在终验全绿收尾、波次边界 `【自动续跑】` 交棒或用户主动 `handoff` 时执行 `devbox release` 归还。
+- 整个 `Verify ↔ Fix` 循环期间持续持有租约；仅在终验全绿收尾、波次边界检查点交棒或用户主动 `handoff` 时执行 `devbox release` 归还。
 
 ## 5. `Verifier` — 远程验证、锁文件与变基复验门禁
 

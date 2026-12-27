@@ -2825,7 +2825,6 @@ mod tests {
             "domain-modeling",
             "git-workflow",
             "go",
-            "goal",
             "grilling",
             "handoff",
             "implement",

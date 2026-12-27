@@ -2,10 +2,10 @@
 name: skill-evolver
 description: >-
 {%- if options["repo_lang"] == "en" %}
-  Dedicated fresh-context subagent / async bus-relay skill for upstream-first engineering & UI skill self-iteration: distills human critiques, S0/S1 regressions, or recurring QA/review/tooling failures into first-principles rules or static lint gates, updates the upstream single source of truth (template repo, static gate, or upstream framework repo—never patching downstream .agents/skills/ directly), enforces lazy triggering and anti-bloat deduplication, hot-syncs back into the active downstream workspace, and returns a <= 5-line receipt.
+  Dedicated fresh-context subagent / async worker skill for upstream-first engineering & UI skill self-iteration: distills human critiques, S0/S1 regressions, or recurring QA/review/tooling failures into first-principles rules or static lint gates, updates the upstream single source of truth (template repo, static gate, or upstream framework repo—never patching downstream .agents/skills/ directly), enforces lazy triggering and anti-bloat deduplication, hot-syncs back into the active downstream workspace, and returns a <= 5-line receipt.
   Triggers: /skill-evolver, skill-evolver, ui-skill-evolver, evolve skill, distill lesson, self-iterate skill.
 {%- else %}
-  面向独立全新上下文子代理或异步 `bus relay` 会话的上游优先通用技能自我迭代引擎（整合升级自原 `ui-skill-evolver`）：将人类批评、S0/S1 回归或反复出现的 QA/评审/工具链盲区按第一性原理蒸馏为静态门禁规则或通用技能条款，直接更新顶层模板仓、静态门禁或上游框架真源（严禁就地魔改下游 `.agents/skills/`），内置懒触发、置信度门槛与去重防膨胀护栏，热同步回当前活跃下游工作区供下一轮即时生效，并仅回传 `≤ 5` 行精炼回执。
+  面向独立全新上下文子代理或异步工作会话的上游优先通用技能自我迭代引擎（整合升级自原 `ui-skill-evolver`）：将人类批评、S0/S1 回归或反复出现的 QA/评审/工具链盲区按第一性原理蒸馏为静态门禁规则或通用技能条款，直接更新顶层模板仓、静态门禁或上游框架真源（严禁就地魔改下游 `.agents/skills/`），内置懒触发、置信度门槛与去重防膨胀护栏，热同步回当前活跃下游工作区供下一轮即时生效，并仅回传 `≤ 5` 行精炼回执。
   Triggers: /skill-evolver, skill-evolver, ui-skill-evolver, 技能自我迭代, UI 规范进化, 工程门禁进化, 蒸馏设计教训.
 {%- endif %}
 ---
@@ -14,11 +14,11 @@ description: >-
 {% if options["repo_lang"] == "en" -%}
 # Skill Evolver — Unified Upstream Self-Iteration Subagent
 
-Turns recurring engineering failures, gate escapes, and human critiques (both general engineering and UI/UX) into permanent, first-principles upgrades in the **upstream single source of truth**—without polluting the main working agent's context or blocking active `/goal` / `/go` pipelines.
+Turns recurring engineering failures, gate escapes, and human critiques (both general engineering and UI/UX) into permanent, first-principles upgrades in the **upstream single source of truth**—without polluting the main working agent's context or blocking active `/go` pipelines.
 
 ## 1. Isolation & Invocation Contract
 
-- **Always a Dedicated Fresh Context (Zero Main-Loop Blocking)**: Never run upstream skill editing, template syncing, or cross-repo git operations inside the main feature/refactor/goal agent. Dispatch either a fresh `Local Subagent` (under `/go`) or fire-and-forget via `bus relay --weight small` (under `/goal`), passing only a **<= 10-line Lesson Payload**:
+- **Always a Dedicated Fresh Context (Zero Main-Loop Blocking)**: Never run upstream skill editing, template syncing, or cross-repo git operations inside the main feature/refactor agent. Dispatch either a fresh `Local Subagent` (under `/go`) or an async external worker session (when configured by the host), passing only a **<= 10-line Lesson Payload**:
   ```markdown
   - Domain: <gate_tooling | workflow | ui_design | framework>
   - Source: <human_critique | independent_judge | ux_critic | parity_qa | code_review | ci_failure>
@@ -51,7 +51,7 @@ Clean, one-shot green runs incur **0 evolution tokens**. Before touching any ups
 | :--- | :--- | :--- |
 | Underlying defaults, easy-to-misuse APIs, or cross-layer leaks (e.g., silent failures, framework defaults colliding with game/app windows) | Upstream UI/engine framework repo or shared runtime crate | **Pit-of-Success default/API hardening first** (make wrong usage unrepresentable or fail loudly) |
 | Mechanically checkable static or runtime invariants (lints, hardcoded colors, audio/input/window sensory probes, commit/lang/lockfile rules) | Template static gate (`crates/gate`) / CI lint / framework runtime invariant probe | **Static gate or 0-token runtime probe first** (shrink prose to a 1-line pointer) |
-| General engineering workflow, review, QA, verification, or multi-agent blind spots | Top-level template repo (`AGENTS.md`, `go`, `goal`, `code-review`, `qa-accept`, `verify-routing`) or `agent-bus` | Tighten gate / checklist item |
+| General engineering workflow, review, QA, verification, or multi-agent blind spots | Top-level template repo (`AGENTS.md`, `go`, `code-review`, `qa-accept`, `verify-routing`) | Tighten gate / checklist item |
 | Cross-framework UI visual/interaction principles or antipatterns | Top-level template repo (`ui-design` L0: `14-antipatterns.md`, `13-audit-rubric.md`, or matching shard) | Concise principle + good/bad contrast |
 | Framework-specific widget selection, density, overlay, or API constraints | Framework template layer (e.g., `unbound-ui-design`) or upstream UI/engine repo | Matching framework reference shard |
 
@@ -68,11 +68,11 @@ Clean, one-shot green runs incur **0 evolution tokens**. Before touching any ups
 {%- else -%}
 # Skill Evolver — 统一上游技能与门禁自我迭代专员
 
-将反复踩坑的工程缺陷、门禁漏网问题与人类 UI/体验吐槽，按第一性原理沉淀回**上游单一真源**；全程在独立全新上下文子代理或异步 `bus relay` 会话中运行，绝不污染或阻塞主工作流。
+将反复踩坑的工程缺陷、门禁漏网问题与人类 UI/体验吐槽，按第一性原理沉淀回**上游单一真源**；全程在独立全新上下文子代理或异步工作会话中运行，绝不污染或阻塞主工作流。
 
 ## 1. 隔离与派单契约
 
-- **强制独立全新上下文（零阻塞主线）**：严禁在主开发、重构或 `/goal` 总控内直接切仓改模板、跑同步或处理跨仓 git。`/go` 下派发独立 `Local Subagent`，`/goal` 下通过 `bus relay --weight small` 异步甩出，仅传 **≤ 10 行结构化经验包**：
+- **强制独立全新上下文（零阻塞主线）**：严禁在主开发或重构总控内直接切仓改模板、跑同步或处理跨仓 git。`/go` 下派发独立 `Local Subagent`（或在宿主配置了异步工作通道时异步甩出），仅传 **≤ 10 行结构化经验包**：
   ```markdown
   - 领域：<gate_tooling | workflow | ui_design | framework>
   - 来源：<human_critique | independent_judge | ux_critic | parity_qa | code_review | ci_failure>
@@ -105,7 +105,7 @@ Clean, one-shot green runs incur **0 evolution tokens**. Before touching any ups
 | :--- | :--- | :--- |
 | 底层默认行为缺陷、易误用 API 或跨层泄漏（如静默失效、桌面框架默认菜单/热键撞车游戏窗口） | 上游 UI/引擎框架仓或公共运行时库 | **底层防呆与默认行为加固优先**（让错误用法写不出来或显式报错） |
 | 可机械判定的静态或运行时不变量（硬编码色、禁用原语、音频/输入/窗口感官探针、提交/语言/锁文件规范等） | 模板静态门禁（`crates/gate`）/ CI lint / 框架运行时不变量探针 | **静态门禁或零 Token 运行时探针优先**（文档侧缩减为一行指针） |
-| 通用工程工作流、审查、QA、验收或多代理协同盲区 | 顶层模板仓（`AGENTS.md`、`go`、`goal`、`code-review`、`qa-accept`、`verify-routing`）或 `agent-bus` | 收紧对应门禁或核对项 |
+| 通用工程工作流、审查、QA、验收或多代理协同盲区 | 顶层模板仓（`AGENTS.md`、`go`、`code-review`、`qa-accept`、`verify-routing`） | 收紧对应门禁或核对项 |
 | 跨框架通用 UI 视觉/交互原则或反模式 | 顶层模板仓（`ui-design` L0：`14-antipatterns.md`、`13-audit-rubric.md` 或对应分片） | 精炼原则 + 正反例对照 |
 | 特定框架控件选型、密度、浮层或 API 约束 | 顶层模板仓对应框架层（如 `unbound-ui-design`）或上游 UI/引擎框架仓 | 对应框架设计参考分片 |
 
@@ -117,7 +117,7 @@ Clean, one-shot green runs incur **0 evolution tokens**. Before touching any ups
 
 ## 4. 双速分发策略（当下热生效，收口再级联）
 
-1. **热同步（立即生效，仅当前活跃下游仓）**：上游合入后，立即通过 `template-sync` / `subrepo-sync` 同步回**当前活跃下游工作区**，让下一轮子代理或下一轮 `/goal` 立刻吃到新规则。
+1. **热同步（立即生效，仅当前活跃下游仓）**：上游合入后，立即通过 `template-sync` / `subrepo-sync` 同步回**当前活跃下游工作区**，让下一轮子代理立刻吃到新规则。
 2. **联邦全量级联（延后合批，杜绝刷屏 PR）**：严禁每蒸馏 1 条小规则就给全账号二十余仓发 PR；其余未活跃下游仓的传播统一延后至大任务里程碑收口或批量同步波次（`discover-dependents.mjs` + `template-sync`）。
 {%- endif %}
 <!-- PENGJ_TEMPLATE_END -->
