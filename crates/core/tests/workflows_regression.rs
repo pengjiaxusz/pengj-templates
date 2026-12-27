@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use pengj_core::i18n_audit::{Lang, audit_generated};
-use pengj_core::{Templates, generate};
+use pengj_core::i18n_audit::{Lang, audit_generated, contains_han};
+use pengj_core::{
+    Archetype, DoctorLevel, DoctorOptions, ProjectManifest, Templates, Visibility, generate,
+    generate_with_archetype, run_doctor,
+};
 use serde_json::json;
 
 fn repo_root() -> PathBuf {
@@ -542,6 +545,280 @@ fn migration_system_templates_render_and_pass_bilingual_audit() {
             audit.findings
         );
     }
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn doctor_archetype_missing_layers_hakari_and_cargo_baseline_zero_overwrite_end_to_end() {
+    let root = repo_root();
+    let templates = Templates::new(root.join("templates"));
+    let tmp =
+        std::env::temp_dir().join(format!("pengj-doctor-archetype-e2e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).expect("创建临时目录失败");
+
+    generate_with_archetype(
+        &templates,
+        "sample-desktop",
+        Archetype::RustDesktopApp,
+        Visibility::Private,
+        &[],
+        BTreeMap::new(),
+        &tmp,
+    )
+    .expect("生成私有桌面原型项目失败");
+
+    let proj = tmp.join("sample-desktop");
+
+    let mut manifest = ProjectManifest::load(&proj).expect("读取 manifest 失败");
+    manifest
+        .layers
+        .retain(|l| l != "worktree" && l != "bque" && l != "delta-release");
+    manifest.save(&proj).expect("写回缺层 manifest 失败");
+
+    let _ = std::fs::remove_file(proj.join(".config/hakari.toml"));
+
+    let custom_cargo = r#"[workspace]
+resolver = "3"
+members = ["crates/app"]
+
+# 用户自定义热点依赖优化档与开发档覆盖
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package.serde]
+opt-level = 3
+
+[profile.dev.package."*"]
+opt-level = 2
+overflow-checks = false
+"#;
+    std::fs::write(proj.join("Cargo.toml"), custom_cargo).expect("写入自定义 Cargo.toml 失败");
+
+    let nextest_path = proj.join(".config/nextest.toml");
+    let mut nextest_text = std::fs::read_to_string(&nextest_path).expect("读取 nextest.toml 失败");
+    nextest_text.push_str(
+        "\n[test-groups.custom-render]\nmax-threads = 1\n\n[[profile.default.overrides]]\nfilter = 'test(render_custom)'\ntest-group = 'custom-render'\n",
+    );
+    std::fs::write(&nextest_path, &nextest_text).expect("写入自定义 nextest.toml 失败");
+
+    let justfile_path = proj.join("justfile");
+    let mut justfile_text = std::fs::read_to_string(&justfile_path).expect("读取 justfile 失败");
+    justfile_text.push_str("\n# 项目专属快捷配方\nmy-custom-recipe:\n    echo custom-ok\n");
+    std::fs::write(&justfile_path, &justfile_text).expect("写入自定义 justfile 失败");
+
+    let ci_worker_path = proj.join(".pengj-templates/ci-worker.toml");
+    let mut ci_worker_text =
+        std::fs::read_to_string(&ci_worker_path).expect("读取 ci-worker.toml 失败");
+    ci_worker_text
+        .push_str("\n# 私有代理发版自定义配置\n[custom_release_marker]\nchannel = \"canary\"\n");
+    std::fs::write(&ci_worker_path, &ci_worker_text).expect("写入自定义 ci-worker.toml 失败");
+
+    let report_before = run_doctor(
+        &proj,
+        &DoctorOptions {
+            fix: false,
+            lang: Some(Lang::Zh),
+        },
+    )
+    .expect("doctor 巡检应成功");
+
+    let arch_item = report_before
+        .items
+        .iter()
+        .find(|i| i.id == "archetype-layers")
+        .expect("应输出 archetype-layers 诊断项");
+    assert_eq!(arch_item.level, DoctorLevel::Warn);
+    assert!(arch_item.summary.contains("worktree"));
+    assert!(arch_item.summary.contains("bque"));
+    assert!(arch_item.summary.contains("delta-release"));
+    assert!(
+        arch_item
+            .summary
+            .contains("pengj-templates-cli add-layer --layers worktree,bque,delta-release"),
+        "应输出可直接执行的一键补层命令，实际: {}",
+        arch_item.summary
+    );
+
+    assert!(
+        report_before.items.iter().any(|i| i.id == "hakari"),
+        "桌面原型即使缺少 .config/hakari.toml 也应检测 cargo-hakari 工具链"
+    );
+
+    let cargo_before = report_before
+        .items
+        .iter()
+        .find(|i| i.id == "cargo-baseline")
+        .expect("应输出 cargo-baseline 诊断项");
+    assert_eq!(cargo_before.level, DoctorLevel::Warn);
+    assert_eq!(
+        std::fs::read_to_string(proj.join("Cargo.toml")).expect("读取 Cargo.toml"),
+        custom_cargo,
+        "非 --fix 模式下严禁修改 Cargo.toml"
+    );
+
+    let report_en = run_doctor(
+        &proj,
+        &DoctorOptions {
+            fix: false,
+            lang: Some(Lang::En),
+        },
+    )
+    .expect("英文 doctor 巡检应成功");
+    for id in ["archetype-layers", "cargo-baseline", "hakari"] {
+        let item = report_en
+            .items
+            .iter()
+            .find(|i| i.id == id)
+            .expect("英文报告应包含对应检查项");
+        assert!(
+            !contains_han(&item.summary),
+            "en {id} summary 含汉字: {}",
+            item.summary
+        );
+        for d in &item.details {
+            assert!(
+                !contains_han(&d.message),
+                "en {id} detail 含汉字: {}",
+                d.message
+            );
+            if let Some(r) = &d.remedy {
+                assert!(!contains_han(r), "en {id} remedy 含汉字: {r}");
+            }
+        }
+    }
+
+    let report_fix_1 = run_doctor(
+        &proj,
+        &DoctorOptions {
+            fix: true,
+            lang: Some(Lang::Zh),
+        },
+    )
+    .expect("首次 doctor --fix 应成功");
+    let cargo_fix_1 = report_fix_1
+        .items
+        .iter()
+        .find(|i| i.id == "cargo-baseline")
+        .expect("fix 后应包含 cargo-baseline");
+    assert_eq!(cargo_fix_1.level, DoctorLevel::Warn);
+
+    let patched_cargo_1 =
+        std::fs::read_to_string(proj.join("Cargo.toml")).expect("读取补齐后 Cargo.toml");
+    let parsed: toml::Value = toml::from_str(&patched_cargo_1).expect("补齐后必须为合法 TOML");
+    assert_eq!(
+        parsed["profile"]["dev"]["opt-level"].as_integer(),
+        Some(1),
+        "绝不能覆盖用户自定义的 [profile.dev].opt-level"
+    );
+    assert_eq!(
+        parsed["profile"]["dev"]["debug"].as_str(),
+        Some("line-tables-only")
+    );
+    assert_eq!(
+        parsed["profile"]["dev"]["package"]["serde"]["opt-level"].as_integer(),
+        Some(3),
+        "绝不能覆盖用户自定义的热点依赖优化档"
+    );
+    assert_eq!(
+        parsed["profile"]["dev"]["package"]["*"]["overflow-checks"].as_bool(),
+        Some(false),
+        "绝不能覆盖用户在通配依赖档中的自定义键"
+    );
+    assert_eq!(
+        parsed["profile"]["dev"]["package"]["*"]["debug"].as_integer(),
+        Some(0)
+    );
+    assert_eq!(parsed["profile"]["test"]["debug"].as_integer(), Some(0));
+    assert_eq!(
+        parsed["profile"]["release"]["opt-level"].as_integer(),
+        Some(1)
+    );
+    assert_eq!(
+        parsed["profile"]["release"]["codegen-units"].as_integer(),
+        Some(32)
+    );
+    assert_eq!(
+        parsed["profile"]["release"]["package"]["*"]["opt-level"].as_integer(),
+        Some(3)
+    );
+    assert_eq!(
+        parsed["profile"]["rel-diag"]["debug"].as_str(),
+        Some("line-tables-only")
+    );
+    assert_eq!(
+        parsed["profile"]["dist"]["debug"].as_str(),
+        Some("line-tables-only")
+    );
+    assert_eq!(parsed["profile"]["dist"]["strip"].as_bool(), Some(false));
+
+    let _ = run_doctor(
+        &proj,
+        &DoctorOptions {
+            fix: true,
+            lang: Some(Lang::Zh),
+        },
+    )
+    .expect("二次 doctor --fix 应成功");
+    let patched_cargo_2 =
+        std::fs::read_to_string(proj.join("Cargo.toml")).expect("二次读取 Cargo.toml");
+    assert_eq!(
+        patched_cargo_1, patched_cargo_2,
+        "重复执行 doctor --fix 必须具备完全幂等性"
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(&nextest_path).expect("读取 nextest.toml"),
+        nextest_text,
+        "doctor --fix 绝不能覆盖自定义测试分组"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&justfile_path).expect("读取 justfile"),
+        justfile_text,
+        "doctor --fix 绝不能覆盖项目专属快捷配方区"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&ci_worker_path).expect("读取 ci-worker.toml"),
+        ci_worker_text,
+        "doctor --fix 绝不能覆盖私有代理发版配置"
+    );
+
+    generate_with_archetype(
+        &templates,
+        "sample-lib-ws",
+        Archetype::RustLibWorkspace,
+        Visibility::Public,
+        &[],
+        BTreeMap::new(),
+        &tmp,
+    )
+    .expect("生成公开多 Crate 库工作区项目失败");
+    let lib_proj = tmp.join("sample-lib-ws");
+    let _ = std::fs::remove_file(lib_proj.join(".config/hakari.toml"));
+    let lib_report =
+        run_doctor(&lib_proj, &DoctorOptions::default()).expect("库工作区 doctor 应成功");
+    let lib_arch = lib_report
+        .items
+        .iter()
+        .find(|i| i.id == "archetype-layers")
+        .expect("应包含 archetype-layers");
+    assert_eq!(lib_arch.level, DoctorLevel::Ok);
+    assert!(
+        lib_report.items.iter().any(|i| i.id == "hakari"),
+        "多 Crate 库工作区原型应检测 cargo-hakari 工具链"
+    );
+    let lib_cargo = lib_report
+        .items
+        .iter()
+        .find(|i| i.id == "cargo-baseline")
+        .expect("应包含 cargo-baseline");
+    assert_eq!(
+        lib_cargo.level,
+        DoctorLevel::Ok,
+        "新生成的模板 Cargo.toml 必须与 doctor 编译基线 100% 对齐: {:?}",
+        lib_cargo.details
+    );
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

@@ -1,5 +1,6 @@
 pub mod archetype;
 pub mod block;
+pub mod cargo_baseline;
 pub mod ci_worker;
 pub mod context;
 pub mod doctor;
@@ -26,6 +27,11 @@ pub mod worktree_create;
 
 pub use archetype::{
     Archetype, ArchetypeInfo, ArchetypePlan, Visibility, expand_archetype, list_archetypes,
+};
+pub use cargo_baseline::{
+    CargoBaselineDrift, CargoBaselineDriftKind, CargoBaselineFixResult, CargoBaselineReport,
+    CargoBaselineValue, apply_cargo_baseline_fix, inspect_cargo_baseline, inspect_cargo_toml_str,
+    patch_cargo_toml_str,
 };
 pub use ci_worker::{
     CI_WORKER_REL, CiWorkerConfig, CiWorkerExtraCache, CiWorkerGate, CiWorkerJob,
