@@ -14,8 +14,10 @@
 #     patches against the most recent `window` releases; patches larger than
 #     `patch_threshold` of the compressed target are omitted automatically, falling back
 #     to the full per-file archive.
-#   - Keep this file aligned with `[release.delta]` and `[[release.target]].delta_root`
-#     in `.pengj-templates/ci-worker.toml` when using Cloud Release Runner (`release-run.yml`).
+#   - Works on both tracks: keep this file aligned with `[release.delta]` in
+#     `.pengj-templates/release.toml` (open-source `release-manual-reusable.yml`) or
+#     `[release.delta]` / `[[release.target]].delta_root` in `.pengj-templates/ci-worker.toml`
+#     (private Cloud Release Runner `release-run.yml`).
 #
 # Fields:
 #   channel              — release channel written to the manifest (default: "stable")
@@ -42,8 +44,9 @@
 #     发布端零重复上传、客户端哈希命中零重复下载。
 #   - 列入 `delta_targets` 的高频变动大二进制文件按最近 `window` 个历史版本生成纯 Rust bsdiff
 #     单跳差分补丁；补丁体积超过目标压缩包 `patch_threshold` 时自动省略并无缝回退单文件完整包。
-#   - 若使用云端发版（`release-run.yml`），请将本文件与 `.pengj-templates/ci-worker.toml`
-#     中的 `[release.delta]` 及 `[[release.target]].delta_root` 保持一致。
+#   - 开源与私有双轨通用：开源仓请与 `.pengj-templates/release.toml` 的 `[release.delta]`
+#     （配合 `release-manual-reusable.yml`）保持一致；私有仓请与 `.pengj-templates/ci-worker.toml`
+#     的 `[release.delta]` 及 `[[release.target]].delta_root`（配合 `release-run.yml`）保持一致。
 #
 # 字段说明：
 #   channel              —— 写入清单的发布通道（默认 `"stable"`）

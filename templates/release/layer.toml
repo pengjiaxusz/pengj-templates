@@ -1,0 +1,7 @@
+name = "Release"
+description = "开源声明式发版层：产出 .pengj-templates/release.toml（update_ignore + 顶部受管说明块，支持 cli / desktop / library 三种模式）与全权委托上游可复用发版流水线的极简薄壳 .github/workflows/release.yml"
+depends = ["common", "just", "ci"]
+
+# 更新黑名单：`.pengj-templates/release.toml` 的配置值归项目所有，模板不覆盖。
+# 文件头部的受管说明块（PENGJ_TEMPLATE_START/END）仍随模板演进自动刷新。
+update_ignore = [".pengj-templates/release.toml"]

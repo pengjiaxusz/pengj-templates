@@ -2,10 +2,10 @@
 name: delta-release
 description: >-
 {% if options["repo_lang"] | default("zh") == "en" %}
-  Incremental update packaging and delivery using `unbound-updater` and static `update-manifest.json` (Schema v1). Covers configuring `.pengj-templates/delta-release.toml` and `[release.delta]` in `.pengj-templates/ci-worker.toml`, immutable component URL reuse, sliding-window pure-Rust bsdiff patches, local `just delta-pack` / `just delta-verify` workflows, client integration, and the flat app-root directory layout contract for custom packagers. Use when enabling incremental updates, configuring delta releases, reducing release download bandwidth, or integrating custom installers with `unbound-updater`.
+  Incremental update packaging and delivery using `unbound-updater` and static `update-manifest.json` (Schema v1). Covers configuring `.pengj-templates/delta-release.toml` together with `[release.delta]` in `.pengj-templates/release.toml` (open-source) or `.pengj-templates/ci-worker.toml` (private), immutable component URL reuse, sliding-window pure-Rust bsdiff patches, local `just delta-pack` / `just delta-verify` workflows, client integration, and the flat app-root directory layout contract for custom packagers. Use when enabling incremental updates, configuring delta releases, reducing release download bandwidth, or integrating custom installers with `unbound-updater`.
   Triggers: delta-release, delta update, incremental update, update-manifest, unbound-updater, bsdiff, immutable components, sliding window, delta-pack, delta-verify, delta_root.
 {% else %}
-  基于 `unbound-updater` 与静态 `update-manifest.json`（Schema v1）的增量更新打包与发布。涵盖配置 `.pengj-templates/delta-release.toml` 与 `.pengj-templates/ci-worker.toml` 的 `[release.delta]`、不可变组件跨版本 URL 复用、滑动窗口纯 Rust bsdiff 差分补丁、本地 `just delta-pack` / `just delta-verify` 工作流、客户端接入，以及自研打包工具的扁平目录布局契约。当需要启用增量更新、降低发版下载流量、排查差分补丁或让自研安装器接入 `unbound-updater` 时使用。
+  基于 `unbound-updater` 与静态 `update-manifest.json`（Schema v1）的增量更新打包与发布。涵盖配置 `.pengj-templates/delta-release.toml` 并配合开源 `.pengj-templates/release.toml` 或私有 `.pengj-templates/ci-worker.toml` 的 `[release.delta]`、不可变组件跨版本 URL 复用、滑动窗口纯 Rust bsdiff 差分补丁、本地 `just delta-pack` / `just delta-verify` 工作流、客户端接入，以及自研打包工具的扁平目录布局契约。当需要启用增量更新、降低发版下载流量、排查差分补丁或让自研安装器接入 `unbound-updater` 时使用。
   Triggers: delta-release, 增量更新, 差分更新, 增量发布, update-manifest, unbound-updater, bsdiff, 不可变组件, 滑动窗口, delta-pack, delta-verify, delta_root.
 {% endif %}
 ---
@@ -29,7 +29,23 @@ This project uses the `delta-release` layer together with `unbound-updater` to d
 
 Keep project-level defaults (`channel`, `window`, `patch_threshold`, `compression`, `manifest_prefix`, `immutable_components`, `delta_targets`) in `.pengj-templates/delta-release.toml`. The header block is managed by template updates; values below it belong to your project.
 
-### 2. Cloud Release Runner (`.pengj-templates/ci-worker.toml`)
+### 2. Open-source release (`.pengj-templates/release.toml`)
+
+Enable `[release.delta]` in `.pengj-templates/release.toml` (paired with `.github/workflows/release.yml` -> `release-manual-reusable.yml@main`):
+
+```toml
+[release.delta]
+enabled = true
+window = 3
+patch_threshold = 0.70
+compression = "lz"
+manifest_prefix = "update-manifest"
+immutable_components = ["runtime"]
+delta_targets = ["myapp.exe"]
+delta_root = ""
+```
+
+### 3. Private Cloud Release Runner (`.pengj-templates/ci-worker.toml`)
 
 Enable `[release.delta]` and set `delta_root` on each `[[release.target]]` that produces a flat application directory:
 
@@ -105,7 +121,23 @@ For low-level single-file patch testing, `unbound-updater` also exposes `generat
 
 在 `.pengj-templates/delta-release.toml` 中维护项目级增量发布参数（`channel`、`window`、`patch_threshold`、`compression`、`manifest_prefix`、`immutable_components`、`delta_targets`）。顶部受管说明块随模板刷新，块下配置值归项目所有。
 
-### 2. 云端发版配置（`.pengj-templates/ci-worker.toml`）
+### 2. 开源声明式发版配置（`.pengj-templates/release.toml`）
+
+在 `.pengj-templates/release.toml` 中开启 `[release.delta]`（配合 `.github/workflows/release.yml` 委托 `release-manual-reusable.yml@main`）：
+
+```toml
+[release.delta]
+enabled = true
+window = 3
+patch_threshold = 0.70
+compression = "lz"
+manifest_prefix = "update-manifest"
+immutable_components = ["runtime"]
+delta_targets = ["myapp.exe"]
+delta_root = ""
+```
+
+### 3. 私有云端代理发版配置（`.pengj-templates/ci-worker.toml`）
 
 在 `.pengj-templates/ci-worker.toml` 中启用 `[release.delta]`，并为需要产出增量更新清单的 `[[release.target]]` 指定打包后的扁平应用根目录 `delta_root`：
 

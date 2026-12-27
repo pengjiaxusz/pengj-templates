@@ -1,0 +1,52 @@
+name: {% if options["repo_lang"] | default("zh") == "en" %}release{% else %}手动发版流水线{% endif %}
+
+# {% if options["repo_lang"] | default("zh") == "en" %}Thin release wrapper: delegates all build, smoke-check, packaging, symbol archiving, and publishing to the upstream reusable release workflow using `.pengj-templates/release.toml`.{% else %}极简发版薄壳：全权委托上游可复用发版流水线，依据 `.pengj-templates/release.toml` 执行构建、冒烟校验、打包、调试符号独立归档与发布。{% endif %}
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Target release tag (default `auto` computes next patch vX.Y.(Z+1), or specify e.g. v0.2.0){% else %}目标发布版本标签（默认 auto 自动计算下一个补丁版本 vX.Y.(Z+1)，也可手动指定如 v0.2.0）{% endif %}"
+        required: false
+        type: string
+        default: "auto"
+      target_ref:
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Target branch or commit SHA for release (empty = current branch/SHA){% else %}发版指向的目标分支或提交 SHA（留空则使用当前分支/提交）{% endif %}"
+        required: false
+        type: string
+        default: ""
+      prerelease:
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Force mark release as prerelease (auto-enabled when tag contains `-`){% else %}是否强制标记为预发布（tag 含 `-` 时也会自动标记）{% endif %}"
+        required: false
+        type: boolean
+        default: false
+      draft:
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Create GitHub Release as draft for manual review (ignored when dry_run=true){% else %}是否创建为草稿 Release 供人工复核（dry_run=true 时忽略）{% endif %}"
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: "{% if options["repo_lang"] | default("zh") == "en" %}Dry-run mode: build, package, and verify without creating tag or Release{% else %}试运行模式：完整构建、打包与校验，不创建远端 Tag 或 Release{% endif %}"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: {% raw %}release-${{ github.ref }}{% endraw %}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: pengjiaxusz/pengj-templates/.github/workflows/release-manual-reusable.yml@main
+    secrets: inherit
+    with:
+      tag_name: {% raw %}${{ inputs.tag_name }}{% endraw %}
+      target_ref: {% raw %}${{ inputs.target_ref }}{% endraw %}
+      prerelease: {% raw %}${{ inputs.prerelease }}{% endraw %}
+      draft: {% raw %}${{ inputs.draft }}{% endraw %}
+      dry_run: {% raw %}${{ inputs.dry_run }}{% endraw %}
+      package_name: {{ project_slug }}
+      binary_name: {{ project_slug }}
+      delta_enabled: {% if "delta-release" in layers %}true{% else %}false{% endif %}

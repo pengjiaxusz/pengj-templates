@@ -21,6 +21,9 @@
 | `rust-workspace` | Rust 多 crate 工作区：工作区 `Cargo.toml`、可选 sccache/lld、`.pengj-templates/just/rust-workspace.just` | Rust workspace |
 | `rust-ci` | Rust 分区并发 CI 与本机按需测试：`.pengj-templates/test-partitions.toml`、`rust-cache` + `sccache` 动态矩阵工作流、每周过期 PR 缓存清理及 `just test-part` / `just test-affected` 配方 | 托管在 GitHub 的 Rust 项目 |
 | `ci-worker` | 私有仓库公开代理 CI 作业清单（`.pengj-templates/ci-worker.toml`），配合同组织零差异 Fork 的 `ci-worker` 动态矩阵调度与 `doctor` 离线静态校验 | 借助同组织公开代理仓跑 CI 的私有仓库 |
+| `release` | 开源声明式发版层：`.pengj-templates/release.toml`（支持 `cli` / `desktop` / `library` 三种模式，`update_ignore` + 顶部受管说明块）与全权委托上游 `release-manual-reusable.yml@main` 的极简薄壳 `.github/workflows/release.yml` | 需要自动发版的开源仓库 |
+| `delta-release` | 开源/私有双轨通用增量更新发布层（仅依赖 `common`、`just`）：`.pengj-templates/delta-release.toml`、`just delta-pack` / `delta-verify` 配方与 `delta-release` 技能 | 需要增量差分更新的开源或私有仓库 |
+| `auto-release` | 定时自动发版纯哨兵层：`.pengj-templates/auto-release.toml` 与 `.github/workflows/scheduled-auto-release.yml`，按轨道自动路由开源 `release.yml` 或私有 `ci-worker` 的 `release-run.yml` | 需要无人值守定时自动发版的仓库 |
 | `subrepo` | 子仓库登记与校验：机器可读的 `.pengj-templates/subrepo.toml`（名称、相对路径、依赖模式、上游分支、是否自带工作区定义）与 `.pengj-templates/just/subrepo.just`，带走 `subrepo-sync` 技能 | 依赖外部仓库（子模块 / FetchContent / 本地同级目录）的项目 |
 | `worktree` | 多工作树**与**共享编译目录：`.pengj-templates/just/worktree.just`（`wt-target` / `wt-check` / `wt-fix` / `wt-create`），共享目录就是主工作树的 `target/`，由构建配方注入 `CARGO_TARGET_DIR` 到链接工作树，新建工作树时补齐子模块，带走 `worktree` 技能 | 需要并行开多个 git 工作树的项目 |
 | `visual-delivery` | 声明式视觉交付与常驻画廊：`.github/visual-manifest.toml`（支持 `single-board` / `hub-and-boards` 双模式、省流量 WebP `<= 1 MiB` 与高压缩 H.264 MP4 `<= 4 MiB` 红线、配套服务端 `gate.yml` 视觉门禁）；自动联动 `qa-accept` 与层专属 `visual-boards` 技能（含 `scripts/sync-visual-board.mjs`） | 需要异步视觉验收与常驻视觉画廊的 GUI / 桌面项目 |
