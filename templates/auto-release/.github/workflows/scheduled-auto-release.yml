@@ -49,7 +49,8 @@ jobs:
       TARGET_TOKEN: {% raw %}${{ secrets.TARGET_TOKEN }}{% endraw %}
     with:
       workflow_file: scheduled-auto-release.yml
-      dispatch_mode: templates
+      dispatch_mode: {% if "ci-worker" in layers %}ci-worker{% else %}templates{% endif %}
+      release_workflow: {% if "ci-worker" in layers %}release-run.yml{% else %}release.yml{% endif %}
       force: {% raw %}${{ inputs.force || false }}{% endraw %}
       dry_run: {% raw %}${{ inputs.dry_run || false }}{% endraw %}
       delay_seconds: {% raw %}${{ inputs.delay_seconds || '0' }}{% endraw %}

@@ -6565,6 +6565,8 @@ body
             "subrepo",
             "worktree",
             "ci-worker",
+            "release",
+            "auto-release",
             "delta-release",
             "visual-delivery",
             "unbound-ui",
@@ -7377,7 +7379,10 @@ body
                 proj.join(".pengj-templates/just/delta-release.just")
                     .is_file()
             );
-            assert!(proj.join(".pengj-templates/ci-worker.toml").is_file());
+            assert!(
+                !proj.join(".pengj-templates/ci-worker.toml").exists(),
+                "{name} 未启用 ci-worker 层时，delta-release 不应硬拉入 ci-worker.toml"
+            );
             assert!(
                 proj.join(".agents/skills/delta-release/SKILL.md").is_file(),
                 "{name} 应通过 layer.toml 声明式联动生成 delta-release 技能"
@@ -7460,6 +7465,10 @@ body
         );
         let existing_just = std::fs::read_to_string(existing.join("justfile")).unwrap();
         assert!(existing_just.contains("import '.pengj-templates/just/delta-release.just'"));
+        assert!(
+            !existing.join(".pengj-templates/ci-worker.toml").exists(),
+            "开源仓增量加入 delta-release 层不应拉入 ci-worker.toml"
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -7605,6 +7614,246 @@ body
             upgraded_release.contains("release-run.yml"),
             "增量加入 ci-worker 层后 release.just 必须切换为代理仓轨道"
         );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn release_layer_modes_update_ignore_and_i18n_audit() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("templates");
+        let templates = Templates::new(&root);
+        let tmp =
+            std::env::temp_dir().join(format!("pengj-release-layer-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let cases = [
+            ("cli_zh", "zh", crate::i18n_audit::Lang::Zh, "cli", false),
+            ("cli_en", "en", crate::i18n_audit::Lang::En, "cli", false),
+            (
+                "desktop_zh",
+                "zh",
+                crate::i18n_audit::Lang::Zh,
+                "desktop",
+                true,
+            ),
+            (
+                "desktop_en",
+                "en",
+                crate::i18n_audit::Lang::En,
+                "desktop",
+                true,
+            ),
+            (
+                "library_zh",
+                "zh",
+                crate::i18n_audit::Lang::Zh,
+                "library",
+                false,
+            ),
+            (
+                "library_en",
+                "en",
+                crate::i18n_audit::Lang::En,
+                "library",
+                false,
+            ),
+        ];
+
+        for (name, lang_str, expected_lang, mode, with_delta) in cases {
+            let mut options = BTreeMap::new();
+            options.insert("skill_lang".to_string(), serde_json::json!(lang_str));
+            options.insert("release_mode".to_string(), serde_json::json!(mode));
+            let mut layers = vec!["release".to_string()];
+            if with_delta {
+                layers.push("delta-release".to_string());
+            }
+            generate(&templates, name, &layers, options, &tmp).unwrap();
+
+            let proj = tmp.join(name);
+            assert!(
+                !proj.join(".pengj-templates/ci-worker.toml").exists(),
+                "{name} 开源发版层不应拉入 ci-worker.toml"
+            );
+
+            let manifest_raw =
+                std::fs::read_to_string(proj.join(".pengj-templates/release.toml")).unwrap();
+            assert!(manifest_raw.contains("# PENGJ_TEMPLATE_START"));
+            assert!(manifest_raw.contains("# PENGJ_TEMPLATE_END"));
+
+            let doc: toml::Value = toml::from_str(&manifest_raw).unwrap_or_else(|e| {
+                panic!("{name} 的 release.toml 须为合法 TOML: {e}\n{manifest_raw}")
+            });
+            assert_eq!(doc["version"].as_integer(), Some(1));
+            assert_eq!(doc["mode"].as_str(), Some(mode));
+            assert_eq!(
+                doc["release"]["symbols"]["forbid_in_user_packages"].as_bool(),
+                Some(true)
+            );
+            assert_eq!(
+                doc["release"]["notes"]["curated_dir"].as_str(),
+                Some("docs/release-notes")
+            );
+            assert_eq!(
+                doc["release"]["delta"]["enabled"].as_bool(),
+                Some(with_delta)
+            );
+
+            match mode {
+                "cli" => {
+                    assert_eq!(doc["release"]["profile"].as_str(), Some("release"));
+                    assert_eq!(
+                        doc["release"]["symbols"]["separate_archive"].as_bool(),
+                        Some(false)
+                    );
+                    assert_eq!(doc["release"]["targets"].as_array().map(Vec::len), Some(4));
+                }
+                "desktop" => {
+                    assert_eq!(doc["release"]["profile"].as_str(), Some("dist"));
+                    assert_eq!(
+                        doc["release"]["symbols"]["separate_archive"].as_bool(),
+                        Some(true)
+                    );
+                    assert_eq!(doc["release"]["targets"].as_array().map(Vec::len), Some(2));
+                }
+                "library" => {
+                    assert_eq!(doc["release"]["binary_name"].as_str(), Some(""));
+                    assert_eq!(
+                        doc["release"]["library"]["publish_crates_io"].as_bool(),
+                        Some(false)
+                    );
+                    assert_eq!(doc["release"]["targets"].as_array().map(Vec::len), Some(0));
+                }
+                _ => unreachable!(),
+            }
+
+            let wf = std::fs::read_to_string(proj.join(".github/workflows/release.yml")).unwrap();
+            assert!(wf.contains(
+                "pengjiaxusz/pengj-templates/.github/workflows/release-manual-reusable.yml@main"
+            ));
+            assert!(wf.contains("secrets: inherit"));
+            assert!(wf.contains("tag_name:"));
+            assert!(wf.contains("target_ref:"));
+            assert!(wf.contains("draft:"));
+            assert!(wf.contains("dry_run:"));
+
+            let justfile = std::fs::read_to_string(proj.join("justfile")).unwrap();
+            assert!(justfile.contains("import '.pengj-templates/just/release.just'"));
+
+            let audit = crate::i18n_audit::audit_generated(&proj, expected_lang);
+            assert!(
+                !audit.has_violations(),
+                "{name} 双向语言审计违规: {:?}",
+                audit.findings
+            );
+        }
+
+        let desktop_proj = tmp.join("desktop_zh");
+        let cfg_path = desktop_proj.join(".pengj-templates/release.toml");
+        let custom_cfg = "# PENGJ_TEMPLATE_START\n# 旧版发版说明\n# PENGJ_TEMPLATE_END\n\nversion = 1\nmode = \"desktop\"\n\n[release]\npackage_name = \"custom-app\"\nbinary_name = \"custom-app\"\nsmoke_cmd = \"./custom-app --version\"\n";
+        std::fs::write(&cfg_path, custom_cfg).unwrap();
+
+        update_project(&templates, &desktop_proj).unwrap();
+        let after = std::fs::read_to_string(&cfg_path).unwrap();
+        assert!(!after.contains("旧版发版说明"), "受管说明块应随更新刷新");
+        assert!(
+            after.contains("package_name = \"custom-app\""),
+            "用户自定义配置字段必须保留"
+        );
+        assert!(
+            after.contains("smoke_cmd = \"./custom-app --version\""),
+            "用户自定义冒烟命令必须保留"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn auto_release_dual_track_routing_and_private_compat() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("templates");
+        let templates = Templates::new(&root);
+        let tmp = std::env::temp_dir().join(format!(
+            "pengj-auto-release-dual-track-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        for (name, lang_str, expected_lang) in [
+            ("oss_zh", "zh", crate::i18n_audit::Lang::Zh),
+            ("oss_en", "en", crate::i18n_audit::Lang::En),
+        ] {
+            let mut options = BTreeMap::new();
+            options.insert("skill_lang".to_string(), serde_json::json!(lang_str));
+            let layers = vec!["release".to_string(), "auto-release".to_string()];
+            generate(&templates, name, &layers, options, &tmp).unwrap();
+
+            let proj = tmp.join(name);
+            let wf =
+                std::fs::read_to_string(proj.join(".github/workflows/scheduled-auto-release.yml"))
+                    .unwrap();
+            assert!(wf.contains("dispatch_mode: templates"));
+            assert!(wf.contains("release_workflow: release.yml"));
+            assert!(!wf.contains("dispatch_mode: ci-worker"));
+
+            let audit = crate::i18n_audit::audit_generated(&proj, expected_lang);
+            assert!(
+                !audit.has_violations(),
+                "{name} 双向语言审计违规: {:?}",
+                audit.findings
+            );
+        }
+
+        for (name, lang_str, expected_lang) in [
+            ("priv_zh", "zh", crate::i18n_audit::Lang::Zh),
+            ("priv_en", "en", crate::i18n_audit::Lang::En),
+        ] {
+            let mut options = BTreeMap::new();
+            options.insert("skill_lang".to_string(), serde_json::json!(lang_str));
+            let layers = vec![
+                "ci-worker".to_string(),
+                "delta-release".to_string(),
+                "auto-release".to_string(),
+            ];
+            generate(&templates, name, &layers, options, &tmp).unwrap();
+
+            let proj = tmp.join(name);
+            assert!(proj.join(".pengj-templates/ci-worker.toml").is_file());
+            assert!(proj.join(".pengj-templates/delta-release.toml").is_file());
+            let wf =
+                std::fs::read_to_string(proj.join(".github/workflows/scheduled-auto-release.yml"))
+                    .unwrap();
+            assert!(wf.contains("dispatch_mode: ci-worker"));
+            assert!(wf.contains("release_workflow: release-run.yml"));
+            assert!(!wf.contains("dispatch_mode: templates"));
+
+            let audit = crate::i18n_audit::audit_generated(&proj, expected_lang);
+            assert!(
+                !audit.has_violations(),
+                "{name} 双向语言审计违规: {:?}",
+                audit.findings
+            );
+        }
+
+        let oss_proj = tmp.join("oss_zh");
+        let auto_cfg = oss_proj.join(".pengj-templates/auto-release.toml");
+        let custom_auto = "# PENGJ_TEMPLATE_START\n# 旧版自动发版说明\n# PENGJ_TEMPLATE_END\n\n[release]\ntag_prefix = \"v\"\n\n[release.auto]\nenabled = false\nmin_commits = 7\n";
+        std::fs::write(&auto_cfg, custom_auto).unwrap();
+        update_project(&templates, &oss_proj).unwrap();
+        let after_auto = std::fs::read_to_string(&auto_cfg).unwrap();
+        assert!(!after_auto.contains("旧版自动发版说明"));
+        assert!(after_auto.contains("min_commits = 7"));
+        assert!(after_auto.contains("enabled = false"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

@@ -26,7 +26,7 @@ import '.pengj-templates/just/rust-ci.just'
 {% if "delta-release" in layers %}
 import '.pengj-templates/just/delta-release.just'
 {% endif -%}
-{% if "ci-worker" in layers or "rust-ci" in layers or "ci" in layers %}
+{% if "ci-worker" in layers or "rust-ci" in layers or "ci" in layers or "release" in layers %}
 import '.pengj-templates/just/release.just'
 {% endif -%}
 {% if options["just_recipes"] is defined %}
