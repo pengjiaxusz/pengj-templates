@@ -1,0 +1,969 @@
+#!/usr/bin/env python3
+"""Reusable release pipeline helper: manifest resolution, notes audit, symbol isolation, and parallel packaging."""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tomllib
+import zipfile
+from pathlib import Path
+from typing import Any
+
+
+VALID_MODES = ("cli", "desktop", "library")
+
+DEBUG_SYMBOL_EXTS = (".pdb", ".dwp", ".dbg", ".debug", ".sym")
+DEBUG_SYMBOL_DIR_EXTS = (".dsym",)
+
+DEFAULT_MATRIX_JSON = (
+    '{"include":['
+    '{"id":"windows-x64","runner":"windows-latest","os":"windows","arch":"x86_64","rust_target":"x86_64-pc-windows-msvc"},'
+    '{"id":"windows-arm64","runner":"windows-11-arm","os":"windows","arch":"arm64","rust_target":"aarch64-pc-windows-msvc"},'
+    '{"id":"linux-x64","runner":"ubuntu-latest","os":"linux","arch":"x86_64","rust_target":"x86_64-unknown-linux-musl"},'
+    '{"id":"linux-arm64","runner":"ubuntu-24.04-arm","os":"linux","arch":"arm64","rust_target":"aarch64-unknown-linux-musl"}'
+    ']}'
+)
+
+BUILTIN_LEAK_RULES: list[tuple[str, re.Pattern[str]]] = [
+    ("github_token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
+    ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    (
+        "private_key_block",
+        re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----"),
+    ),
+    (
+        "secret_assignment",
+        re.compile(
+            r"(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|private[_-]?key|auth[_-]?token|password)\s*[:=]\s*['\"]?[A-Za-z0-9_\-/+=]{12,}"
+        ),
+    ),
+    (
+        "local_user_path",
+        re.compile(r"(?i)(?:[A-Z]:\\Users\\[^\\\s\"']+|/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/)"),
+    ),
+    (
+        "private_ipv4",
+        re.compile(
+            r"\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})\b"
+        ),
+    ),
+    (
+        "internal_domain",
+        re.compile(r"(?i)\b[a-z0-9][a-z0-9-]*\.(?:internal|corp|local|lan)\b"),
+    ),
+]
+
+
+def _parse_bool(raw: Any, default: bool = False) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    if raw is None:
+        return default
+    text = str(raw).strip().lower()
+    if text in ("1", "true", "yes", "on"):
+        return True
+    if text in ("0", "false", "no", "off", ""):
+        return False
+    return default
+
+
+def _as_str(raw: Any, default: str = "") -> str:
+    if raw is None:
+        return default
+    if isinstance(raw, list):
+        return " ".join(str(item).strip() for item in raw if str(item).strip())
+    return str(raw).strip()
+
+
+def _as_csv_str(raw: Any, default: str = "") -> str:
+    if raw is None:
+        return default
+    if isinstance(raw, list):
+        return ",".join(str(item).strip() for item in raw if str(item).strip())
+    return str(raw).strip()
+
+
+def _as_list(raw: Any) -> list[Any]:
+    if raw is None:
+        return []
+    if isinstance(raw, list):
+        return raw
+    text = str(raw).strip()
+    if not text:
+        return []
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, list):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+    return [item for item in text.splitlines() if item.strip()]
+
+
+def _write_github_outputs(path: str | None, outputs: dict[str, Any]) -> None:
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
+        for key, value in outputs.items():
+            text = str(value)
+            if "\n" in text:
+                delim = f"EOF_{key.upper()}_RELEASE_PIPELINE"
+                fh.write(f"{key}<<{delim}\n{text}\n{delim}\n")
+            else:
+                fh.write(f"{key}={text}\n")
+
+
+def load_manifest(manifest_path: str | Path | None) -> dict[str, Any]:
+    if not manifest_path:
+        return {}
+    path = Path(manifest_path)
+    if not path.is_file():
+        return {}
+    with path.open("rb") as fh:
+        data = tomllib.load(fh)
+    if not isinstance(data, dict):
+        raise ValueError(f"Release manifest must be a TOML table: {path}")
+    return data
+
+
+def _profile_target_subdir(profile: str) -> str:
+    normalized = profile.strip() or "release"
+    if normalized == "dev":
+        return "debug"
+    return normalized
+
+
+def _normalize_matrix_json(raw: str) -> str:
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("include"), list):
+        raise ValueError("matrix_json must be a JSON object with an 'include' array")
+    return json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+
+
+def resolve_config(manifest: dict[str, Any], inputs: dict[str, Any]) -> dict[str, Any]:
+    root = manifest.get("release") if isinstance(manifest.get("release"), dict) else manifest
+    packaging = manifest.get("packaging") if isinstance(manifest.get("packaging"), dict) else (
+        manifest.get("package") if isinstance(manifest.get("package"), dict) else {}
+    )
+    symbols = manifest.get("symbols") if isinstance(manifest.get("symbols"), dict) else {}
+    notes = manifest.get("notes") if isinstance(manifest.get("notes"), dict) else (
+        manifest.get("release_notes") if isinstance(manifest.get("release_notes"), dict) else {}
+    )
+    delta = manifest.get("delta") if isinstance(manifest.get("delta"), dict) else {}
+    library = manifest.get("library") if isinstance(manifest.get("library"), dict) else {}
+
+    def pick_str(input_key: str, *manifest_candidates: Any, default: str = "") -> str:
+        in_val = _as_str(inputs.get(input_key))
+        if in_val:
+            return in_val
+        for cand in manifest_candidates:
+            m_val = _as_str(cand)
+            if m_val:
+                return m_val
+        return default
+
+    def pick_csv(input_key: str, *manifest_candidates: Any, default: str = "") -> str:
+        in_val = _as_csv_str(inputs.get(input_key))
+        if in_val:
+            return in_val
+        for cand in manifest_candidates:
+            m_val = _as_csv_str(cand)
+            if m_val:
+                return m_val
+        return default
+
+    def pick_opt_in_bool(input_key: str, *manifest_candidates: Any) -> bool:
+        if _parse_bool(inputs.get(input_key), False):
+            return True
+        for cand in manifest_candidates:
+            if cand is not None:
+                return _parse_bool(cand, False)
+        return False
+
+    mode = pick_str("mode", root.get("mode"), manifest.get("mode"), default="cli").lower()
+    if mode not in VALID_MODES:
+        raise ValueError(
+            f"Unsupported release mode '{mode}'. Expected one of: {', '.join(VALID_MODES)}"
+        )
+
+    package_name = pick_str(
+        "package_name",
+        root.get("package_name"),
+        root.get("package"),
+        manifest.get("package_name"),
+        manifest.get("package"),
+    )
+    binary_name = pick_str(
+        "binary_name",
+        root.get("binary_name"),
+        root.get("binary"),
+        manifest.get("binary_name"),
+        manifest.get("binary"),
+    )
+
+    if mode in ("cli", "desktop"):
+        if not package_name:
+            raise ValueError(
+                f"release mode '{mode}' requires 'package_name' via workflow input or release manifest"
+            )
+        if not binary_name:
+            raise ValueError(
+                f"release mode '{mode}' requires 'binary_name' via workflow input or release manifest"
+            )
+
+    archive_prefix = pick_str(
+        "archive_prefix",
+        root.get("archive_prefix"),
+        manifest.get("archive_prefix"),
+        default=binary_name or package_name or "release",
+    )
+    stage_dir_name = pick_str(
+        "stage_dir_name",
+        root.get("stage_dir_name"),
+        manifest.get("stage_dir_name"),
+        default=archive_prefix,
+    )
+    profile = pick_str("profile", root.get("profile"), manifest.get("profile"), default="release")
+    target_subdir = _profile_target_subdir(profile)
+
+    extra_build_cmd = pick_str(
+        "extra_build_cmd",
+        root.get("extra_build_cmd"),
+        manifest.get("extra_build_cmd"),
+    )
+    extra_binaries = pick_str(
+        "extra_binaries",
+        root.get("extra_binaries"),
+        manifest.get("extra_binaries"),
+    )
+    extra_copy_dirs = pick_str(
+        "extra_copy_dirs",
+        root.get("extra_copy_dirs"),
+        manifest.get("extra_copy_dirs"),
+    )
+    smoke_cmd = pick_str(
+        "smoke_cmd",
+        packaging.get("smoke_cmd"),
+        root.get("smoke_cmd"),
+        manifest.get("smoke_cmd"),
+    )
+    package_cmd = pick_str(
+        "package_cmd",
+        packaging.get("package_cmd"),
+        root.get("package_cmd"),
+        manifest.get("package_cmd"),
+    )
+    skip_default_archive = pick_opt_in_bool(
+        "skip_default_archive",
+        packaging.get("skip_default_archive"),
+        root.get("skip_default_archive"),
+        manifest.get("skip_default_archive"),
+    )
+    extra_asset_globs = pick_str(
+        "extra_asset_globs",
+        packaging.get("extra_asset_globs"),
+        root.get("extra_asset_globs"),
+        manifest.get("extra_asset_globs"),
+    )
+
+    raw_parallel = inputs.get("parallel_package_cmds_json")
+    parallel_list = _as_list(raw_parallel)
+    if not parallel_list:
+        parallel_list = _as_list(
+            packaging.get("parallel_commands")
+            or root.get("parallel_commands")
+            or manifest.get("parallel_commands")
+        )
+    parallel_commands_json = json.dumps(parallel_list, ensure_ascii=False, separators=(",", ":"))
+
+    symbols_enabled = pick_opt_in_bool(
+        "symbols_enabled",
+        symbols.get("enabled"),
+        root.get("symbols_enabled"),
+        manifest.get("symbols_enabled"),
+    )
+    symbols_globs = pick_str(
+        "symbols_globs",
+        symbols.get("globs"),
+        root.get("symbols_globs"),
+        manifest.get("symbols_globs"),
+    )
+
+    notes_curated_dir = pick_str(
+        "notes_curated_dir",
+        notes.get("curated_dir"),
+        root.get("notes_curated_dir"),
+        manifest.get("notes_curated_dir"),
+    )
+    notes_filename_template = pick_str(
+        "notes_filename_template",
+        notes.get("filename_template"),
+        root.get("notes_filename_template"),
+        manifest.get("notes_filename_template"),
+        default="{tag}.md",
+    )
+    notes_require_curated = pick_opt_in_bool(
+        "notes_require_curated",
+        notes.get("require_curated"),
+        root.get("notes_require_curated"),
+        manifest.get("notes_require_curated"),
+    )
+    notes_leak_check = True
+    if "leak_check" in notes:
+        notes_leak_check = _parse_bool(notes.get("leak_check"), True)
+    elif "sanitize" in notes:
+        notes_leak_check = _parse_bool(notes.get("sanitize"), True)
+
+    raw_forbidden = inputs.get("notes_forbidden_patterns_json")
+    forbidden_patterns = [str(p) for p in _as_list(raw_forbidden) if str(p).strip()]
+    if not forbidden_patterns:
+        forbidden_patterns = [
+            str(p)
+            for p in _as_list(
+                notes.get("forbidden_patterns")
+                or root.get("notes_forbidden_patterns")
+                or manifest.get("notes_forbidden_patterns")
+            )
+            if str(p).strip()
+        ]
+    notes_forbidden_patterns_json = json.dumps(
+        forbidden_patterns, ensure_ascii=False, separators=(",", ":")
+    )
+
+    delta_enabled = pick_opt_in_bool(
+        "delta_enabled",
+        delta.get("enabled"),
+        root.get("delta_enabled"),
+        manifest.get("delta_enabled"),
+    )
+    delta_window = str(
+        inputs.get("delta_window")
+        if str(inputs.get("delta_window") or "").strip() not in ("", "3")
+        else (delta.get("window") if delta.get("window") is not None else (inputs.get("delta_window") or 3))
+    )
+    delta_patch_threshold = pick_str(
+        "delta_patch_threshold",
+        delta.get("patch_threshold"),
+        default="0.70",
+    )
+    delta_compression = pick_str(
+        "delta_compression",
+        delta.get("compression"),
+        default="lz",
+    )
+    delta_manifest_prefix = pick_str(
+        "delta_manifest_prefix",
+        delta.get("manifest_prefix"),
+        default="update-manifest",
+    )
+    delta_channel = pick_str("delta_channel", delta.get("channel"))
+    delta_immutable_components = pick_csv(
+        "delta_immutable_components", delta.get("immutable_components")
+    )
+    delta_targets = pick_csv("delta_targets", delta.get("targets"))
+    delta_root = pick_str("delta_root", delta.get("root"))
+
+    library_publish_crates = pick_opt_in_bool(
+        "library_publish_crates",
+        library.get("publish_crates"),
+        root.get("library_publish_crates"),
+        manifest.get("library_publish_crates"),
+    )
+    library_publish_cmd = pick_str(
+        "library_publish_cmd",
+        library.get("publish_cmd"),
+        root.get("library_publish_cmd"),
+        manifest.get("library_publish_cmd"),
+    )
+    library_crates = pick_str(
+        "library_crates",
+        library.get("crates"),
+        root.get("library_crates"),
+        manifest.get("library_crates"),
+    )
+
+    manifest_targets = (
+        manifest.get("targets")
+        or manifest.get("target")
+        or root.get("targets")
+        or root.get("target")
+    )
+    manifest_matrix_raw = root.get("matrix_json") or manifest.get("matrix_json")
+    input_matrix_raw = _as_str(inputs.get("matrix_json"))
+    default_matrix_norm = _normalize_matrix_json(DEFAULT_MATRIX_JSON)
+
+    chosen_matrix_json = default_matrix_norm
+    if input_matrix_raw:
+        input_matrix_norm = _normalize_matrix_json(input_matrix_raw)
+        if input_matrix_norm != default_matrix_norm:
+            chosen_matrix_json = input_matrix_norm
+        elif isinstance(manifest_targets, list) and manifest_targets:
+            chosen_matrix_json = _normalize_matrix_json(
+                json.dumps({"include": manifest_targets}, ensure_ascii=False)
+            )
+        elif manifest_matrix_raw:
+            chosen_matrix_json = _normalize_matrix_json(str(manifest_matrix_raw))
+        else:
+            chosen_matrix_json = input_matrix_norm
+    elif isinstance(manifest_targets, list) and manifest_targets:
+        chosen_matrix_json = _normalize_matrix_json(
+            json.dumps({"include": manifest_targets}, ensure_ascii=False)
+        )
+    elif manifest_matrix_raw:
+        chosen_matrix_json = _normalize_matrix_json(str(manifest_matrix_raw))
+
+    if mode != "library":
+        parsed_matrix = json.loads(chosen_matrix_json)
+        if not parsed_matrix.get("include"):
+            raise ValueError(f"release mode '{mode}' requires a non-empty build matrix")
+
+    return {
+        "release_mode": mode,
+        "package_name": package_name,
+        "binary_name": binary_name,
+        "archive_prefix": archive_prefix,
+        "stage_dir_name": stage_dir_name,
+        "profile": profile,
+        "target_subdir": target_subdir,
+        "extra_build_cmd": extra_build_cmd,
+        "extra_binaries": extra_binaries,
+        "extra_copy_dirs": extra_copy_dirs,
+        "smoke_cmd": smoke_cmd,
+        "package_cmd": package_cmd,
+        "skip_default_archive": "true" if skip_default_archive else "false",
+        "extra_asset_globs": extra_asset_globs,
+        "parallel_commands_json": parallel_commands_json,
+        "symbols_enabled": "true" if symbols_enabled else "false",
+        "symbols_globs": symbols_globs,
+        "notes_curated_dir": notes_curated_dir,
+        "notes_filename_template": notes_filename_template,
+        "notes_require_curated": "true" if notes_require_curated else "false",
+        "notes_leak_check": "true" if notes_leak_check else "false",
+        "notes_forbidden_patterns_json": notes_forbidden_patterns_json,
+        "delta_enabled": "true" if delta_enabled else "false",
+        "delta_window": delta_window,
+        "delta_patch_threshold": delta_patch_threshold,
+        "delta_compression": delta_compression,
+        "delta_manifest_prefix": delta_manifest_prefix,
+        "delta_channel": delta_channel,
+        "delta_immutable_components": delta_immutable_components,
+        "delta_targets": delta_targets,
+        "delta_root": delta_root,
+        "library_publish_crates": "true" if library_publish_crates else "false",
+        "library_publish_cmd": library_publish_cmd,
+        "library_crates": library_crates,
+        "matrix_json": chosen_matrix_json,
+    }
+
+
+def _redact_match(text: str) -> str:
+    if len(text) <= 6:
+        return "***"
+    return f"{text[:3]}***{text[-2:]}"
+
+
+def audit_release_notes(
+    text: str, forbidden_patterns: list[str] | None = None
+) -> list[dict[str, Any]]:
+    rules: list[tuple[str, re.Pattern[str]]] = list(BUILTIN_LEAK_RULES)
+    for idx, pat in enumerate(forbidden_patterns or []):
+        pat_str = str(pat).strip()
+        if not pat_str:
+            continue
+        try:
+            rules.append((f"forbidden_pattern_{idx + 1}", re.compile(pat_str, re.IGNORECASE)))
+        except re.error as exc:
+            raise ValueError(f"Invalid forbidden_patterns regex '{pat_str}': {exc}") from exc
+
+    violations: list[dict[str, Any]] = []
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        for rule_name, pattern in rules:
+            for match in pattern.finditer(line):
+                violations.append(
+                    {
+                        "line": line_no,
+                        "rule": rule_name,
+                        "redacted": _redact_match(match.group(0)),
+                    }
+                )
+    return violations
+
+
+def _safe_resolve_under(base_dir: Path, rel_path: str) -> Path:
+    base = base_dir.resolve()
+    candidate = (base / rel_path).resolve()
+    try:
+        candidate.relative_to(base)
+    except ValueError as exc:
+        raise ValueError(f"Path escapes workspace root: {rel_path}") from exc
+    return candidate
+
+
+def resolve_notes(
+    *,
+    workspace: Path,
+    tag: str,
+    version: str,
+    curated_dir: str,
+    filename_template: str,
+    require_curated: bool,
+    leak_check: bool,
+    forbidden_patterns: list[str],
+    out_file: Path | None,
+) -> dict[str, Any]:
+    found_path: Path | None = None
+    if curated_dir.strip():
+        curated_base = _safe_resolve_under(workspace, curated_dir.strip())
+        tpl = filename_template.strip() or "{tag}.md"
+        candidates = [tpl.format(tag=tag, version=version)]
+        if tpl == "{tag}.md":
+            alt = f"{version}.md"
+            if alt not in candidates:
+                candidates.append(alt)
+        for rel_name in candidates:
+            cand = _safe_resolve_under(curated_base, rel_name)
+            if cand.is_file():
+                found_path = cand
+                break
+
+    if found_path is None:
+        if require_curated:
+            raise FileNotFoundError(
+                f"Curated release notes required but not found for tag '{tag}' in '{curated_dir}'"
+            )
+        return {"has_curated_notes": "false", "notes_file": ""}
+
+    content = found_path.read_text(encoding="utf-8")
+    if not content.strip():
+        raise ValueError(f"Curated release notes file is empty: {found_path}")
+
+    if leak_check:
+        violations = audit_release_notes(content, forbidden_patterns)
+        if violations:
+            details = "; ".join(
+                f"line {v['line']} [{v['rule']}] ({v['redacted']})" for v in violations[:10]
+            )
+            raise ValueError(
+                f"Release notes leak/sensitive-word check failed ({len(violations)} match(es)): {details}"
+            )
+
+    target_out = out_file if out_file is not None else found_path
+    if out_file is not None:
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(content, encoding="utf-8")
+
+    return {"has_curated_notes": "true", "notes_file": str(target_out)}
+
+
+def is_debug_symbol_path(path_str: str) -> bool:
+    normalized = path_str.replace("\\", "/").strip("/")
+    if not normalized:
+        return False
+    parts = [part.lower() for part in normalized.split("/") if part]
+    for part in parts:
+        if any(part.endswith(ext) for ext in DEBUG_SYMBOL_DIR_EXTS):
+            return True
+    last = parts[-1]
+    return any(last.endswith(ext) for ext in DEBUG_SYMBOL_EXTS)
+
+
+def is_dedicated_symbol_archive(filename: str) -> bool:
+    lower = filename.lower()
+    return lower.endswith("_symbols.zip") or lower.endswith("_symbols.tar.gz") or lower.endswith("_symbols.tgz")
+
+
+def collect_debug_symbols(
+    target_dirs: list[Path], extra_globs: list[str] | None = None
+) -> list[Path]:
+    collected: list[Path] = []
+    seen: set[Path] = set()
+
+    for tdir in target_dirs:
+        if not tdir.is_dir():
+            continue
+        for entry in sorted(tdir.iterdir(), key=lambda p: p.name):
+            name_lower = entry.name.lower()
+            if entry.is_file() and any(name_lower.endswith(ext) for ext in DEBUG_SYMBOL_EXTS):
+                resolved = entry.resolve()
+                if resolved not in seen:
+                    seen.add(resolved)
+                    collected.append(resolved)
+            elif entry.is_dir() and any(name_lower.endswith(ext) for ext in DEBUG_SYMBOL_DIR_EXTS):
+                resolved = entry.resolve()
+                if resolved not in seen:
+                    seen.add(resolved)
+                    collected.append(resolved)
+
+    for pattern in extra_globs or []:
+        pat = pattern.strip()
+        if not pat:
+            continue
+        for matched in sorted(glob.glob(pat, recursive=True)):
+            p = Path(matched).resolve()
+            if (p.is_file() or p.is_dir()) and p not in seen:
+                seen.add(p)
+                collected.append(p)
+
+    return collected
+
+
+def archive_symbols(
+    *,
+    target_dirs: list[Path],
+    extra_globs: list[str],
+    out_dir: Path,
+    archive_name: str,
+    require_symbols: bool = False,
+) -> Path | None:
+    items = collect_debug_symbols(target_dirs, extra_globs)
+    if not items:
+        if require_symbols:
+            raise FileNotFoundError(
+                f"No debug symbols found in {[str(d) for d in target_dirs]}"
+            )
+        return None
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    archive_path = out_dir / archive_name
+
+    if archive_name.lower().endswith(".zip"):
+        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for item in items:
+                if item.is_file():
+                    zf.write(item, arcname=item.name)
+                elif item.is_dir():
+                    for sub in sorted(item.rglob("*")):
+                        if sub.is_file():
+                            rel = Path(item.name) / sub.relative_to(item)
+                            zf.write(sub, arcname=rel.as_posix())
+    elif archive_name.lower().endswith((".tar.gz", ".tgz")):
+        with tarfile.open(archive_path, "w:gz") as tf:
+            for item in items:
+                tf.add(item, arcname=item.name)
+    else:
+        raise ValueError(f"Unsupported symbol archive format: {archive_name}")
+
+    return archive_path
+
+
+def verify_no_symbol_leak(
+    *,
+    out_dir: Path,
+    stage_dir: Path | None = None,
+    allow_symbol_archives: set[str] | None = None,
+) -> list[str]:
+    allowed = {name.lower() for name in (allow_symbol_archives or set())}
+    leaks: list[str] = []
+
+    if stage_dir is not None and stage_dir.exists():
+        for path in sorted(stage_dir.rglob("*")):
+            rel = path.relative_to(stage_dir).as_posix()
+            if is_debug_symbol_path(rel):
+                leaks.append(f"stage:{rel}")
+
+    if out_dir.exists():
+        for path in sorted(out_dir.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(out_dir).as_posix()
+            base_lower = path.name.lower()
+            if is_dedicated_symbol_archive(path.name) or base_lower in allowed:
+                continue
+            if is_debug_symbol_path(rel):
+                leaks.append(f"out:{rel}")
+                continue
+            if base_lower.endswith(".zip"):
+                with zipfile.ZipFile(path, "r") as zf:
+                    for member in zf.namelist():
+                        if is_debug_symbol_path(member):
+                            leaks.append(f"zip:{path.name}!{member}")
+            elif base_lower.endswith((".tar.gz", ".tgz", ".tar")):
+                with tarfile.open(path, "r:*") as tf:
+                    for member in tf.getnames():
+                        if is_debug_symbol_path(member):
+                            leaks.append(f"tar:{path.name}!{member}")
+
+    return leaks
+
+
+def run_parallel_commands(
+    commands: list[Any],
+    *,
+    current_os: str = "",
+    max_workers: int = 4,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    normalized: list[tuple[str, str]] = []
+    os_norm = current_os.strip().lower()
+
+    for idx, entry in enumerate(commands):
+        if isinstance(entry, str):
+            cmd = entry.strip()
+            if cmd:
+                normalized.append((f"task-{idx + 1}", cmd))
+        elif isinstance(entry, dict):
+            entry_os = str(entry.get("os") or "").strip().lower()
+            if entry_os and os_norm and entry_os != os_norm:
+                continue
+            cmd = str(entry.get("cmd") or entry.get("command") or "").strip()
+            name = str(entry.get("name") or f"task-{idx + 1}").strip()
+            if cmd:
+                normalized.append((name, cmd))
+        else:
+            raise ValueError(f"Unsupported parallel command item at index {idx}: {entry!r}")
+
+    if not normalized:
+        return []
+
+    bash_bin = shutil.which("bash")
+    run_env = os.environ.copy()
+    if env:
+        run_env.update(env)
+
+    def _exec_one(name: str, cmd: str) -> dict[str, Any]:
+        if bash_bin:
+            proc = subprocess.run(
+                [bash_bin, "-e", "-o", "pipefail", "-c", cmd],
+                cwd=str(cwd) if cwd else None,
+                env=run_env,
+                capture_output=True,
+                text=True,
+            )
+        else:
+            proc = subprocess.run(
+                cmd,
+                shell=True,
+                cwd=str(cwd) if cwd else None,
+                env=run_env,
+                capture_output=True,
+                text=True,
+            )
+        return {
+            "name": name,
+            "cmd": cmd,
+            "returncode": proc.returncode,
+            "stdout": proc.stdout,
+            "stderr": proc.stderr,
+        }
+
+    worker_count = max(1, min(max_workers, len(normalized)))
+    results: list[dict[str, Any]] = [{}] * len(normalized)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as pool:
+        future_map = {
+            pool.submit(_exec_one, name, cmd): idx
+            for idx, (name, cmd) in enumerate(normalized)
+        }
+        for future in concurrent.futures.as_completed(future_map):
+            idx = future_map[future]
+            results[idx] = future.result()
+
+    return results
+
+
+def _cmd_resolve_config(args: argparse.Namespace) -> int:
+    manifest = load_manifest(args.manifest)
+    inputs = {
+        "mode": os.environ.get("INPUT_MODE", ""),
+        "package_name": os.environ.get("INPUT_PACKAGE_NAME", ""),
+        "binary_name": os.environ.get("INPUT_BINARY_NAME", ""),
+        "archive_prefix": os.environ.get("INPUT_ARCHIVE_PREFIX", ""),
+        "stage_dir_name": os.environ.get("INPUT_STAGE_DIR_NAME", ""),
+        "profile": os.environ.get("INPUT_PROFILE", ""),
+        "extra_build_cmd": os.environ.get("INPUT_EXTRA_BUILD_CMD", ""),
+        "extra_binaries": os.environ.get("INPUT_EXTRA_BINARIES", ""),
+        "extra_copy_dirs": os.environ.get("INPUT_EXTRA_COPY_DIRS", ""),
+        "smoke_cmd": os.environ.get("INPUT_SMOKE_CMD", ""),
+        "package_cmd": os.environ.get("INPUT_PACKAGE_CMD", ""),
+        "skip_default_archive": os.environ.get("INPUT_SKIP_DEFAULT_ARCHIVE", ""),
+        "extra_asset_globs": os.environ.get("INPUT_EXTRA_ASSET_GLOBS", ""),
+        "parallel_package_cmds_json": os.environ.get("INPUT_PARALLEL_PACKAGE_CMDS_JSON", ""),
+        "symbols_enabled": os.environ.get("INPUT_SYMBOLS_ENABLED", ""),
+        "symbols_globs": os.environ.get("INPUT_SYMBOLS_GLOBS", ""),
+        "notes_curated_dir": os.environ.get("INPUT_NOTES_CURATED_DIR", ""),
+        "notes_filename_template": os.environ.get("INPUT_NOTES_FILENAME_TEMPLATE", ""),
+        "notes_require_curated": os.environ.get("INPUT_NOTES_REQUIRE_CURATED", ""),
+        "notes_forbidden_patterns_json": os.environ.get("INPUT_NOTES_FORBIDDEN_PATTERNS_JSON", ""),
+        "delta_enabled": os.environ.get("INPUT_DELTA_ENABLED", ""),
+        "delta_window": os.environ.get("INPUT_DELTA_WINDOW", ""),
+        "delta_patch_threshold": os.environ.get("INPUT_DELTA_PATCH_THRESHOLD", ""),
+        "delta_compression": os.environ.get("INPUT_DELTA_COMPRESSION", ""),
+        "delta_manifest_prefix": os.environ.get("INPUT_DELTA_MANIFEST_PREFIX", ""),
+        "delta_channel": os.environ.get("INPUT_DELTA_CHANNEL", ""),
+        "delta_immutable_components": os.environ.get("INPUT_DELTA_IMMUTABLE_COMPONENTS", ""),
+        "delta_targets": os.environ.get("INPUT_DELTA_TARGETS", ""),
+        "delta_root": os.environ.get("INPUT_DELTA_ROOT", ""),
+        "library_publish_crates": os.environ.get("INPUT_LIBRARY_PUBLISH_CRATES", ""),
+        "library_publish_cmd": os.environ.get("INPUT_LIBRARY_PUBLISH_CMD", ""),
+        "library_crates": os.environ.get("INPUT_LIBRARY_CRATES", ""),
+        "matrix_json": os.environ.get("INPUT_MATRIX_JSON", ""),
+    }
+    resolved = resolve_config(manifest, inputs)
+    _write_github_outputs(args.github_output, resolved)
+    print(json.dumps(resolved, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_resolve_notes(args: argparse.Namespace) -> int:
+    patterns = [str(p) for p in _as_list(args.forbidden_patterns_json) if str(p).strip()]
+    result = resolve_notes(
+        workspace=Path(args.workspace),
+        tag=args.tag,
+        version=args.version,
+        curated_dir=args.curated_dir,
+        filename_template=args.filename_template,
+        require_curated=_parse_bool(args.require_curated, False),
+        leak_check=_parse_bool(args.leak_check, True),
+        forbidden_patterns=patterns,
+        out_file=Path(args.out_file) if args.out_file else None,
+    )
+    _write_github_outputs(args.github_output, result)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+def _cmd_audit_notes(args: argparse.Namespace) -> int:
+    patterns = [str(p) for p in _as_list(args.forbidden_patterns_json) if str(p).strip()]
+    text = Path(args.file).read_text(encoding="utf-8")
+    violations = audit_release_notes(text, patterns)
+    if violations:
+        for item in violations:
+            print(
+                f"::error::Release notes leak detected at line {item['line']} [{item['rule']}]: {item['redacted']}",
+                file=sys.stderr,
+            )
+        return 1
+    print(f"Release notes audit passed: {args.file}")
+    return 0
+
+
+def _cmd_archive_symbols(args: argparse.Namespace) -> int:
+    target_dirs = [Path(p) for p in args.target_dir if p]
+    extra_globs = [g for g in (args.globs or "").split() if g.strip()]
+    archive_path = archive_symbols(
+        target_dirs=target_dirs,
+        extra_globs=extra_globs,
+        out_dir=Path(args.out_dir),
+        archive_name=args.archive_name,
+        require_symbols=_parse_bool(args.require_symbols, False),
+    )
+    outputs = {"symbols_archive": str(archive_path) if archive_path else ""}
+    _write_github_outputs(args.github_output, outputs)
+    if archive_path:
+        print(f"Archived debug symbols: {archive_path}")
+    else:
+        print("::warning::symbols_enabled=true but no debug symbol files were found in target directories.")
+    return 0
+
+
+def _cmd_verify_no_symbol_leak(args: argparse.Namespace) -> int:
+    leaks = verify_no_symbol_leak(
+        out_dir=Path(args.out_dir),
+        stage_dir=Path(args.stage_dir) if args.stage_dir else None,
+        allow_symbol_archives=set(args.allow_symbol_archive or []),
+    )
+    if leaks:
+        for leak in leaks:
+            print(f"::error::Debug symbol leaked into user-facing release artifact: {leak}", file=sys.stderr)
+        return 1
+    print(f"Symbol isolation check passed for {args.out_dir}")
+    return 0
+
+
+def _cmd_run_parallel(args: argparse.Namespace) -> int:
+    commands = _as_list(args.commands_json)
+    results = run_parallel_commands(
+        commands,
+        current_os=args.os or "",
+        max_workers=args.max_workers,
+    )
+    failed = 0
+    for item in results:
+        print(f"=== [{item['name']}] exit={item['returncode']} ===")
+        if item["stdout"]:
+            print(item["stdout"].rstrip())
+        if item["stderr"]:
+            print(item["stderr"].rstrip(), file=sys.stderr)
+        if item["returncode"] != 0:
+            failed += 1
+    if failed:
+        print(f"::error::{failed} parallel packaging command(s) failed.", file=sys.stderr)
+        return 1
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Reusable release pipeline helper")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_cfg = sub.add_parser("resolve-config", help="Resolve release manifest + workflow inputs")
+    p_cfg.add_argument("--manifest", default=".pengj-templates/release.toml")
+    p_cfg.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT", ""))
+    p_cfg.set_defaults(func=_cmd_resolve_config)
+
+    p_notes = sub.add_parser("resolve-notes", help="Locate and audit optional curated release notes")
+    p_notes.add_argument("--workspace", default=".")
+    p_notes.add_argument("--tag", required=True)
+    p_notes.add_argument("--version", required=True)
+    p_notes.add_argument("--curated-dir", default="")
+    p_notes.add_argument("--filename-template", default="{tag}.md")
+    p_notes.add_argument("--require-curated", default="false")
+    p_notes.add_argument("--leak-check", default="true")
+    p_notes.add_argument("--forbidden-patterns-json", default="[]")
+    p_notes.add_argument("--out-file", default="")
+    p_notes.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT", ""))
+    p_notes.set_defaults(func=_cmd_resolve_notes)
+
+    p_audit = sub.add_parser("audit-notes", help="Audit a release notes file for leaks/forbidden words")
+    p_audit.add_argument("--file", required=True)
+    p_audit.add_argument("--forbidden-patterns-json", default="[]")
+    p_audit.set_defaults(func=_cmd_audit_notes)
+
+    p_sym = sub.add_parser("archive-symbols", help="Archive debug symbols into a dedicated archive")
+    p_sym.add_argument("--target-dir", action="append", required=True)
+    p_sym.add_argument("--globs", default="")
+    p_sym.add_argument("--out-dir", required=True)
+    p_sym.add_argument("--archive-name", required=True)
+    p_sym.add_argument("--require-symbols", default="false")
+    p_sym.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT", ""))
+    p_sym.set_defaults(func=_cmd_archive_symbols)
+
+    p_verify = sub.add_parser(
+        "verify-no-symbol-leak",
+        help="Verify no debug symbols leaked into stage dir or user-facing packages",
+    )
+    p_verify.add_argument("--out-dir", required=True)
+    p_verify.add_argument("--stage-dir", default="")
+    p_verify.add_argument("--allow-symbol-archive", action="append", default=[])
+    p_verify.set_defaults(func=_cmd_verify_no_symbol_leak)
+
+    p_par = sub.add_parser("run-parallel", help="Run multiple packaging commands concurrently")
+    p_par.add_argument("--commands-json", required=True)
+    p_par.add_argument("--os", default="")
+    p_par.add_argument("--max-workers", type=int, default=4)
+    p_par.set_defaults(func=_cmd_run_parallel)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except Exception as exc:
+        print(f"::error::{exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
