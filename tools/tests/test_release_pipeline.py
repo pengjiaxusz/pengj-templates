@@ -127,6 +127,73 @@ class TestResolveConfig(unittest.TestCase):
         with self.assertRaises(ValueError):
             rp.resolve_config({"mode": "cli"}, {"package_name": "pkg"})
 
+    def test_canonical_nested_release_toml_schema(self) -> None:
+        manifest = {
+            "version": 1,
+            "mode": "desktop",
+            "release": {
+                "tag_prefix": "v",
+                "package_name": "sample-gui",
+                "binary_name": "sample-gui",
+                "profile": "dist",
+                "smoke_cmd": "echo desktop-smoke",
+                "symbols": {
+                    "separate_archive": True,
+                    "patterns": ["*.pdb", "*.dwp", "*.dSYM"],
+                    "forbid_in_user_packages": True,
+                },
+                "notes": {
+                    "curated_dir": "docs/release-notes",
+                    "filename_template": "{tag}.md",
+                    "sanitize": True,
+                    "forbidden_patterns": ["INTERNAL_ONLY"],
+                },
+                "delta": {
+                    "enabled": True,
+                    "window": 4,
+                    "patch_threshold": 0.65,
+                    "compression": "lz",
+                    "manifest_prefix": "update-manifest",
+                    "delta_targets": ["sample-gui.exe"],
+                    "delta_root": "dist/app",
+                },
+                "library": {
+                    "publish_crates_io": False,
+                    "publish_cmd": "",
+                },
+                "targets": [
+                    {
+                        "id": "windows-x64",
+                        "runner": "windows-latest",
+                        "os": "windows",
+                        "arch": "x86_64",
+                        "rust_target": "x86_64-pc-windows-msvc",
+                    },
+                    {
+                        "id": "linux-x64",
+                        "runner": "ubuntu-24.04",
+                        "os": "linux",
+                        "arch": "x86_64",
+                        "rust_target": "x86_64-unknown-linux-gnu",
+                    },
+                ],
+            },
+        }
+        resolved = rp.resolve_config(manifest, {"matrix_json": rp.DEFAULT_MATRIX_JSON})
+        self.assertEqual(resolved["release_mode"], "desktop")
+        self.assertEqual(resolved["profile"], "dist")
+        self.assertEqual(resolved["target_subdir"], "dist")
+        self.assertEqual(resolved["symbols_enabled"], "true")
+        self.assertEqual(resolved["symbols_globs"], "*.pdb *.dwp *.dSYM")
+        self.assertEqual(resolved["notes_curated_dir"], "docs/release-notes")
+        self.assertEqual(resolved["notes_leak_check"], "true")
+        self.assertEqual(resolved["delta_enabled"], "true")
+        self.assertEqual(resolved["delta_window"], "4")
+        self.assertEqual(resolved["delta_targets"], "sample-gui.exe")
+        self.assertEqual(resolved["delta_root"], "dist/app")
+        matrix = json.loads(resolved["matrix_json"])
+        self.assertEqual([t["id"] for t in matrix["include"]], ["windows-x64", "linux-x64"])
+
 
 class TestSymbolsIsolation(unittest.TestCase):
     def test_archive_symbols_zip_and_clean_user_package_pass(self) -> None:

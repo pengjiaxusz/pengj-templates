@@ -151,15 +151,20 @@ def _normalize_matrix_json(raw: str) -> str:
 
 def resolve_config(manifest: dict[str, Any], inputs: dict[str, Any]) -> dict[str, Any]:
     root = manifest.get("release") if isinstance(manifest.get("release"), dict) else manifest
-    packaging = manifest.get("packaging") if isinstance(manifest.get("packaging"), dict) else (
-        manifest.get("package") if isinstance(manifest.get("package"), dict) else {}
-    )
-    symbols = manifest.get("symbols") if isinstance(manifest.get("symbols"), dict) else {}
-    notes = manifest.get("notes") if isinstance(manifest.get("notes"), dict) else (
-        manifest.get("release_notes") if isinstance(manifest.get("release_notes"), dict) else {}
-    )
-    delta = manifest.get("delta") if isinstance(manifest.get("delta"), dict) else {}
-    library = manifest.get("library") if isinstance(manifest.get("library"), dict) else {}
+
+    def _subtable(*names: str) -> dict[str, Any]:
+        for container in (root, manifest):
+            for name in names:
+                val = container.get(name)
+                if isinstance(val, dict):
+                    return val
+        return {}
+
+    packaging = _subtable("packaging", "package")
+    symbols = _subtable("symbols")
+    notes = _subtable("notes", "release_notes")
+    delta = _subtable("delta")
+    library = _subtable("library")
 
     def pick_str(input_key: str, *manifest_candidates: Any, default: str = "") -> str:
         in_val = _as_str(inputs.get(input_key))
@@ -288,12 +293,14 @@ def resolve_config(manifest: dict[str, Any], inputs: dict[str, Any]) -> dict[str
     symbols_enabled = pick_opt_in_bool(
         "symbols_enabled",
         symbols.get("enabled"),
+        symbols.get("separate_archive"),
         root.get("symbols_enabled"),
         manifest.get("symbols_enabled"),
     )
     symbols_globs = pick_str(
         "symbols_globs",
         symbols.get("globs"),
+        symbols.get("patterns"),
         root.get("symbols_globs"),
         manifest.get("symbols_globs"),
     )
@@ -369,12 +376,15 @@ def resolve_config(manifest: dict[str, Any], inputs: dict[str, Any]) -> dict[str
     delta_immutable_components = pick_csv(
         "delta_immutable_components", delta.get("immutable_components")
     )
-    delta_targets = pick_csv("delta_targets", delta.get("targets"))
-    delta_root = pick_str("delta_root", delta.get("root"))
+    delta_targets = pick_csv(
+        "delta_targets", delta.get("targets"), delta.get("delta_targets")
+    )
+    delta_root = pick_str("delta_root", delta.get("root"), delta.get("delta_root"))
 
     library_publish_crates = pick_opt_in_bool(
         "library_publish_crates",
         library.get("publish_crates"),
+        library.get("publish_crates_io"),
         root.get("library_publish_crates"),
         manifest.get("library_publish_crates"),
     )
@@ -607,8 +617,13 @@ def collect_debug_symbols(
         pat = pattern.strip()
         if not pat:
             continue
-        for matched in sorted(glob.glob(pat, recursive=True)):
-            p = Path(matched).resolve()
+        candidates: list[Path] = [Path(m) for m in sorted(glob.glob(pat, recursive=True))]
+        if "/" not in pat and "\\" not in pat:
+            for tdir in target_dirs:
+                if tdir.is_dir():
+                    candidates.extend(sorted(tdir.glob(pat)))
+        for p_raw in candidates:
+            p = p_raw.resolve()
             if (p.is_file() or p.is_dir()) and p not in seen:
                 seen.add(p)
                 collected.append(p)
