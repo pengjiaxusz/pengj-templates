@@ -2,10 +2,10 @@
 name: repo-create
 description: >-
 {% if options["repo_lang"] == "en" %}
-  Guided workflow for creating and bootstrapping a brand-new GitHub repository with pengj-templates. Automatically walks through owner/org, repo name, visibility, tech stack layers (defaulting to Rust nightly + edition 2024 + cargo-nextest), language conventions, full CI, GitHub Issues + auto-delete head branches on merge, Matt Pocock engineering skills setup, and a clean initial entrypoint, then executes the bundled creation script.
+  Guided workflow for creating and bootstrapping a brand-new GitHub repository with pengj-templates. Defaults to one-shot assembly via Project Archetype Preset (`rust-cli` / `rust-lib-workspace` / `rust-desktop-app`) x visibility (`public` / `private`) while preserving explicit extra-layer overlays and full layer overrides, plus Rust nightly + edition 2024 + cargo-nextest, unified `repo_lang`, GitHub Issues + auto-delete head branches on merge, Matt Pocock engineering skills setup, and a clean comment-free initial entrypoint.
   Triggers: repo-create, create repo, new repo, new project, bootstrap repo, init repo, scaffold repo, create github repository.
 {% else %}
-  基于 pengj-templates 的新仓库创建与初始化引导技能（自动触发）。按推荐默认值逐步确认或直接应用：归属账号/组织、仓库命名、开源/私有可见性、技术栈与模板层（Rust 默认 nightly + edition 2024 + cargo-nextest）、代码/注释/提交语言规范、全套 CI、GitHub Issues 与合并后自动删除分支、Matt Pocock 工程技能环境（setup-matt-pocock-skills）以及干净的初始空白代码态，并调用内置脚本一键建仓与推送。
+  基于 pengj-templates 的新仓库创建与初始化引导技能（自动触发）。优先按「项目原型预设（`rust-cli` / `rust-lib-workspace` / `rust-desktop-app`）× 可见性（`public` / `private`）」一键满配，同时保留显式追加叠加层与自定义覆写原子层入口；内置推荐默认值覆盖归属账号/组织、仓库命名、Rust 工具链（`nightly` + `edition 2024` + `cargo-nextest`）、仓库主语言（`repo_lang`）、GitHub Issues 与合并后自动删除分支、Matt Pocock 工程技能环境以及干净无注释的初始入口，并调用内置脚本一键建仓与推送。
   Triggers: repo-create, 建仓库, 新建仓库, 创建仓库, 开一个项目, 开个新项目, 新建项目, 初始化仓库, 建个仓库, create repo, new repo, bootstrap repo.
 {% endif %}
 ---
@@ -14,7 +14,7 @@ description: >-
 {% if options["repo_lang"] == "en" %}
 # Repository Creation & Bootstrap Guide (`repo-create`)
 
-Guide the user through creating a clean, CI-ready GitHub repository powered by `pengj-templates`, recommending sensible defaults so the user can accept with minimal friction or override any axis.
+Guide the user through creating a clean, CI-ready GitHub repository powered by `pengj-templates`. Prioritize one-shot full-stack assembly via **Project Archetype Preset × Visibility** so every new Rust repository lands with build/memory/test baselines, shared worktree target, global build queueing, and dual-track release infrastructure on day one—while keeping explicit overlay or override entry points available.
 
 ## 1. Guided Configuration Checklist (with Recommended Defaults)
 
@@ -22,55 +22,90 @@ Before creating the repository, confirm any unspecified items (skip items the us
 
 | Dimension | Recommended Default | Common Alternatives |
 | :--- | :--- | :--- |
-| **Owner / Org** | Ask or infer from context (personal account vs organization) | Organization (e.g. `unbound-ui`, `DuntingProject`, `ChahuProject`) or personal |
-| **Repository Name** | `kebab-case` lowercase slug | Any valid GitHub repo name |
-| **Visibility** | `public` for open-source libraries/tools; `private` for closed apps | `public` / `private` (auto-adds `ci-worker` layer, registers in `<owner>/ci-worker` `TARGET_REPOS`, removes all local `.github/workflows/*.yml` while keeping `test-partitions.toml` & `ci-worker.toml`) |
-| **Tech Stack & Layers** | Pure Rust single-crate: `common,just,gate,ci,agent,rust,rust-ci,vscode` | Multi-crate: swap `rust` -> `rust-workspace`; private repo: add `ci-worker` |
-| **Rust Toolchain & Tests** | `nightly` + `edition = "2024"` + `cargo-nextest` (mandatory) | `stable` or pinned version if explicitly required |
-| **Language Conventions** | English code + Chinese comments + Chinese commits (`--skill-lang zh --commit-zh`) | Chinese programming (`--chinese`); Full English (`--skill-lang en --no-commit-zh`) |
+| **Owner / Org** | Ask or infer from context (personal account vs organization) | Personal account or target organization (e.g. `my-org`) |
+| **Repository Name** | `kebab-case` lowercase slug (e.g. `my-app`) | Any valid GitHub repo name |
+| **Project Archetype** | Pick one of the 3 Rust presets (`rust-cli` by default when omitted):<br>- `rust-cli`: single-crate Rust CLI tool<br>- `rust-lib-workspace`: multi-crate Rust library workspace<br>- `rust-desktop-app`: heavyweight Rust desktop application | Omit `--archetype` and pass `--layers <l1,l2,...>` for non-Rust or fully custom layer sets |
+| **Visibility Track** | `public` for open-source tools/libraries/apps; `private` for closed repositories | `public` (wires `rust-ci` + `release` + optional `auto-release`) / `private` (wires `ci-worker` + optional `auto-release`, registers `<owner>/<name>` in `<owner>/ci-worker` `TARGET_REPOS`, removes local `.github/workflows/*.yml` while preserving `test-partitions.toml` & `ci-worker.toml`) |
+| **Extra Overlay Layers** | None (UI framework layers such as `unbound-ui` stay opt-in) | `--extra-layers unbound-ui,subrepo` (or `--layers` alongside `--archetype`) to overlay extra atomic layers without losing the preset |
+| **Rust Toolchain & Tests** | `nightly` + `edition = "2024"` + `cargo-nextest` (mandatory default) | `stable` or pinned version only when explicitly required |
+| **Primary Language (`repo_lang`)** | `--repo-lang zh` (Chinese docs, commit subjects & CI workflow gate) | `--repo-lang en` (all-English, zero Han characters); add `--chinese` for Chinese identifiers |
 | **GitHub Repo Settings** | `has_issues = true`, `delete_branch_on_merge = true` | Customize per team policy |
-| **Matt Pocock Setup** | Enabled by default: GitHub Issues tracker + managed issue/triage labels (`spec`, `ticket:*`, `wayfinder:*`, `bug`, `needs-triage`, `needs-info`, `ready-for-human`) + `GLOSSARY.md` + `docs/adr/` + `## Agent skills` in `AGENTS.md` | Local Markdown tracker or skip |
-| **Initial Code State** | Clean blank state printing `hello pengj-templates` with 1 passing unit test | Custom starter template |
+| **Matt Pocock Setup** | Enabled by default: GitHub Issues tracker + managed labels (`spec`, `ticket:*`, `wayfinder:*`, `bug`, `needs-triage`, `needs-info`, `ready-for-human`) + `GLOSSARY.md` + `docs/adr/` + `## Agent skills` in `AGENTS.md` | Local Markdown tracker or `--no-matt-setup` |
+| **Initial Code State** | Clean comment-free blank state printing `hello pengj-templates` with 1 passing unit test | `--no-blank-hello` to keep default template entrypoint |
+
+### Archetype Preset × Visibility Layer Matrix
+
+All three Rust archetypes automatically include the 6 base layers (`common, just, gate, ci, agent, vscode`) plus `worktree` and `bque` as standard defaults, and record the chosen archetype in `.pengj-templates/manifest.json` for downstream `doctor` drift auditing:
+
+| Archetype | `public` Track Layers | `private` Track Layers | Default Options |
+| :--- | :--- | :--- | :--- |
+| `rust-cli` | base + `worktree, bque, rust, rust-ci, release, auto-release` | base + `worktree, bque, rust, ci-worker, auto-release` | `desktop_app=false`, public: `release_mode="cli"` |
+| `rust-lib-workspace` | base + `worktree, bque, rust-workspace, rust-ci, release` | base + `worktree, bque, rust-workspace, ci-worker` | `desktop_app=false`, public: `release_mode="library"` |
+| `rust-desktop-app` | base + `worktree, bque, rust-workspace, visual-delivery, delta-release, rust-ci, release, auto-release` | base + `worktree, bque, rust-workspace, visual-delivery, delta-release, ci-worker, auto-release` | `desktop_app=true`, public: `release_mode="desktop"` |
 
 ## 2. One-Command Bootstrap Script
 
 Use the bundled cross-platform Python 3 script (`.agents/skills/repo-create/scripts/create-repo.py`). It uses only the Python standard library and works with either `gh` CLI or `GH_TOKEN` / `~/.config/gh_token`:
 
 ```bash
+# Recommended: Archetype preset x visibility (one-shot full assembly)
 python3 .agents/skills/repo-create/scripts/create-repo.py \
   --owner <org-or-user> \
   --name <repo-name> \
+  --archetype rust-cli \
   --visibility public \
-  --layers common,just,gate,ci,agent,rust,rust-ci,vscode \
   --edition 2024 \
-  --channel nightly \
-  --skill-lang zh \
+  --channel nightly-2026-12-15 \
+  --repo-lang zh \
   --matt-setup \
   --delete-branch-on-merge \
   --blank-hello \
   --push
 ```
 
+Common flexible overrides:
+
+```bash
+# Desktop app preset + opt-in extra layers (e.g. unbound-ui, subrepo)
+python3 .agents/skills/repo-create/scripts/create-repo.py \
+  --owner <org-or-user> \
+  --name <repo-name> \
+  --archetype rust-desktop-app \
+  --visibility public \
+  --extra-layers unbound-ui,subrepo \
+  --push
+
+# Explicit layer override (omit --archetype for non-Rust or custom layer sets)
+python3 .agents/skills/repo-create/scripts/create-repo.py \
+  --owner <org-or-user> \
+  --name <repo-name> \
+  --visibility public \
+  --layers common,just,gate,ci,agent,vscode \
+  --no-blank-hello \
+  --push
+```
+
 Key flags:
-- `--workspace`: Use `rust-workspace` instead of single-crate `rust` when `--layers` is omitted.
+- `--archetype <rust-cli|rust-lib-workspace|rust-desktop-app>`: Select the Rust project archetype preset (defaults to `rust-cli` when both `--archetype` and `--layers` are omitted; legacy `--workspace` maps to `rust-lib-workspace`).
+- `--extra-layers <l1,l2>`: Overlay extra atomic layers on top of `--archetype` (for example `unbound-ui,subrepo`). Passing `--layers` together with `--archetype` also acts as extra overlay layers.
+- `--layers <l1,l2,...>`: Without `--archetype`, explicitly overrides the full layer list (useful for non-Rust or bespoke repositories).
+- `--repo-lang <zh|en>` (legacy alias `--skill-lang`): Unified repository primary language for docs, commit subjects, and CI workflow language gate.
 - `--chinese`: Enable Chinese programming (`non_ascii_idents` / `non_ascii_literal` allowlists).
-- `--no-commit-zh`: Require English commit subjects instead of Chinese.
 - `--output <parent-dir>`: Local parent directory where `<repo-name>` will be scaffolded (default: current directory).
-- `--templates-dir <dir>`: Explicit path to `pengj-templates/templates` when running from source.
-- `--cli <path>`: Explicit path to `pengj-templates-cli` binary.
-- `--no-ci-worker` / `--ci-worker-repo <owner/repo>` / `--keep-local-workflows` (alias `--keep-local-gate`): Control automatic `ci-worker` onboarding for private repos (by default `--visibility private` appends `ci-worker`, registers `<owner>/<name>` in `<owner>/ci-worker` variable `TARGET_REPOS`, and removes all local `.github/workflows/*.yml` to avoid private Actions minute burn).
-- `--register-ci-worker-only`: For existing private repositories (e.g. after running `pengj-templates-cli apply`), skip repo creation/scaffolding and directly register `<owner>/<name>` in `<owner>/ci-worker` variable `TARGET_REPOS`.
-- `--dry-run`: Preview every step and planned command without creating remote or local files.
+- `--templates-dir <dir>` / `--cli <path>`: Explicit paths to `pengj-templates/templates` and `pengj-templates-cli` when running from source.
+- `--no-ci-worker` / `--ci-worker-repo <owner/repo>` / `--keep-local-workflows` (alias `--keep-local-gate`): Control automatic `ci-worker` onboarding for private repos.
+- `--register-ci-worker-only`: For existing private repositories, skip repo creation/scaffolding and directly register `<owner>/<name>` in `<owner>/ci-worker` variable `TARGET_REPOS`.
+- `--dry-run`: Preview the resolved archetype/layers plan and `pengj-templates-cli` command without creating remote or local files.
 
 ## 3. Post-Creation Verification
 
-1. Confirm local checks pass: `cargo fmt --check`, `pengj-templates-cli gate check`, `pengj-templates-cli check-lang --dir .`, and `cargo nextest run` (when local compilation is permitted).
-2. Confirm `gate` passes on `main`, and verify `cache-warmer.yml`, `scheduled-full-sweep.yml`, and `live-desktop.yml` (auto-wired to `cache-base`) are intact (`ci.yml` is `workflow_dispatch`-only by default; trigger manually only when full fallback verification is needed).
-3. Confirm repository settings: Issues enabled, `delete_branch_on_merge = true`, and triage labels present; for multi-crate workspaces (>= 4-5 crates), split `[[partition]]` in `.pengj-templates/test-partitions.toml` and enable `cargo-hakari` (`.config/hakari.toml`).
+1. Run local checks: `just doctor --fix` (or `pengj-templates-cli doctor --dir . --fix`), `cargo fmt --check`, `pengj-templates-cli gate check`, `pengj-templates-cli gate check-ci-lang`, `pengj-templates-cli check-lang --dir .`, and `cargo nextest run` (when local compilation is permitted).
+2. Confirm remote checks: verify `gate` passes on `main`, and on public Rust repositories confirm `release.yml`, `cache-warmer.yml`, `scheduled-full-sweep.yml`, and `live-desktop.yml` are intact (`ci.yml` is `workflow_dispatch`-only by default).
+3. Confirm repository settings & workspace tooling: verify GitHub Issues and `delete_branch_on_merge = true` are enabled and managed labels exist; for `rust-lib-workspace` / `rust-desktop-app`, configure `.config/hakari.toml` (`just hakari`) and split `[[partition]]` in `.pengj-templates/test-partitions.toml` as crate count grows.
 {% else %}
 # 新建仓库与初始化引导（`repo-create`）
 
-用于引导用户基于 `pengj-templates` 从零创建规范、自带全套 CI 与工程技能环境的新 GitHub 仓库。所有选项均内置推荐默认值，用户已明确指定的项直接采用，未指定的项给出默认推荐并快速确认。
+用于引导用户基于 `pengj-templates` 从零创建规范、开箱满配的新 GitHub 仓库。建仓流程优先按「**项目原型预设（Archetype）× 可见性（public / private）**」一键装配全部编译/内存/测试基线、共享工作树编译目录、全局编译排队与双轨发版基建，同时保留显式追加叠加层与完全自定义覆写原子层的灵活入口。
 
 ## 1. 建仓引导清单与推荐默认值
 
@@ -78,49 +113,85 @@ Key flags:
 
 | 维度 | 推荐默认值 | 常见可选项 |
 | :--- | :--- | :--- |
-| **归属账号 / 组织** | 结合上下文推断或询问（个人账号或所属组织） | 组织（如 `unbound-ui`、`DuntingProject`、`ChahuProject`）或个人账号 |
-| **仓库命名** | 全小写 `kebab-case`（如 `unbound-installer`） | 任意合法 GitHub 仓库名 |
-| **可见性** | 开源工具/库默认 `public`；闭源业务默认 `private` | `public`（开源）/ `private`（私有；自动追加 `ci-worker` 层、清理本仓所有 `.github/workflows/*.yml` 以免消耗私有仓分钟数、保留 `test-partitions.toml` 与 `ci-worker.toml` 并登记到 `<owner>/ci-worker` 的 `TARGET_REPOS`） |
-| **技术栈与模板层** | 纯 Rust 单仓：`common,just,gate,ci,agent,rust,rust-ci,vscode` | 多 crate 工作区改用 `rust-workspace`；非 Rust 仓省略 `rust*` |
+| **归属账号 / 组织** | 结合上下文推断或询问（个人账号或所属组织） | 个人账号或目标组织（如 `my-org`） |
+| **仓库命名** | 全小写 `kebab-case`（如 `my-app`） | 任意合法 GitHub 仓库名 |
+| **项目原型预设** | 三类 Rust 原型预设（未显式指定时默认 `rust-cli`）：<br>- `rust-cli`：单仓 Rust 命令行工具<br>- `rust-lib-workspace`：多 Crate Rust 库工作区<br>- `rust-desktop-app`：重型 Rust 桌面应用 | 非 Rust 或高度定制仓可省略 `--archetype` 并直接传 `--layers <层1,层2,...>` 显式覆写 |
+| **可见性轨道** | 开源工具/库/应用默认 `public`；闭源业务默认 `private` | `public`（自动装配 `rust-ci` + `release` + 按需 `auto-release`）/ `private`（自动装配 `ci-worker` + 按需 `auto-release`，登记到 `<owner>/ci-worker` 的 `TARGET_REPOS`，清理本仓所有 `.github/workflows/*.yml` 以免消耗私有仓分钟数并保留 `test-partitions.toml` 与 `ci-worker.toml`） |
+| **额外叠加原子层** | 默认无（特定 UI 框架层如 `unbound-ui` 保持显式按需叠加） | 通过 `--extra-layers unbound-ui,subrepo`（或与 `--archetype` 同传 `--layers`）在原型标配之上追加任意原子层 |
 | **Rust 工具链与测试** | **`nightly` + `edition = "2024"` + `cargo-nextest`（强制默认）** | 仅在强兼容要求时指定 `stable` 或固定版本号 |
-| **语言规范** | **中文文档 + 中文提交**（`--repo-lang zh`） | 中文编程加 `--chinese`；纯英文项目用 `--repo-lang en` |
+| **仓库主语言（`repo_lang`）** | **`--repo-lang zh`**（统一驱动中文文档、中文提交与 CI 工作流语言门禁） | 纯英文项目用 `--repo-lang en`（零汉字）；中文编程另加 `--chinese` |
 | **GitHub 仓库设置** | 开启 GitHub Issues（`has_issues = true`）+ **开启合并后自动删除分支**（`delete_branch_on_merge = true`） | 按仓库需求调整 |
-| **Matt Pocock 工程环境** | 默认开启：GitHub Issues tracker + 受管工单与例外分诊标签（`spec`、`ticket:*`、`wayfinder:*`、`bug`、`needs-triage`、`needs-info`、`ready-for-human`）+ `GLOSSARY.md` + `docs/adr/` + `AGENTS.md` 托管块外 `## Agent skills` | 本地 Markdown tracker 或跳过 |
-| **初始代码状态** | 极简空白态：保留最小入口输出 `hello pengj-templates` 与 1 条可通过的单元测试，首提交即可过全量 CI | 按需自定义初始业务骨架 |
+| **Matt Pocock 工程环境** | 默认开启：GitHub Issues tracker + 受管工单与例外分诊标签（`spec`、`ticket:*`、`wayfinder:*`、`bug`、`needs-triage`、`needs-info`、`ready-for-human`）+ `GLOSSARY.md` + `docs/adr/` + `AGENTS.md` 托管块外 `## Agent skills` | 本地 Markdown tracker 或 `--no-matt-setup` |
+| **初始代码状态** | 极简无注释空白态：保留最小入口输出 `hello pengj-templates` 与 1 条可通过的单元测试，首提交即可通过全量门禁与无注释守卫 | 传 `--no-blank-hello` 保留模板默认入口 |
+
+### 项目原型预设 × 可见性层展开矩阵
+
+三类 Rust 原型均默认包含 6 个基础层（`common, just, gate, ci, agent, vscode`）及 `worktree`、`bque` 两项 Rust 开发效率标配，并将所属原型写入 `.pengj-templates/manifest.json` 供后续 `doctor` 漂移体检与缺层诊断使用：
+
+| 原型预设 | `public` 开源轨道展开层 | `private` 私有轨道展开层 | 默认选项 |
+| :--- | :--- | :--- | :--- |
+| `rust-cli` | 基础 6 层 + `worktree, bque, rust, rust-ci, release, auto-release` | 基础 6 层 + `worktree, bque, rust, ci-worker, auto-release` | `desktop_app=false`，开源轨 `release_mode="cli"` |
+| `rust-lib-workspace` | 基础 6 层 + `worktree, bque, rust-workspace, rust-ci, release` | 基础 6 层 + `worktree, bque, rust-workspace, ci-worker` | `desktop_app=false`，开源轨 `release_mode="library"` |
+| `rust-desktop-app` | 基础 6 层 + `worktree, bque, rust-workspace, visual-delivery, delta-release, rust-ci, release, auto-release` | 基础 6 层 + `worktree, bque, rust-workspace, visual-delivery, delta-release, ci-worker, auto-release` | `desktop_app=true`，开源轨 `release_mode="desktop"` |
 
 ## 2. 一键建仓脚本
 
 直接调用本技能附带的跨平台 Python 3 脚本（`.agents/skills/repo-create/scripts/create-repo.py`，零第三方依赖，自动支持 `gh` CLI 或 `GH_TOKEN` / `~/.config/gh_token`）：
 
 ```bash
+# 推荐：按「项目原型预设 × 可见性」一键满配
 python3 .agents/skills/repo-create/scripts/create-repo.py \
   --owner <组织或用户名> \
   --name <仓库名> \
+  --archetype rust-cli \
   --visibility public \
-  --layers common,just,gate,ci,agent,rust,rust-ci,vscode \
   --edition 2024 \
-  --channel nightly \
-  --skill-lang zh \
+  --channel nightly-2026-12-15 \
+  --repo-lang zh \
   --matt-setup \
   --delete-branch-on-merge \
   --blank-hello \
   --push
 ```
 
+灵活追加或覆写示例：
+
+```bash
+# 桌面应用原型 + 显式叠加可选层（如 unbound-ui、subrepo）
+python3 .agents/skills/repo-create/scripts/create-repo.py \
+  --owner <组织或用户名> \
+  --name <仓库名> \
+  --archetype rust-desktop-app \
+  --visibility public \
+  --extra-layers unbound-ui,subrepo \
+  --push
+
+# 显式覆写完整层清单（省略 --archetype，适用于非 Rust 或自定义层组合）
+python3 .agents/skills/repo-create/scripts/create-repo.py \
+  --owner <组织或用户名> \
+  --name <仓库名> \
+  --visibility public \
+  --layers common,just,gate,ci,agent,vscode \
+  --no-blank-hello \
+  --push
+```
+
 常用参数说明：
-- `--workspace`：未显式传 `--layers` 时，改用 `rust-workspace` 层。
+- `--archetype <rust-cli|rust-lib-workspace|rust-desktop-app>`：选择 Rust 项目原型预设（`--archetype` 与 `--layers` 均未传时默认 `rust-cli`；旧参数 `--workspace` 兼容映射为 `rust-lib-workspace`）。
+- `--extra-layers <层1,层2>`：在 `--archetype` 预设基础上显式追加额外原子层（如 `unbound-ui,subrepo`）；与 `--archetype` 同传 `--layers` 时同样作为追加层处理。
+- `--layers <层1,层2,...>`：不传 `--archetype` 时显式覆写完整层清单（适用于非 Rust 或定制仓库）。
+- `--repo-lang <zh|en>`（兼容旧别名 `--skill-lang`）：仓库主语言，统一驱动文档文案、提交主题语言与 CI 工作流语言门禁。
 - `--chinese`：开启中文编程（关闭非 ASCII 标识符 lint）。
-- `--no-commit-zh`：改为英文提交规范。
 - `--output <父目录>`：本地生成仓库的父目录（默认当前目录）。
 - `--templates-dir <目录>` / `--cli <可执行文件路径>`：源码态调试时显式指定模板目录与 `pengj-templates-cli` 路径。
-- `--no-ci-worker` / `--ci-worker-repo <owner/repo>` / `--keep-local-workflows`（兼容别名 `--keep-local-gate`）：控制私有仓自动接入 `ci-worker` 行为（默认 `--visibility private` 自动追加 `ci-worker` 层、注册到 `<owner>/ci-worker` 的 `TARGET_REPOS`，并清理本仓所有 `.github/workflows/*.yml` 避免消耗私有仓 Actions 分钟数）。
-- `--register-ci-worker-only`：面向已有老仓（如刚执行完 `pengj-templates-cli apply`），跳过建仓与脚手架，仅将 `<owner>/<name>` 一键注册到 `<owner>/ci-worker` 的 `TARGET_REPOS`。
-- `--dry-run`：只打印建仓计划与将执行的步骤，不改动远端与本地文件。
+- `--no-ci-worker` / `--ci-worker-repo <owner/repo>` / `--keep-local-workflows`（兼容别名 `--keep-local-gate`）：控制私有仓自动接入 `ci-worker` 行为。
+- `--register-ci-worker-only`：面向已有私有老仓，跳过建仓与脚手架，仅将 `<owner>/<name>` 一键注册到 `<owner>/ci-worker` 的 `TARGET_REPOS`。
+- `--dry-run`：只打印解析后的原型/层展开计划与 `pengj-templates-cli` 命令，不改动远端与本地文件。
 
 ## 3. 建仓后验收
 
-1. 本地核验：`cargo fmt --check`、`pengj-templates-cli gate check`、`pengj-templates-cli check-lang --dir .`，在允许本地编译的环境下跑 `cargo nextest run`。
-2. 远端核验：确认 `main` 分支上的 `gate` 变绿，且 `cache-warmer.yml`、`scheduled-full-sweep.yml`、`live-desktop.yml`（默认自动拉取本仓 `cache-base` 依赖基线）均完整保留（`ci.yml` 默认仅 `workflow_dispatch` 按需兜底，不再随每次推送自动全量运行）。
-3. 仓库设置与工作区提速核验：确认 GitHub Issues 已开启、合并后自动删除分支已开启、5 个分诊标签已创建；多 crate 工作区达到 `>= 4–5` 个 crate 时及时在 `.pengj-templates/test-partitions.toml` 拆分 `[[partition]]` 并接入 `cargo-hakari`（`.config/hakari.toml`）。
+1. 本地核验：`just doctor --fix`（或 `pengj-templates-cli doctor --dir . --fix`，完成钩子激活、工作区链接、共享编译目录及原型/编译基线体检）、`cargo fmt --check`、`pengj-templates-cli gate check`、`pengj-templates-cli gate check-ci-lang`、`pengj-templates-cli check-lang --dir .`，在允许本地编译的环境下跑 `cargo nextest run`。
+2. 远端核验：确认 `main` 分支上的 `gate` 变绿；开源 Rust 仓确认 `release.yml`、`cache-warmer.yml`、`scheduled-full-sweep.yml` 与 `live-desktop.yml` 完整保留（`ci.yml` 默认仅 `workflow_dispatch` 按需兜底）。
+3. 仓库设置与工作区提速核验：确认 GitHub Issues 与合并后自动删除分支已开启、受管标签已创建；`rust-lib-workspace` / `rust-desktop-app` 原型按需完善 `.config/hakari.toml`（`just hakari`）并在 crate 增多时拆分 `.pengj-templates/test-partitions.toml` 的 `[[partition]]`。
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->

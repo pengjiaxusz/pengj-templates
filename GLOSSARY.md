@@ -231,3 +231,29 @@ _避免使用_：引入类型、依赖来源
 **DAG 级联清账表（DAG Cascade Reconciliation Table）**：
 由 `discover-dependents.mjs` 扫描当前凭证可访问的全部非归档、非 Fork 活跃仓库（自适应各自真实 `default_branch`）后按拓扑序生成的受影响下游清单；`go` 级联阶段要求表中所有活跃仓全部升级合入或显式记录豁免后方可结案。
 _避免使用_：下游名单、手工升级表
+
+## 原型与双轨发版体系（Archetypes & Dual-Track Release）
+
+**项目原型预设（Archetype）**：
+面向三类典型 Rust 仓库（`rust-cli` 命令行工具、`rust-lib-workspace` 多 Crate 库工作区、`rust-desktop-app` 重型桌面应用）定义的一等组合预设；与可见性轨道（`public` / `private`）正交组合，在底层展开为标准原子层清单与默认选项（如 `desktop_app`、`release_mode`），并持久化在 `.pengj-templates/manifest.json` 供建仓一键满配与后续 `doctor` 缺层/漂移体检使用，同时支持通过 `--layers` 追加叠加层或省略原型完全自定义选层。
+_避免使用_：静态默认层清单、模板套餐、8 层默认模板
+
+**双轨发版（Dual-Track Release）**：
+按仓库可见性自动分流的统一发版架构：开源仓库走 `release` 层（声明式 `.pengj-templates/release.toml` + 极简薄壳 `.github/workflows/release.yml` 委托上游可复用发版流水线），私有仓库走 `ci-worker` 层（同组织公开代理仓 `release-run.yml`）；两条轨道共享跨轨无依赖的 `delta-release` 增量发布基础设施与 `auto-release` 定时哨兵路由。
+_避免使用_：开源发版脚本、双套发版系统
+
+**开源声明式发版清单（Declarative Release Manifest）**：
+由 `release` 层产出的 `.pengj-templates/release.toml`（列入 `update_ignore` 且顶部保留受管说明块），以声明式配置覆盖 `cli` / `desktop` / `library` 三类发版模式的目标包、构建档、目标平台矩阵、构建后冒烟校验、多路打包钩子、独立符号归档、策展更新日志与增量更新开关，由上游可复用发版流水线直接解析执行。
+_避免使用_：发版脚本配置、release-config
+
+**独立符号归档（Separate Symbol Archiving）**：
+在 `[profile.dist]` 保留行号表（`debug = "line-tables-only"`, `strip = false`）编译后，由发版流水线将 `.pdb` / `.dwp` / `.dSYM` 等调试符号文件收集并单独打包为符号归档产物上传至 Release，同时严格禁止调试符号混入面向终端用户的便携包或安装器包体的分发策略。
+_避免使用_：带符号安装包、内嵌 PDB
+
+**四档编译配置（Four-Tier Compile Profiles）**：
+面向 Rust 仓库按开发、测试、日常快编与正式发包场景分级的 Cargo 编译档基线体系：对齐外部依赖复用（`dev` / `test` 第三方依赖统一 `opt-level = 2, debug = 0`，工作区 `test` 默认 `debug = 0` 防 Windows 4 GiB PDB 上限）、本地快编（`release` 工作区 `opt-level = 1, CGU = 32, lto = "off", incremental = true` + 外部依赖 `opt-level = 3`）、崩溃诊断（`rel-diag` 继承 `release` 恢复行号表）与正式发包（`dist` 启用 `opt-level = 3, lto = "thin"`，按桌面/CLI 原型区分符号保留与剥离策略）。
+_避免使用_：默认 Cargo Profile、双档编译
+
+**基线漂移体检（Baseline Drift Check）**：
+由 `pengj-templates-cli doctor` 基于项目 manifest 中的原型声明与已启用层执行的声明式健康核查：覆盖原型缺失标配层识别与一键 `add-layer` 补层提示、多 Crate/桌面原型 `cargo-hakari` 工具链就绪检测，以及 `Cargo.toml` 四档编译配置基线漂移检测与只增不改的安全补齐（绝不覆盖用户自定义热点依赖优化档、测试分组或私有代理配置）。
+_避免使用_：强制覆盖升级、Cargo 模板重写

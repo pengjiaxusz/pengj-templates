@@ -17,8 +17,8 @@
 | `ci` | 服务端门禁：GitHub Actions 在 PR/合并队列/主干推送时校验提交标题、禁止代码注释与工作流语言，附必需状态检查 ruleset 与 PR 自查模板 | 托管在 GitHub 上的仓库 |
 | `agent` | AI 编码助手规范（`AGENTS.md`）、下游迁移水位线配置（`.pengj-templates/migrations.toml`）与技能集（含 `dependency-migrate`、`go` 等），按所选层/选项生成 | 希望 agent 遵循规范 |
 | `vscode` | VS Code 工作区配置：推荐扩展、中文编程下 rust 检查走 clippy | 使用 VS Code 开发 |
-| `rust` | Rust 仓库专属：`Cargo.toml`、clippy/rustfmt、可选 sccache、`.pengj-templates/just/rust.just` | Rust 项目 |
-| `rust-workspace` | Rust 多 crate 工作区：工作区 `Cargo.toml`、可选 sccache/lld、`.pengj-templates/just/rust-workspace.just` | Rust workspace |
+| `rust` | Rust 单仓基线：四档 `Cargo.toml` 编译配置（`dev`/`test`/`release`/`rel-diag`/`dist`）、Windows 8 MiB 主线程栈上限（`/STACK:8388608`）、`.config/nextest.toml`、clippy/rustfmt、可选 sccache/lld、`.pengj-templates/just/rust.just` | 单仓 Rust 项目 |
+| `rust-workspace` | Rust 多 crate 工作区基线：工作区四档 `Cargo.toml` 编译配置（含 `test` `debug=0` PDB 防爆棚与本地 `release` O1/O3 快编）、`.config/hakari.toml` + `just hakari` 配方、`.config/nextest.toml` GPU/无头测试骨架、可选 sccache/lld、`.pengj-templates/just/rust-workspace.just` | 多 crate Rust 工作区与桌面应用 |
 | `rust-ci` | Rust 分区并发 CI 与本机按需测试：`.pengj-templates/test-partitions.toml`、`rust-cache` + `sccache` 动态矩阵工作流、每周过期 PR 缓存清理及 `just test-part` / `just test-affected` 配方 | 托管在 GitHub 的 Rust 项目 |
 | `ci-worker` | 私有仓库公开代理 CI 作业清单（`.pengj-templates/ci-worker.toml`），配合同组织零差异 Fork 的 `ci-worker` 动态矩阵调度与 `doctor` 离线静态校验 | 借助同组织公开代理仓跑 CI 的私有仓库 |
 | `release` | 开源声明式发版层：`.pengj-templates/release.toml`（支持 `cli` / `desktop` / `library` 三种模式，`update_ignore` + 顶部受管说明块）与全权委托上游 `release-manual-reusable.yml@main` 的极简薄壳 `.github/workflows/release.yml` | 需要自动发版的开源仓库 |
@@ -27,9 +27,30 @@
 | `subrepo` | 子仓库登记与校验：机器可读的 `.pengj-templates/subrepo.toml`（名称、相对路径、依赖模式、上游分支、是否自带工作区定义）与 `.pengj-templates/just/subrepo.just`，带走 `subrepo-sync` 技能 | 依赖外部仓库（子模块 / FetchContent / 本地同级目录）的项目 |
 | `worktree` | 多工作树**与**共享编译目录：`.pengj-templates/just/worktree.just`（`wt-target` / `wt-check` / `wt-fix` / `wt-create`），共享目录就是主工作树的 `target/`，由构建配方注入 `CARGO_TARGET_DIR` 到链接工作树，新建工作树时补齐子模块，带走 `worktree` 技能 | 需要并行开多个 git 工作树的项目 |
 | `visual-delivery` | 声明式视觉交付与常驻画廊：`.github/visual-manifest.toml`（支持 `single-board` / `hub-and-boards` 双模式、省流量 WebP `<= 1 MiB` 与高压缩 H.264 MP4 `<= 4 MiB` 红线、配套服务端 `gate.yml` 视觉门禁）；自动联动 `qa-accept` 与层专属 `visual-boards` 技能（含 `scripts/sync-visual-board.mjs`） | 需要异步视觉验收与常驻视觉画廊的 GUI / 桌面项目 |
+| `unbound-ui` | 可选 UI 框架专属层（显式按需叠加，绝不硬绑定进通用原型）：基于 `visual-delivery` 提供 `unbound-ui-design` 与 `unbound-ui-visual` 语义树采图技能 | 基于 `unbound-ui` 框架的桌面项目 |
 | ... | 按需扩展（新增目录 + `layer.toml` 即可） | ... |
 
 模板文件支持 minijinja 占位符（`{{ project_name }}`、`{{ project_slug }}`、`{{ year }}`）。
+
+## 项目原型预设（`--archetype` × `--visibility`）
+
+在 **17 个通用原子层**（及按需叠加的框架专属层如 `unbound-ui`）之上，Rust 项目支持通过一等 **项目原型预设 × 可见性轨道（`public` / `private`）** 一键满配，告别手选静态默认清单。三类 Rust 原型均默认包含 6 个基础层（`common, just, gate, ci, agent, vscode`）及 `worktree`、`bque` 两项开发效率标配，并将原型写入 `.pengj-templates/manifest.json` 供后续 `doctor` 漂移体检；同时保留通过 `--layers` 追加额外叠加层（或省略 `--archetype` 显式覆写全部原子层）的灵活入口：
+
+| 原型预设 | `public` 开源轨道展开层 | `private` 私有轨道展开层 | 默认选项 |
+| --- | --- | --- | --- |
+| `rust-cli` | 基础 6 层 + `worktree, bque, rust, rust-ci, release, auto-release` | 基础 6 层 + `worktree, bque, rust, ci-worker, auto-release` | `desktop_app=false`，开源轨 `release_mode="cli"` |
+| `rust-lib-workspace` | 基础 6 层 + `worktree, bque, rust-workspace, rust-ci, release` | 基础 6 层 + `worktree, bque, rust-workspace, ci-worker` | `desktop_app=false`，开源轨 `release_mode="library"` |
+| `rust-desktop-app` | 基础 6 层 + `worktree, bque, rust-workspace, visual-delivery, delta-release, rust-ci, release, auto-release` | 基础 6 层 + `worktree, bque, rust-workspace, visual-delivery, delta-release, ci-worker, auto-release` | `desktop_app=true`，开源轨 `release_mode="desktop"`（`unbound-ui` 按需通过 `--layers unbound-ui` 显式叠加） |
+
+### Rust 编译、内存与测试基线
+
+- **Cargo 本地配置（`.cargo/config.toml`）**：受管块统一提供 `rust-lld` / `cc -fuse-ld=lld`、并行前端（`-Z threads=4`）、大页 PDB（`/pdbpagesize:16384`）、`embed-metadata = false` 以及 **Windows MSVC 8 MiB 主线程栈上限**（`/STACK:8388608`），对齐类 Unix 默认栈上限防止开发态爆栈。
+- **四档分级编译配置（`Cargo.toml`）**：
+  - `dev` 与 `test`：第三方依赖统一 `opt-level = 2, debug = 0` 实现依赖产物 100% 复用；单仓 `test` 保留 `line-tables-only`，多 Crate 工作区 `test` 默认 `debug = 0` 防止触发 Windows 4 GiB PDB 上限。
+  - `release`（本地快编）：工作区采用 `opt-level = 1, codegen-units = 32, lto = "off", incremental = true, debug = 0`，同时将第三方外部依赖保持 `opt-level = 3`。
+  - `rel-diag`：继承 `release` 并恢复 `debug = "line-tables-only"`，供本地崩溃堆栈排查。
+  - `dist`（正式发包）：启用 `opt-level = 3, lto = "thin", codegen-units = 16, incremental = false`；桌面原型保留 `debug = "line-tables-only", strip = false` 供发版流水线独立归档符号，轻量命令行原型默认 `debug = 0, strip = true`。
+- **依赖特性统一与测试运行器**：`rust-workspace` 提供列入 `update_ignore` + 顶部受管说明块的 `.config/hakari.toml` 与 `just hakari` / `hakari-check` / `hakari-verify` 配方；`.config/nextest.toml` 固化 `gpu-timing` 互斥测试组与无头 Linux 过滤档骨架（`rust-desktop-app` 开箱启用）。
 
 ## 技术栈
 
@@ -79,16 +100,18 @@ pengj-templates-cli self update --from-source              # 在仓库里跑：c
 以下示例用 `cargo run`（开发态）。已安装的用户直接写 `pengj-templates-cli` 即可。
 
 ```bash
-cargo run -p pengj-templates-cli -- list-layers                          # 列出可用层
-cargo run -p pengj-templates-cli -- create my-app --layers rust          # 生成 common + rust
-cargo run -p pengj-templates-cli -- create my-app --layers rust --edition 2024 --channel nightly --no-lld
-cargo run -p pengj-templates-cli -- create my-app --layers agent --skills commit,caveman   # 只生成选中的技能
-cargo run -p pengj-templates-cli -- create my-app --layers rust --repo-lang en  # 全英文项目：所有文案、提交信息与 CI 工作流语言均为英文
+cargo run -p pengj-templates-cli -- list-layers                          # 列出全部可用原子层
+cargo run -p pengj-templates-cli -- list-archetypes                      # 列出 Rust 项目原型预设（加 --json 供脚本消费）
+cargo run -p pengj-templates-cli -- create my-app --archetype rust-cli --visibility public
+cargo run -p pengj-templates-cli -- create my-desktop --archetype rust-desktop-app --visibility public --layers unbound-ui,subrepo
+cargo run -p pengj-templates-cli -- create my-app --layers rust          # 不选原型，显式自定义原子层
+cargo run -p pengj-templates-cli -- create my-app --archetype rust-cli --visibility public --repo-lang en  # 全英文项目：零汉字
+cargo run -p pengj-templates-cli -- adopt --dir ./my-app --archetype rust-lib-workspace --visibility public
 cargo run -p pengj-templates-cli -- update --dir ./my-app                # 同步模板更新
 cargo run -p pengj-templates-cli -- add-layer --dir ./my-app --layers just,bque  # 存量项目增量加层
 cargo run -p pengj-templates-cli -- audit --dir ./my-app                 # 巡检半接入与托管块漂移
 cargo run -p pengj-templates-cli -- check-lang --dir ./my-app           # 校验文案语言轴（en 零汉字；zh 文案含中文）
-cargo run -p pengj-templates-cli -- doctor --dir ./my-app               # 环境自检（加 --fix 激活钩子、工作区链接与共享编译目录）
+cargo run -p pengj-templates-cli -- doctor --dir ./my-app               # 环境、原型缺层与 Cargo 基线漂移体检（加 --fix 安全修复）
 cargo run -p pengj-templates-cli -- repo status --dir ./my-app          # 检查工作区链接、Git 配置与子模块
 cargo run -p pengj-templates-cli -- repo init --dir ./my-app            # 创建缺失的工作区链接（幂等，不覆盖）
 cargo run -p pengj-templates-cli -- subrepo list --dir ./my-app         # 把机器可读的子仓库登记表渲染成清单
@@ -104,9 +127,9 @@ cargo run -p pengj-templates-cli -- check-update                       # 查 CLI
 
 **子仓库与工作树**：`subrepo` 层只产出一份机器可读的登记表（`.pengj-templates/subrepo.toml`，托管说明块 + 归项目的 `[[subrepo]]` 条目），技能、配方与体检命令读的都是它，因此三方对「有哪些外部子仓库」永远不会分歧。`worktree` 层把共享编译目录定为**主工作树的 `target/`**，由构建配方注入 `CARGO_TARGET_DIR` 到链接工作树——推导只有一份，配方与 `just wt-check` 读同一个值。共享的只有中间产物：最终二进制在该目录里路径固定，并行工作树会互相覆盖，运行产物的隔离仍归项目自理；同时因为目录在主工作树里，`cargo clean` 会一并清掉所有工作树的中间产物（ADR 0004）。两层都**不**往 `.cargo/config.toml` 里写 `target-dir`：那个文件走结构化合并，重复的表头会让整文件不予写盘。
 
-`create` 的 Rust 选项（仅 rust 层生效）：`--edition 2015|2018|2021|2024`（默认 2024）、`--channel stable|beta|nightly|<版本>`（默认 stable）、`--sccache` 开启编译缓存（默认关）、`--no-lld` 关闭 lld 链接、`--chinese` 开启中文编程（允许中文标识符、关闭相关命名 lint）。选择在生成时固化进 `.pengj-templates/manifest.json`，`update` 同步时按各项目当年的选项重新渲染。
+`create` 的 Rust 选项（仅 `rust` / `rust-workspace` 层生效）：`--edition 2015|2018|2021|2024`（默认 `2024`）、`--channel stable|beta|nightly|<版本>`（默认 `nightly-2026-12-15`）、`--sccache` 开启编译缓存（默认关）、`--no-lld` 关闭 lld 链接、`--chinese` 开启中文编程（允许中文标识符、关闭相关命名 lint）。选择（含所选 `archetype` 与 `visibility`）在生成时固化进 `.pengj-templates/manifest.json`，`update` 同步时按各项目当年的选项重新渲染。
 
-`agent` 层的技能与规范选项（选 agent 层时生效）：`--skills git-workflow,caveman,grill-me,write-docs,template-sync,subrepo-sync,write-a-skill` 决定生成哪些技能（逗号分隔，默认全部）、`--repo-lang zh|en` 决定仓库主语言（默认 zh，统一驱动文档文案、提交主题语言与 CI 工作流语言门禁；保留旧 `--skill-lang`/`--no-commit-zh` 兼容）、`--commit-and-push` 要求 Agent 阶段性完工与收尾时自动提交并推送到远端仓库（默认关）。`dagu`、`mcp-bootstrap`、`patch-handoff`、`six-thinking-hats` 与 `verify-routing` 是基线技能：只要有 agent 层就始终附带（显式传空技能列表除外），保证项目默认具备远程验证/Dagu 路由、MCP 校验、离线补丁交接与六顶思考帽多视角顾问团能力。技能生成到 `.agents/skills/<name>/SKILL.md`，目前有 `go`（全自动端到端工程托管编排器，从痛点直达主分支合入与全账号关联仓库级联同步）、`six-thinking-hats`（遵循德博诺真正平行思维的六顶思考帽顾问团，支持自由选角与 GitHub Issue 实时会议室留档）、`git-workflow`（约定式提交与分支同步）、`template-sync`（模板同步/纳管）、`subrepo-sync`（子仓库同步与升级）、`dependency-migrate`（领域无关跨仓依赖迁移引擎，覆盖 `submodule`/`cargo-git`/`release-pin` 上游账本消费与水位线推进）、`bque`（编译排队）、`write-just`（justfile 配方编写，随 `just` 层自动附带）、`caveman`（超压缩通信）、`grill-me` / `grilling`（设计质询）、`write-docs`（通用文档编写与更新，规则由项目自己决定）、`write-a-skill`（新增技能）、`write-just`（编写 justfile 与 `.just` 层配方，保证重型命令接入 bque）、`patch-handoff`（验收并合入离线补丁交接包：按序 `git am` 落库、修编译、把修复折回引入缺陷的提交、作者归一、强推，把包里带的 issue 条目上传成真实 GitHub issue 并留住补丁↔工单映射，落地后按映射逐条收口，再删掉解包出来的临时内容；自带的 `issue-pull.ps1` / `issue-push.ps1` 还负责把积压导出成可搬运的 Markdown 包，或把本地 issue 文件回推成真实 issue、自动挂 sub-issue 与 blocked_by）、`mcp-bootstrap`（项目内 MCP 安装与握手校验），以及合入的 `engineering`（20 个：`tdd`、`code-review`、`codebase-design`、`diagnosing-bugs`、`domain-modeling`、`grill-with-docs`、`implement`、`implement-spec`、`improve-codebase-architecture`、`pr`、`prototype`、`research`、`retro`、`setup-matt-pocock-skills`、`to-spec`、`to-tickets`、`triage`、`wayfinder`、`wizard`、`ask-matt`）与 `productivity`（`grilling`、`handoff`、`teach`、`to-questionnaire`、`wait-what`、`writing-for-agents`）技能集，新增技能只需在 `templates/agent/.agents/skills/` 下加目录即可（层专属技能也可以放在该层自己目录下，例如 `templates/worktree/.agents/skills/worktree/` 或 `templates/visual-delivery/.agents/skills/visual-boards/` 及其纯 ASCII 同步脚本 `scripts/sync-visual-board.mjs`（全展开 WebP/H.264 MP4 画廊与 6 项采图即 QA 门禁），这样只有勾选该层才会下发）；模板删掉某个技能后，存量项目 manifest 里遗留的技能名会在 `update` / `add-layer` 时自动清理（输出 `[清理]` 行），不会长期与磁盘实际技能不一致。两条语言选项正交独立：**中文编程**（代码标识符，`chinese_programming`）与**仓库主语言**（`repo_lang`，统一驱动各层注释、报错、日志、技能文档、提交主题语言与 CI 工作流语言门禁 `gate check-ci-lang`）；技能脚本恒为英文，无选项。全英文项目只需传 `--repo-lang en`，生成后所有文本文件零汉字（有端到端单测保障）。
+`agent` 层的技能与规范选项（选 agent 层时生效）：`--skills git-workflow,caveman,grill-me,write-docs,template-sync,subrepo-sync,write-a-skill` 决定生成哪些技能（逗号分隔，默认全部）、`--repo-lang zh|en` 决定仓库主语言（默认 zh，统一驱动文档文案、提交主题语言与 CI 工作流语言门禁；保留旧 `--skill-lang`/`--no-commit-zh` 兼容）、`--commit-and-push` 要求 Agent 阶段性完工与收尾时自动提交并推送到远端仓库（默认关）。`dagu`、`mcp-bootstrap`、`patch-handoff`、`six-thinking-hats` 与 `verify-routing` 是基线技能：只要有 agent 层就始终附带（显式传空技能列表除外），保证项目默认具备远程验证/Dagu 路由、MCP 校验、离线补丁交接与六顶思考帽多视角顾问团能力。技能生成到 `.agents/skills/<name>/SKILL.md`，目前有 `go`（全自动端到端工程托管编排器，从痛点直达主分支合入与全账号关联仓库级联同步）、`repo-create`（按项目原型预设 × 可见性一键满配的建仓引导技能，内置 `scripts/create-repo.py`）、`six-thinking-hats`（遵循德博诺真正平行思维的六顶思考帽顾问团，支持自由选角与 GitHub Issue 实时会议室留档）、`git-workflow`（约定式提交与分支同步）、`template-sync`（模板同步/纳管）、`subrepo-sync`（子仓库同步与升级）、`dependency-migrate`（领域无关跨仓依赖迁移引擎，覆盖 `submodule`/`cargo-git`/`release-pin` 上游账本消费与水位线推进）、`bque`（编译排队）、`write-just`（编写 justfile 与 `.just` 层配方，保证重型命令接入 bque，随 `just` 层自动附带）、`caveman`（超压缩通信）、`grill-me` / `grilling`（设计质询）、`write-docs`（通用文档编写与更新，规则由项目自己决定）、`write-a-skill`（新增技能）、`patch-handoff`（验收并合入离线补丁交接包：按序 `git am` 落库、修编译、把修复折回引入缺陷的提交、作者归一、强推，把包里带的 issue 条目上传成真实 GitHub issue 并留住补丁↔工单映射，落地后按映射逐条收口，再删掉解包出来的临时内容；自带的 `issue-pull.ps1` / `issue-push.ps1` 还负责把积压导出成可搬运的 Markdown 包，或把本地 issue 文件回推成真实 issue、自动挂 sub-issue 与 blocked_by）、`mcp-bootstrap`（项目内 MCP 安装与握手校验），以及合入的 `engineering`（20 个：`tdd`、`code-review`、`codebase-design`、`diagnosing-bugs`、`domain-modeling`、`grill-with-docs`、`implement`、`implement-spec`、`improve-codebase-architecture`、`pr`、`prototype`、`research`、`retro`、`setup-matt-pocock-skills`、`to-spec`、`to-tickets`、`triage`、`wayfinder`、`wizard`、`ask-matt`）与 `productivity`（`grilling`、`handoff`、`teach`、`to-questionnaire`、`wait-what`、`writing-for-agents`）技能集，新增技能只需在 `templates/agent/.agents/skills/` 下加目录即可（层专属技能也可以放在该层自己目录下，例如 `templates/worktree/.agents/skills/worktree/` 或 `templates/visual-delivery/.agents/skills/visual-boards/` 及其纯 ASCII 同步脚本 `scripts/sync-visual-board.mjs`（全展开 WebP/H.264 MP4 画廊与 6 项采图即 QA 门禁），这样只有勾选该层才会下发）；模板删掉某个技能后，存量项目 manifest 里遗留的技能名会在 `update` / `add-layer` 时自动清理（输出 `[清理]` 行），不会长期与磁盘实际技能不一致。两条语言选项正交独立：**中文编程**（代码标识符，`chinese_programming`）与**仓库主语言**（`repo_lang`，统一驱动各层注释、报错、日志、技能文档、提交主题语言与 CI 工作流语言门禁 `gate check-ci-lang`）；技能脚本恒为英文，无选项。全英文项目只需传 `--repo-lang en`，生成后所有文本文件零汉字（有端到端单测保障）。
 
 **技能扩展**：每个技能 = 托管框架 + 项目专属区。`SKILL.md` 的 `PENGJ_TEMPLATE_START/END` 块内是模板框架（`update` 时原位替换），块外归项目所有、永不覆盖——提交前检查的定义、领域判定表、红线全部写在块外；可执行门禁用什么形式（任意语言脚本 / task runner / 纯清单）由项目自定并在块外声明，框架不预设实现。存量全自定义技能纳管时自动接管：模板整页（含 description）直接覆盖，原正文下移到「纳管过渡区」，双流程由用户合并去重。
 
@@ -166,12 +189,13 @@ cargo run -p pengj-templates-cli -- mcp remove renderdoc [--purge]      # 摘注
   - 改动 Rust/模板/构建配置 → 跑 `cargo fmt --check`、`clippy -D warnings`、build、`cargo test --workspace`；只改纯文档则整个 job 跳过。
   - **纯文档改动自动跳过**（根目录 `*.md`、`docs/**`、`.agents/**`），不占 CI 额度；同一分支/PR 连续推送会自动取消上一次未完成的运行。
   - 缓存：Rust 编译缓存（rust-cache，含失败缓存）。
-- **纯手动 Tag 发版与可复用流水线**（`.github/workflows/release.yml` → `.github/workflows/release-manual-reusable.yml`）：
-  - 通过 `workflow_dispatch` 手动传入 `tag_name` 触发发版（不创建 Release PR）；标签包含 `-` 或传入 `prerelease: true` 时自动标记为 GitHub **Prerelease**。
-  - **跨平台矩阵与便携归档**：覆盖 Windows x64/arm64、Linux x86_64/arm64 与 macOS arm64/x86_64，同时产出版本便携包（`<prefix>_<version>_<os>-<arch>_portable.{zip,tar.gz}`）与固定名归档（`<prefix>-<os>-<arch>.{zip,tar.gz}`），并汇总 `SHA256SUMS.txt` 与可选 `install.ps1` / `install.sh`。
+- **开源与私有双轨发版及可复用流水线**（开源仓 `.github/workflows/release.yml` → `.github/workflows/release-manual-reusable.yml`；私有仓 `.pengj-templates/ci-worker.toml` → 代理仓 `release-run.yml`）：
+  - 开源仓通过 `release` 层声明 `.pengj-templates/release.toml`（支持 `cli` / `desktop` / `library` 三种模式）并由极简薄壳 `.github/workflows/release.yml` 全权委托上游 `release-manual-reusable.yml@main`；私有仓保持 `ci-worker` 代理轨道 100% 向后兼容；双轨共享 `delta-release` 增量发布与 `auto-release` 定时哨兵。
+  - 通过 `workflow_dispatch` 手动传入 `tag_name`（或 `auto-release` 定时哨兵，不创建 Release PR）触发发版；标签包含 `-` 或传入 `prerelease: true` 时自动标记为 GitHub **Prerelease**。
+  - **跨平台矩阵、构建后冒烟与多路打包**：覆盖 Windows x64/arm64、Linux x86_64/arm64 与 macOS arm64/x86_64，支持构建后冒烟校验、版本便携包（`<prefix>_<version>_<os>-<arch>_portable.{zip,tar.gz}`）、固定名归档、`package_cmd` / `extra_asset_globs` 安装包（`.exe` / `.deb` 等）、策展更新日志与 `SHA256SUMS.txt`（`library` 模式支持轻量语义化版本标签与注册表发布钩子）。
+  - **调试符号独立归档**：开启后（桌面原型 `[profile.dist]` 默认 `debug = "line-tables-only"`, `strip = false`），流水线将 `.pdb` / `.dwp` / `.dSYM` 等调试符号单独打包为符号归档上传至 Release，并严格禁止混入面向终端用户的便携包或安装器包体。
   - **Draft → Preview → Latest 三阶段发版与试运行**：非 `dry_run` 时先以 `--draft` 建壳（绝不提前公开空 Release）；任一平台传完主产物与增量包后自动幂等切为 Preview（`--draft=false --prerelease`）供预览通道即时更新；全平台构建与 `SHA256SUMS.txt` 汇总完成后再正式转正为 Latest（`--prerelease=false --latest`）。传 `draft: true` 可全程保持草稿；传 `dry_run: true` 跳过创建远端 Tag 与 Release 并上传试运行归档（`release-dry-run-<tag>`）。
   - **可选增量更新清单（`delta_enabled: true`，默认 `false`）**：通过 `tools/release_delta.py` 调用 `pengj-updater pack-manifest` / `verify-manifest`，按滑动窗口（`delta_window`，默认 `K=3`）产出 `update-manifest-<target>.json`、`.pjdelta` 与 `.pjlz` 并纳入 `SHA256SUMS.txt`。
-  - **自定义打包与额外资产收集钩子**：可选 `package_cmd`（支持 `matrix.package_cmd` 按目标覆盖）、`skip_default_archive` 与 `extra_asset_globs`（支持 `matrix.extra_asset_globs`），支持桌面应用在同一流水线中产出 Windows 安装包 `.exe` 与 Linux `.deb` 并统一纳入发布资产与 `SHA256SUMS.txt`。
 
 `rust` 层的 `src/main.rs` 在 `update_ignore` 黑名单中：仅首次生成时写入，之后归用户所有，模板更新时跳过（不覆盖、不冲突、不删除上报）。若模板里还有这类「种子文件、后续归用户」的文件，在各 `layer.toml` 的 `update_ignore` 里列出即可。注意黑名单冻结的是**值**、不是说明：文件里的 `PENGJ_TEMPLATE_START/END` 受管说明块仍随模板刷新（已有块原位替换；旧版无块文件置顶插入并列入「待复核」），因为文档一旦冻结在用户手里，模板改了语义它也不会跟着改，只会继续按旧说法误导。没有受管块的黑名单文件整份冻结。
 
@@ -194,7 +218,7 @@ scope 策略：现在省略 `commit.scopes` 或留空列表都会**拒绝一切 
 
 装 CLI：Windows 用 `irm https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.ps1 | iex`，Unix 用 `curl -fsSL https://github.com/pengjiaxusz/pengj-templates/releases/latest/download/install.sh | sh`。装好后跑 `just doctor --fix`（或 `pengj-templates-cli doctor --fix` / `pengj-templates-cli gate hooks install`）即可在进程内把 `core.hooksPath` 指向 `.githooks` 并补上索引可执行位。
 
-环境自检本身内置在 `pengj-templates-cli doctor`（支持 `--dir`、`--fix`、`--lang zh|en`、`--json`），只检查已选层与技能用到的工具与能力；把 `*.sh`（Unix）/ `*.ps1`（Windows）放进 `.pengj-templates/scripts/doctor.d/` 即可追加项目自己的检查，退出码非 0 记为失败，`--fix` 会设置 `DOCTOR_FIX=1` 让自定义检查自行修复。
+环境自检本身内置在 `pengj-templates-cli doctor`（支持 `--dir`、`--fix`、`--lang zh|en`、`--json`）：只检查已选层与技能用到的工具与能力（多 Crate/桌面原型含 `cargo-hakari` 就绪检测），支持原型缺层诊断与一键 `add-layer` 补层提示，以及 `Cargo.toml` 四档编译配置基线漂移体检与只增不改的安全 `--fix` 补齐（绝不覆盖用户自定义热点依赖优化档、自定义测试分组或私有代理配置）；把 `*.sh`（Unix）/ `*.ps1`（Windows）放进 `.pengj-templates/scripts/doctor.d/` 即可追加项目自己的检查，退出码非 0 记为失败，`--fix` 会设置 `DOCTOR_FIX=1` 让自定义检查自行修复。
 
 ruleset 需要维护者执行一次才会生效：
 
@@ -223,7 +247,11 @@ gh api -X POST "repos/$(gh repo view --json nameWithOwner -q .nameWithOwner)/rul
 | `.pengj-templates/manifest.json` | 引擎写入的项目清单：层列表、选项与模板托管文件哈希 |
 | `.pengj-templates/gate.toml` | `gate` 层产出的门禁配置（列入 `update_ignore`：配置值归项目所有） |
 | `.pengj-templates/scripts/doctor.d/` | `common` 层的自定义环境检查扩展点（由 `pengj-templates-cli doctor` 执行） |
-| `.pengj-templates/just/*.just` | `gate` / `rust` / `rust-workspace` / `subrepo` / `worktree` 层产出的配方模块，由根 `justfile` 条件 import |
+| `.pengj-templates/just/*.just` | `gate` / `rust` / `rust-workspace` / `subrepo` / `worktree` / `delta-release` / `release.just` 等配方模块，由根 `justfile` 条件 import |
+| `.pengj-templates/release.toml` | `release` 层的开源声明式发版清单（列入 `update_ignore`：托管说明块 + 归项目的配置值） |
+| `.pengj-templates/delta-release.toml` | `delta-release` 层的双轨通用增量发布清单（列入 `update_ignore`：托管说明块 + 归项目的配置值） |
+| `.pengj-templates/auto-release.toml` | `auto-release` 层的定时自动发版哨兵配置（列入 `update_ignore`：托管说明块 + 归项目的配置值） |
+| `.pengj-templates/ci-worker.toml` | `ci-worker` 层的私有仓代理 CI 作业清单（列入 `update_ignore`：托管说明块 + 归项目的配置值） |
 | `.pengj-templates/subrepo.toml` | `subrepo` 层的机器可读登记表（托管说明块 + 归项目的条目） |
 | `.pengj-templates/migrations.toml` | `agent` 层的下游依赖迁移水位线配置（列入 `update_ignore`：托管说明块 + 归项目的 `[[upstream]]` 条目） |
 | `.githooks/` | `gate` 层的 git 钩子，`core.hooksPath` 指向它 |
