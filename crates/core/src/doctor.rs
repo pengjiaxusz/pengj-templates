@@ -2385,6 +2385,8 @@ mod tests {
             tool: "pengj-templates".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             project_name: "demo".to_string(),
+            archetype: None,
+            visibility: None,
             layers: layers.iter().map(|s| (*s).to_string()).collect(),
             options,
             generated_at: "2026-01-01T00:00:00Z".to_string(),

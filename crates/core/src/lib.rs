@@ -1,3 +1,4 @@
+pub mod archetype;
 pub mod block;
 pub mod ci_worker;
 pub mod context;
@@ -23,6 +24,9 @@ pub(crate) mod toml_merge;
 pub mod worktree;
 pub mod worktree_create;
 
+pub use archetype::{
+    Archetype, ArchetypeInfo, ArchetypePlan, Visibility, expand_archetype, list_archetypes,
+};
 pub use ci_worker::{
     CI_WORKER_REL, CiWorkerConfig, CiWorkerExtraCache, CiWorkerGate, CiWorkerJob,
     validate_ci_worker_config, validate_ci_worker_file,
@@ -36,9 +40,9 @@ pub use engine::{
     GenerateReport, UpdateOptions, UpdateReport,
 };
 pub use engine::{
-    Templates, add_layers_to_project, adopt_project, audit_project, default_templates_dir,
-    generate, list_workspace_files, platform_data_dir, sync_workspace_file, update_project,
-    update_project_with_options,
+    Templates, add_layers_to_project, adopt_project, adopt_project_with_archetype, audit_project,
+    default_templates_dir, generate, generate_with_archetype, list_workspace_files,
+    platform_data_dir, sync_workspace_file, update_project, update_project_with_options,
 };
 pub use error::{CoreError, Result};
 pub use i18n_audit::{

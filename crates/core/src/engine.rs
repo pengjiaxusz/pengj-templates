@@ -890,6 +890,10 @@ fn validate_project_name(name: &str) -> Result<()> {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct GenerateReport {
     pub project_dir: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archetype: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
     pub layers: Vec<String>,
     pub files: Vec<String>,
 }
@@ -900,6 +904,47 @@ pub fn generate(
     selected: &[String],
     options: BTreeMap<String, serde_json::Value>,
     parent_dir: &Path,
+) -> Result<GenerateReport> {
+    generate_inner(
+        templates,
+        project_name,
+        selected,
+        options,
+        parent_dir,
+        None,
+        None,
+    )
+}
+
+pub fn generate_with_archetype(
+    templates: &Templates,
+    project_name: &str,
+    archetype: crate::archetype::Archetype,
+    visibility: crate::archetype::Visibility,
+    extra_layers: &[String],
+    options: BTreeMap<String, serde_json::Value>,
+    parent_dir: &Path,
+) -> Result<GenerateReport> {
+    let plan = crate::archetype::expand_archetype(archetype, visibility, extra_layers, options);
+    generate_inner(
+        templates,
+        project_name,
+        &plan.layers,
+        plan.options,
+        parent_dir,
+        Some(plan.archetype),
+        Some(plan.visibility),
+    )
+}
+
+fn generate_inner(
+    templates: &Templates,
+    project_name: &str,
+    selected: &[String],
+    options: BTreeMap<String, serde_json::Value>,
+    parent_dir: &Path,
+    archetype: Option<crate::archetype::Archetype>,
+    visibility: Option<crate::archetype::Visibility>,
 ) -> Result<GenerateReport> {
     validate_project_name(project_name)?;
     let ordered = templates.resolve_layers_with_linkage(selected)?;
@@ -937,10 +982,14 @@ pub fn generate(
         RenderContext::with_project_dir(project_name, ordered.clone(), options.clone(), &target);
     let fm = templates.build_file_map(&ordered, &options)?;
     let bytes_map = render_file_map(&fm, &ctx)?;
+    let archetype_id = archetype.map(|a| a.id().to_string());
+    let visibility_id = visibility.map(|v| v.id().to_string());
     let mut manifest = ProjectManifest {
         tool: "pengj-templates".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         project_name: project_name.to_string(),
+        archetype: archetype_id.clone(),
+        visibility: visibility_id.clone(),
         layers: ordered.clone(),
         options,
         generated_at: now_rfc3339(),
@@ -961,6 +1010,8 @@ pub fn generate(
 
     Ok(GenerateReport {
         project_dir: target.display().to_string(),
+        archetype: archetype_id,
+        visibility: visibility_id,
         layers: ordered,
         files: written,
     })
@@ -969,6 +1020,10 @@ pub fn generate(
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct AdoptReport {
     pub project_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archetype: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
     pub layers: Vec<String>,
     pub created: Vec<String>,
     pub adopted: Vec<String>,
@@ -982,6 +1037,40 @@ pub fn adopt_project(
     selected: &[String],
     options: BTreeMap<String, serde_json::Value>,
     force: bool,
+) -> Result<AdoptReport> {
+    adopt_project_inner(templates, project_dir, selected, options, force, None, None)
+}
+
+pub fn adopt_project_with_archetype(
+    templates: &Templates,
+    project_dir: &Path,
+    archetype: crate::archetype::Archetype,
+    visibility: crate::archetype::Visibility,
+    extra_layers: &[String],
+    options: BTreeMap<String, serde_json::Value>,
+    force: bool,
+) -> Result<AdoptReport> {
+    let plan = crate::archetype::expand_archetype(archetype, visibility, extra_layers, options);
+    adopt_project_inner(
+        templates,
+        project_dir,
+        &plan.layers,
+        plan.options,
+        force,
+        Some(plan.archetype),
+        Some(plan.visibility),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn adopt_project_inner(
+    templates: &Templates,
+    project_dir: &Path,
+    selected: &[String],
+    options: BTreeMap<String, serde_json::Value>,
+    force: bool,
+    archetype: Option<crate::archetype::Archetype>,
+    visibility: Option<crate::archetype::Visibility>,
 ) -> Result<AdoptReport> {
     if !project_dir.exists() || !project_dir.is_dir() {
         return Err(CoreError::DirExists(format!(
@@ -1190,10 +1279,14 @@ pub fn adopt_project(
 
     apply_executable_bits(&fm, project_dir)?;
 
+    let archetype_id = archetype.map(|a| a.id().to_string());
+    let visibility_id = visibility.map(|v| v.id().to_string());
     let manifest = ProjectManifest {
         tool: "pengj-templates".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         project_name: project_name.clone(),
+        archetype: archetype_id.clone(),
+        visibility: visibility_id.clone(),
         layers: ordered.clone(),
         options,
         generated_at: now_rfc3339(),
@@ -1203,6 +1296,8 @@ pub fn adopt_project(
 
     Ok(AdoptReport {
         project_name,
+        archetype: archetype_id,
+        visibility: visibility_id,
         layers: ordered,
         created,
         adopted,
@@ -4361,6 +4456,8 @@ description = \"x\"
             tool: "pengj-templates".to_string(),
             version: "0.0.0".to_string(),
             project_name: "app".to_string(),
+            archetype: None,
+            visibility: None,
             layers: vec!["gate".to_string()],
             options: BTreeMap::new(),
             generated_at: "2026-01-01T00:00:00Z".to_string(),
@@ -4465,6 +4562,8 @@ description = \"x\"
             tool: "pengj-templates".to_string(),
             version: "0.0.0".to_string(),
             project_name: "app".to_string(),
+            archetype: None,
+            visibility: None,
             layers: vec!["gate".to_string()],
             options: BTreeMap::new(),
             generated_at: "2026-01-01T00:00:00Z".to_string(),
@@ -4531,6 +4630,8 @@ description = \"x\"
             tool: "pengj-templates".to_string(),
             version: "0.0.0".to_string(),
             project_name: "app".to_string(),
+            archetype: None,
+            visibility: None,
             layers: vec!["gate".to_string()],
             options: BTreeMap::new(),
             generated_at: "2026-01-01T00:00:00Z".to_string(),
@@ -4582,6 +4683,8 @@ description = \"x\"
             tool: "pengj-templates".to_string(),
             version: "0.66.0".to_string(),
             project_name: "app".to_string(),
+            archetype: None,
+            visibility: None,
             layers: vec!["common".to_string()],
             options: BTreeMap::new(),
             generated_at: "2026-01-01T00:00:00Z".to_string(),
@@ -4645,6 +4748,8 @@ description = \"x\"
             tool: "pengj-templates".to_string(),
             version: "0.0.0".to_string(),
             project_name: "legacy".to_string(),
+            archetype: None,
+            visibility: None,
             layers: vec!["lefthook".to_string()],
             options: BTreeMap::new(),
             generated_at: "2026-01-01T00:00:00Z".to_string(),
@@ -8190,6 +8295,372 @@ body
             after_update.contains("# 【本块由模板托管】"),
             "hakari.toml 顶部受管说明块应在 update 时自动刷新"
         );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn archetypes_dual_track_end_to_end_generate_idempotent_update_and_i18n_audit() {
+        use crate::archetype::{Archetype, Visibility};
+
+        let templates = real_templates();
+        let tmp =
+            std::env::temp_dir().join(format!("pengj-archetype-matrix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let assert_valid_toml = |path: &Path| -> toml::Value {
+            let text = std::fs::read_to_string(path).unwrap();
+            toml::from_str(&text)
+                .unwrap_or_else(|e| panic!("{} 必须是合法 TOML: {e}\n{text}", path.display()))
+        };
+
+        for archetype in Archetype::ALL {
+            for visibility in Visibility::ALL {
+                for (lang_str, expected_lang) in [
+                    ("zh", crate::i18n_audit::Lang::Zh),
+                    ("en", crate::i18n_audit::Lang::En),
+                ] {
+                    let project_name = format!(
+                        "{}-{}-{}",
+                        archetype.id().replace('-', "_"),
+                        visibility.id(),
+                        lang_str
+                    );
+                    let mut options = BTreeMap::new();
+                    options.insert("repo_lang".to_string(), serde_json::json!(lang_str));
+                    options.insert("use_lld".to_string(), serde_json::json!(true));
+
+                    let report = generate_with_archetype(
+                        &templates,
+                        &project_name,
+                        *archetype,
+                        *visibility,
+                        &[],
+                        options,
+                        &tmp,
+                    )
+                    .unwrap_or_else(|e| panic!("{project_name} 生成失败: {e}"));
+
+                    assert_eq!(report.archetype.as_deref(), Some(archetype.id()));
+                    assert_eq!(report.visibility.as_deref(), Some(visibility.id()));
+
+                    let proj = tmp.join(&project_name);
+                    let manifest = ProjectManifest::load(&proj).unwrap();
+                    assert_eq!(manifest.archetype.as_deref(), Some(archetype.id()));
+                    assert_eq!(manifest.visibility.as_deref(), Some(visibility.id()));
+                    assert_eq!(manifest.archetype_preset(), Some(*archetype));
+                    assert_eq!(manifest.visibility_track(), Some(*visibility));
+
+                    assert!(manifest.layers.iter().any(|l| l == "worktree"));
+                    assert!(manifest.layers.iter().any(|l| l == "bque"));
+                    assert!(
+                        !manifest.layers.iter().any(|l| l == "unbound-ui"),
+                        "{project_name} 默认不得硬绑定 unbound-ui"
+                    );
+
+                    match visibility {
+                        Visibility::Public => {
+                            assert!(manifest.layers.iter().any(|l| l == "rust-ci"));
+                            assert!(manifest.layers.iter().any(|l| l == "release"));
+                            assert!(!manifest.layers.iter().any(|l| l == "ci-worker"));
+                            assert!(proj.join(".pengj-templates/release.toml").is_file());
+                            assert!(proj.join(".github/workflows/release.yml").is_file());
+                        }
+                        Visibility::Private => {
+                            assert!(manifest.layers.iter().any(|l| l == "ci-worker"));
+                            assert!(!manifest.layers.iter().any(|l| l == "release"));
+                            assert!(!manifest.layers.iter().any(|l| l == "rust-ci"));
+                            assert!(proj.join(".pengj-templates/ci-worker.toml").is_file());
+                        }
+                    }
+
+                    let cargo_toml = assert_valid_toml(&proj.join("Cargo.toml"));
+                    match archetype {
+                        Archetype::RustCli => {
+                            assert!(manifest.layers.iter().any(|l| l == "rust"));
+                            assert!(!manifest.layers.iter().any(|l| l == "rust-workspace"));
+                            assert!(!manifest.layers.iter().any(|l| l == "visual-delivery"));
+                            assert!(!manifest.layers.iter().any(|l| l == "delta-release"));
+                            assert!(manifest.layers.iter().any(|l| l == "auto-release"));
+                            assert_eq!(
+                                manifest
+                                    .options
+                                    .get("desktop_app")
+                                    .and_then(|v| v.as_bool()),
+                                Some(false)
+                            );
+                            assert_eq!(
+                                cargo_toml["profile"]["dist"]["debug"].as_integer(),
+                                Some(0)
+                            );
+                            assert_eq!(
+                                cargo_toml["profile"]["dist"]["strip"].as_bool(),
+                                Some(true)
+                            );
+                            if matches!(visibility, Visibility::Public) {
+                                let rel =
+                                    assert_valid_toml(&proj.join(".pengj-templates/release.toml"));
+                                assert_eq!(rel["mode"].as_str(), Some("cli"));
+                                assert_eq!(
+                                    rel["release"]["symbols"]["separate_archive"].as_bool(),
+                                    Some(false)
+                                );
+                                assert_eq!(
+                                    rel["release"]["delta"]["enabled"].as_bool(),
+                                    Some(false)
+                                );
+                            }
+                        }
+                        Archetype::RustLibWorkspace => {
+                            assert!(manifest.layers.iter().any(|l| l == "rust-workspace"));
+                            assert!(!manifest.layers.iter().any(|l| l == "visual-delivery"));
+                            assert!(!manifest.layers.iter().any(|l| l == "delta-release"));
+                            assert!(!manifest.layers.iter().any(|l| l == "auto-release"));
+                            assert!(proj.join(".config/hakari.toml").is_file());
+                            assert_eq!(
+                                manifest
+                                    .options
+                                    .get("desktop_app")
+                                    .and_then(|v| v.as_bool()),
+                                Some(false)
+                            );
+                            assert_eq!(
+                                cargo_toml["profile"]["dist"]["debug"].as_integer(),
+                                Some(0)
+                            );
+                            assert_eq!(
+                                cargo_toml["profile"]["dist"]["strip"].as_bool(),
+                                Some(true)
+                            );
+                            if matches!(visibility, Visibility::Public) {
+                                let rel =
+                                    assert_valid_toml(&proj.join(".pengj-templates/release.toml"));
+                                assert_eq!(rel["mode"].as_str(), Some("library"));
+                                assert_eq!(
+                                    rel["release"]["delta"]["enabled"].as_bool(),
+                                    Some(false)
+                                );
+                            }
+                        }
+                        Archetype::RustDesktopApp => {
+                            assert!(manifest.layers.iter().any(|l| l == "rust-workspace"));
+                            assert!(manifest.layers.iter().any(|l| l == "visual-delivery"));
+                            assert!(manifest.layers.iter().any(|l| l == "delta-release"));
+                            assert!(manifest.layers.iter().any(|l| l == "auto-release"));
+                            assert!(proj.join(".config/hakari.toml").is_file());
+                            assert!(proj.join(".github/visual-manifest.toml").is_file());
+                            assert!(proj.join(".pengj-templates/delta-release.toml").is_file());
+                            assert_eq!(
+                                manifest
+                                    .options
+                                    .get("desktop_app")
+                                    .and_then(|v| v.as_bool()),
+                                Some(true)
+                            );
+                            assert_eq!(
+                                cargo_toml["profile"]["dist"]["debug"].as_str(),
+                                Some("line-tables-only")
+                            );
+                            assert_eq!(
+                                cargo_toml["profile"]["dist"]["strip"].as_bool(),
+                                Some(false)
+                            );
+                            let nextest = assert_valid_toml(&proj.join(".config/nextest.toml"));
+                            assert!(nextest["test-groups"].get("gpu-timing").is_some());
+                            assert!(nextest["profile"].get("headless-linux").is_some());
+                            if matches!(visibility, Visibility::Public) {
+                                let rel =
+                                    assert_valid_toml(&proj.join(".pengj-templates/release.toml"));
+                                assert_eq!(rel["mode"].as_str(), Some("desktop"));
+                                assert_eq!(
+                                    rel["release"]["symbols"]["separate_archive"].as_bool(),
+                                    Some(true)
+                                );
+                                assert_eq!(
+                                    rel["release"]["delta"]["enabled"].as_bool(),
+                                    Some(true)
+                                );
+                            }
+                        }
+                    }
+
+                    let audit =
+                        crate::i18n_audit::audit_project_lang(&proj, Some(expected_lang)).unwrap();
+                    assert!(
+                        !audit.has_violations(),
+                        "{project_name} 双向语言审计违规: {:?}",
+                        audit.findings
+                    );
+
+                    let upd1 = update_project(&templates, &proj).unwrap();
+                    assert!(
+                        upd1.created.is_empty()
+                            && upd1.conflicted.is_empty()
+                            && upd1.removed.is_empty(),
+                        "{project_name} 首次更新不得产生新增/冲突/移除: created={:?} conflicted={:?} removed={:?}",
+                        upd1.created,
+                        upd1.conflicted,
+                        upd1.removed
+                    );
+                    let upd2 = update_project(&templates, &proj).unwrap();
+                    assert!(
+                        upd2.updated.is_empty()
+                            && upd2.created.is_empty()
+                            && upd2.conflicted.is_empty()
+                            && upd2.removed.is_empty(),
+                        "{project_name} 重复更新必须完全幂等: updated={:?} created={:?} conflicted={:?} removed={:?}",
+                        upd2.updated,
+                        upd2.created,
+                        upd2.conflicted,
+                        upd2.removed
+                    );
+                    let after_manifest = ProjectManifest::load(&proj).unwrap();
+                    assert_eq!(after_manifest.archetype.as_deref(), Some(archetype.id()));
+                    assert_eq!(after_manifest.visibility.as_deref(), Some(visibility.id()));
+                }
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn archetype_desktop_explicit_unbound_ui_and_adopt_preserves_metadata() {
+        use crate::archetype::{Archetype, Visibility};
+
+        let templates = real_templates();
+        let tmp =
+            std::env::temp_dir().join(format!("pengj-archetype-optin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let report = generate_with_archetype(
+            &templates,
+            "desktop_with_ui",
+            Archetype::RustDesktopApp,
+            Visibility::Public,
+            &["unbound-ui".to_string()],
+            BTreeMap::new(),
+            &tmp,
+        )
+        .unwrap();
+        assert!(report.layers.iter().any(|l| l == "unbound-ui"));
+
+        let proj = tmp.join("desktop_with_ui");
+        let manifest = ProjectManifest::load(&proj).unwrap();
+        let skills: Vec<String> = manifest
+            .options
+            .get("skills")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert!(skills.iter().any(|s| s == "unbound-ui-design"));
+        assert!(skills.iter().any(|s| s == "unbound-ui-visual"));
+
+        let adopt_dir = tmp.join("existing_lib");
+        std::fs::create_dir_all(&adopt_dir).unwrap();
+        let adopt_report = adopt_project_with_archetype(
+            &templates,
+            &adopt_dir,
+            Archetype::RustLibWorkspace,
+            Visibility::Private,
+            &[],
+            BTreeMap::new(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            adopt_report.archetype.as_deref(),
+            Some("rust-lib-workspace")
+        );
+        assert_eq!(adopt_report.visibility.as_deref(), Some("private"));
+
+        add_layers_to_project(
+            &templates,
+            &adopt_dir,
+            &["subrepo".to_string()],
+            &UpdateOptions::default(),
+        )
+        .unwrap();
+        let adopted_manifest = ProjectManifest::load(&adopt_dir).unwrap();
+        assert_eq!(
+            adopted_manifest.archetype.as_deref(),
+            Some("rust-lib-workspace")
+        );
+        assert_eq!(adopted_manifest.visibility.as_deref(), Some("private"));
+        assert!(adopted_manifest.layers.iter().any(|l| l == "subrepo"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn legacy_manifest_without_archetype_and_all_atomic_layers_stay_compatible() {
+        let templates = real_templates();
+        let all_layers: BTreeSet<String> = templates
+            .list_layers()
+            .unwrap()
+            .into_iter()
+            .map(|l| l.id)
+            .collect();
+        for expected in [
+            "agent",
+            "auto-release",
+            "bque",
+            "ci",
+            "ci-worker",
+            "common",
+            "delta-release",
+            "gate",
+            "just",
+            "release",
+            "rust",
+            "rust-ci",
+            "rust-workspace",
+            "subrepo",
+            "unbound-ui",
+            "visual-delivery",
+            "vscode",
+            "worktree",
+        ] {
+            assert!(
+                all_layers.contains(expected),
+                "原子层 {expected} 必须完整保留: {all_layers:?}"
+            );
+        }
+
+        let tmp = std::env::temp_dir().join(format!("pengj-legacy-compat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".pengj-templates")).unwrap();
+
+        let raw = r#"{
+  "tool": "pengj-templates",
+  "version": "0.97.0",
+  "project_name": "legacy-app",
+  "layers": ["common", "lefthook"],
+  "options": { "repo_lang": "zh" },
+  "generated_at": "2026-01-01T00:00:00Z",
+  "files": {}
+}"#;
+        std::fs::write(tmp.join(crate::manifest::MANIFEST_FILE), raw).unwrap();
+
+        let loaded = ProjectManifest::load(&tmp).unwrap();
+        assert_eq!(loaded.archetype, None);
+        assert_eq!(loaded.visibility, None);
+        assert_eq!(loaded.archetype_preset(), None);
+        assert_eq!(loaded.visibility_track(), None);
+
+        let upd = update_project(&templates, &tmp).unwrap();
+        assert!(upd.layers.iter().any(|l| l == "gate"));
+        assert!(upd.layers.iter().any(|l| l == "ci"));
+
+        let saved = std::fs::read_to_string(tmp.join(crate::manifest::MANIFEST_FILE)).unwrap();
+        assert!(!saved.contains("\"archetype\""));
+        assert!(!saved.contains("\"visibility\""));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

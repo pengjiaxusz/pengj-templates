@@ -40,6 +40,10 @@ pub struct ProjectManifest {
     pub tool: String,
     pub version: String,
     pub project_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archetype: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
     pub layers: Vec<String>,
     #[serde(default)]
     pub options: BTreeMap<String, serde_json::Value>,
@@ -77,6 +81,18 @@ impl ProjectManifest {
 
     pub fn repo_lang(&self) -> &'static str {
         resolve_repo_lang(&self.options)
+    }
+
+    pub fn archetype_preset(&self) -> Option<crate::archetype::Archetype> {
+        self.archetype
+            .as_deref()
+            .and_then(|raw| crate::archetype::Archetype::parse(raw).ok())
+    }
+
+    pub fn visibility_track(&self) -> Option<crate::archetype::Visibility> {
+        self.visibility
+            .as_deref()
+            .and_then(|raw| crate::archetype::Visibility::parse(raw).ok())
     }
 
     pub fn normalize_file_keys(&mut self) {
