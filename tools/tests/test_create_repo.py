@@ -56,8 +56,8 @@ class CreateRepoArchetypeTests(unittest.TestCase):
         cases = [
             ("rust-cli", "public", ["rust", "rust-ci", "release", "auto-release"], ["ci-worker", "unbound-ui"]),
             ("rust-cli", "private", ["rust", "ci-worker", "auto-release"], ["rust-ci", "release", "unbound-ui"]),
-            ("rust-lib-workspace", "public", ["rust-workspace", "rust-ci", "release"], ["ci-worker", "auto-release", "unbound-ui"]),
-            ("rust-lib-workspace", "private", ["rust-workspace", "ci-worker"], ["rust-ci", "release", "auto-release", "unbound-ui"]),
+            ("rust-lib-workspace", "public", ["rust-workspace", "rust-ci", "release", "auto-release"], ["ci-worker", "unbound-ui"]),
+            ("rust-lib-workspace", "private", ["rust-workspace", "ci-worker", "auto-release"], ["rust-ci", "release", "unbound-ui"]),
             ("rust-desktop-app", "public", ["rust-workspace", "visual-delivery", "delta-release", "rust-ci", "release", "auto-release"], ["ci-worker", "unbound-ui"]),
             ("rust-desktop-app", "private", ["rust-workspace", "visual-delivery", "delta-release", "ci-worker", "auto-release"], ["rust-ci", "release", "unbound-ui"]),
         ]
