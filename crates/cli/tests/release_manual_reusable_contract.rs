@@ -316,3 +316,224 @@ fn release_manual_reusable_uploads_primary_before_delta_and_merges_lightweight_s
         "release-manual-reusable.yml 必须支持 tag_name=auto 自动计算下一个补丁版本"
     );
 }
+
+#[test]
+fn release_manual_reusable_supports_declarative_manifest_three_modes_and_desktop_capabilities() {
+    let root = repo_root();
+    let wf_path = root
+        .join(".github")
+        .join("workflows")
+        .join("release-manual-reusable.yml");
+    let content = std::fs::read_to_string(&wf_path).expect("读取 release-manual-reusable.yml 失败");
+
+    let new_optional_inputs = [
+        (
+            "manifest_path",
+            "required: false",
+            "type: string",
+            "default: \".pengj-templates/release.toml\"",
+        ),
+        ("mode", "required: false", "type: string", "default: \"\""),
+        (
+            "package_name",
+            "required: false",
+            "type: string",
+            "default: \"\"",
+        ),
+        (
+            "binary_name",
+            "required: false",
+            "type: string",
+            "default: \"\"",
+        ),
+        (
+            "profile",
+            "required: false",
+            "type: string",
+            "default: \"\"",
+        ),
+        (
+            "smoke_cmd",
+            "required: false",
+            "type: string",
+            "default: \"\"",
+        ),
+        (
+            "parallel_package_cmds_json",
+            "required: false",
+            "type: string",
+            "default: \"\"",
+        ),
+        (
+            "symbols_enabled",
+            "required: false",
+            "type: boolean",
+            "default: false",
+        ),
+        (
+            "symbols_globs",
+            "required: false",
+            "type: string",
+            "default: \"\"",
+        ),
+        (
+            "notes_curated_dir",
+            "required: false",
+            "type: string",
+            "default: \"\"",
+        ),
+        (
+            "notes_filename_template",
+            "required: false",
+            "type: string",
+            "default: \"\"",
+        ),
+        (
+            "notes_require_curated",
+            "required: false",
+            "type: boolean",
+            "default: false",
+        ),
+        (
+            "notes_forbidden_patterns_json",
+            "required: false",
+            "type: string",
+            "default: \"\"",
+        ),
+        (
+            "library_publish_crates",
+            "required: false",
+            "type: boolean",
+            "default: false",
+        ),
+        (
+            "library_publish_cmd",
+            "required: false",
+            "type: string",
+            "default: \"\"",
+        ),
+        (
+            "library_crates",
+            "required: false",
+            "type: string",
+            "default: \"\"",
+        ),
+    ];
+
+    for (name, req, ty, default_val) in new_optional_inputs {
+        let block = extract_input_block(&content, name);
+        assert!(
+            block.contains(req),
+            "输入 `{name}` 必须为可选（{req}），实际:\n{block}"
+        );
+        assert!(
+            block.contains(ty),
+            "输入 `{name}` 类型应为 `{ty}`，实际:\n{block}"
+        );
+        assert!(
+            block.contains(default_val),
+            "输入 `{name}` 默认值应为 `{default_val}`，实际:\n{block}"
+        );
+    }
+
+    assert!(content.contains("CARGO_REGISTRY_TOKEN:"));
+    assert!(content.contains("tools/release_pipeline.py"));
+    assert!(content.contains("resolve-config"));
+    assert!(content.contains("resolve-notes"));
+    assert!(content.contains("audit-notes"));
+    assert!(content.contains("run-parallel"));
+    assert!(content.contains("verify-no-symbol-leak"));
+    assert!(content.contains("archive-symbols"));
+    assert!(content.contains("RELEASE_SYMBOLS_DIR:"));
+    assert!(content.contains("publish-library:"));
+    assert!(content.contains("needs.prepare-release.outputs.release_mode != 'library'"));
+    assert!(content.contains("needs.prepare-release.outputs.release_mode == 'library'"));
+    assert!(content.contains("cargo publish"));
+
+    let build_bin = content
+        .find("name: 构建主二进制产物")
+        .expect("缺少构建主二进制产物步骤");
+    let smoke_step = content
+        .find("name: 执行构建后冒烟校验")
+        .expect("缺少构建后冒烟校验步骤");
+    let pack_win = content
+        .find("name: 打包产物（Windows）")
+        .expect("缺少 Windows 打包步骤");
+    let parallel_pack = content
+        .find("name: 并行执行多模式打包任务")
+        .expect("缺少并行打包步骤");
+    let symbol_guard = content
+        .find("name: 调试符号隔离校验与独立归档")
+        .expect("缺少调试符号隔离校验与独立归档步骤");
+    let sha_record = content
+        .find("name: 校验并记录主构建产物 SHA-256（即时上传前）")
+        .expect("缺少主构建产物 SHA-256 记录步骤");
+
+    assert!(
+        build_bin < smoke_step && smoke_step < pack_win,
+        "构建后冒烟校验必须位于构建之后、打包之前"
+    );
+    assert!(
+        parallel_pack < symbol_guard && symbol_guard < sha_record,
+        "调试符号隔离校验与独立归档必须位于打包之后、校验和记录与上传之前"
+    );
+
+    let pipeline_script = root.join("tools").join("release_pipeline.py");
+    let script_content =
+        std::fs::read_to_string(&pipeline_script).expect("缺少 tools/release_pipeline.py");
+    assert!(script_content.contains("VALID_MODES = (\"cli\", \"desktop\", \"library\")"));
+    assert!(script_content.contains("verify_no_symbol_leak"));
+    assert!(script_content.contains("archive_symbols"));
+    assert!(script_content.contains("audit_release_notes"));
+    assert!(script_content.contains("run_parallel_commands"));
+}
+
+#[test]
+fn release_pipeline_python_unit_tests_pass() {
+    let root = repo_root();
+    let test_file = root
+        .join("tools")
+        .join("tests")
+        .join("test_release_pipeline.py");
+    assert!(
+        test_file.is_file(),
+        "缺少发版流水线单元测试文件: {}",
+        test_file.display()
+    );
+
+    let candidates = if cfg!(windows) {
+        ["python", "python3"]
+    } else {
+        ["python3", "python"]
+    };
+
+    let mut last_err = None;
+    let mut output = None;
+    for bin in candidates {
+        match Command::new(bin)
+            .arg("-m")
+            .arg("unittest")
+            .arg("-v")
+            .arg(&test_file)
+            .current_dir(&root)
+            .output()
+        {
+            Ok(out) => {
+                output = Some(out);
+                break;
+            }
+            Err(err) => last_err = Some(err),
+        }
+    }
+
+    let out = output.unwrap_or_else(|| {
+        panic!("执行 Python unittest 失败（请确认环境已安装 Python 3）: {last_err:?}")
+    });
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "test_release_pipeline.py 未通过（退出码 {:?}）:\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}",
+        out.status.code()
+    );
+}
