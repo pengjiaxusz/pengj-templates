@@ -53,15 +53,30 @@ enum Command {
         #[arg(long, help = "以 JSON 数组输出（供脚本消费）")]
         json: bool,
     },
-    #[command(about = "生成新项目（选层组合输出）")]
+    #[command(about = "列出所有内置项目原型预设及其开源/私有展开层清单")]
+    ListArchetypes {
+        #[arg(long, help = "以 JSON 数组输出（供脚本消费）")]
+        json: bool,
+    },
+    #[command(about = "生成新项目（支持项目原型预设或选层组合输出）")]
     Create {
         #[arg(help = "项目名")]
         name: String,
         #[arg(
+            long,
+            help = "项目原型预设（rust-cli / rust-lib-workspace / rust-desktop-app），与 --visibility 正交组合并自动展开标准原子层"
+        )]
+        archetype: Option<String>,
+        #[arg(
+            long,
+            help = "仓库可见性轨道（public / private），与 --archetype 配合使用"
+        )]
+        visibility: Option<String>,
+        #[arg(
             short,
             long,
             value_delimiter = ',',
-            help = "选择的层，逗号分隔，如 rust,gate"
+            help = "选择的层，逗号分隔，如 rust,gate（与 --archetype 同用时作为额外叠加层，如 unbound-ui,subrepo）"
         )]
         layers: Vec<String>,
         #[arg(
@@ -206,10 +221,20 @@ enum Command {
         )]
         dir: PathBuf,
         #[arg(
+            long,
+            help = "项目原型预设（rust-cli / rust-lib-workspace / rust-desktop-app），与 --visibility 正交组合并自动展开标准原子层"
+        )]
+        archetype: Option<String>,
+        #[arg(
+            long,
+            help = "仓库可见性轨道（public / private），与 --archetype 配合使用"
+        )]
+        visibility: Option<String>,
+        #[arg(
             short,
             long,
             value_delimiter = ',',
-            help = "选择的层，逗号分隔，如 common,gate,agent,rust-workspace"
+            help = "选择的层，逗号分隔，如 common,gate,agent,rust-workspace（与 --archetype 同用时作为额外叠加层）"
         )]
         layers: Vec<String>,
         #[arg(short, long, help = "强制覆盖已有 manifest")]
@@ -970,11 +995,19 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             *json,
         );
     }
+    if let Command::ListArchetypes { json } = &cli.command {
+        return cmd_list_archetypes(*json);
+    }
     let templates = load_templates(&cli.templates)?;
     match cli.command {
         Command::ListLayers { json } => cmd_list_layers(&templates, json),
+        Command::ListArchetypes { .. } => {
+            unreachable!("list-archetypes 子命令已在加载模板前分发")
+        }
         Command::Create {
             name,
+            archetype,
+            visibility,
             layers,
             edition,
             channel,
@@ -989,9 +1022,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             output,
         } => {
             let effective_repo_lang = resolve_cli_repo_lang(repo_lang, skill_lang, commit_zh)?;
+            let archetype_selection =
+                resolve_cli_archetype_selection(archetype.as_deref(), visibility.as_deref())?;
             cmd_create(
                 &templates,
                 &name,
+                archetype_selection,
                 &layers,
                 &edition,
                 &channel,
@@ -1073,6 +1109,8 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         }
         Command::Adopt {
             dir,
+            archetype,
+            visibility,
             layers,
             force,
             edition,
@@ -1087,9 +1125,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             skills,
         } => {
             let effective_repo_lang = resolve_cli_repo_lang(repo_lang, skill_lang, commit_zh)?;
+            let archetype_selection =
+                resolve_cli_archetype_selection(archetype.as_deref(), visibility.as_deref())?;
             cmd_adopt(
                 &templates,
                 &dir,
+                archetype_selection,
                 &layers,
                 force,
                 &edition,
@@ -1155,6 +1196,41 @@ fn cmd_list_layers(templates: &pengj_core::Templates, json: bool) -> anyhow::Res
     Ok(())
 }
 
+fn cmd_list_archetypes(json: bool) -> anyhow::Result<()> {
+    let archetypes = pengj_core::list_archetypes();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&archetypes)?);
+        return Ok(());
+    }
+    println!("{:<20} {:<24} 说明", "ID", "名称");
+    for a in archetypes {
+        println!("{:<20} {:<24} {}", a.id, a.name, a.description);
+        println!("  public : {}", a.public_layers.join(", "));
+        println!("  private: {}", a.private_layers.join(", "));
+    }
+    Ok(())
+}
+
+fn resolve_cli_archetype_selection(
+    archetype: Option<&str>,
+    visibility: Option<&str>,
+) -> anyhow::Result<Option<(pengj_core::Archetype, pengj_core::Visibility)>> {
+    match (archetype, visibility) {
+        (Some(arch_raw), Some(vis_raw)) => {
+            let arch = pengj_core::Archetype::parse(arch_raw)?;
+            let vis = pengj_core::Visibility::parse(vis_raw)?;
+            Ok(Some((arch, vis)))
+        }
+        (Some(_), None) => {
+            anyhow::bail!("指定 --archetype 时必须显式指定 --visibility（可选 public / private）")
+        }
+        (None, Some(_)) => {
+            anyhow::bail!("--visibility 仅与 --archetype 配合使用")
+        }
+        (None, None) => Ok(None),
+    }
+}
+
 fn resolve_cli_repo_lang(
     repo_lang: Option<String>,
     skill_lang: Option<String>,
@@ -1182,6 +1258,7 @@ fn resolve_cli_repo_lang(
 fn cmd_create(
     templates: &pengj_core::Templates,
     name: &str,
+    archetype_selection: Option<(pengj_core::Archetype, pengj_core::Visibility)>,
     layers: &[String],
     edition: &str,
     channel: &str,
@@ -1193,8 +1270,10 @@ fn cmd_create(
     skills: Option<&[String]>,
     output: &Path,
 ) -> anyhow::Result<()> {
-    if layers.is_empty() {
-        anyhow::bail!("至少需要选择一个层，例如 --layers rust");
+    if archetype_selection.is_none() && layers.is_empty() {
+        anyhow::bail!(
+            "至少需要指定 --archetype <原型> --visibility <public|private> 或 --layers <层列表>，例如 --layers rust"
+        );
     }
     if !["2015", "2018", "2021", "2024"].contains(&edition) {
         anyhow::bail!("无效 edition：{edition}（可选 2015/2018/2021/2024）");
@@ -1253,9 +1332,18 @@ fn cmd_create(
     if !selected_skills.is_empty() {
         options.insert("skills".to_string(), serde_json::json!(selected_skills));
     }
-    let report = pengj_core::generate(templates, name, layers, options, output)
-        .with_context(|| format!("生成项目 {name} 失败"))?;
+    let report = match archetype_selection {
+        Some((archetype, visibility)) => pengj_core::generate_with_archetype(
+            templates, name, archetype, visibility, layers, options, output,
+        ),
+        None => pengj_core::generate(templates, name, layers, options, output),
+    }
+    .with_context(|| format!("生成项目 {name} 失败"))?;
     println!("已生成: {}", report.project_dir);
+    if let Some(arch) = &report.archetype {
+        let vis = report.visibility.as_deref().unwrap_or("-");
+        println!("项目原型: {arch} ({vis})");
+    }
     println!("层顺序: {}", report.layers.join(" -> "));
     println!("文件数: {}", report.files.len());
     for f in &report.files {
@@ -1530,6 +1618,7 @@ fn cmd_check_lang(
 fn cmd_adopt(
     templates: &pengj_core::Templates,
     dir: &Path,
+    archetype_selection: Option<(pengj_core::Archetype, pengj_core::Visibility)>,
     layers: &[String],
     force: bool,
     edition: &str,
@@ -1541,8 +1630,10 @@ fn cmd_adopt(
     commit_and_push: bool,
     skills: Option<&[String]>,
 ) -> anyhow::Result<()> {
-    if layers.is_empty() {
-        anyhow::bail!("必须指定至少一个层，如 --layers common,gate,agent");
+    if archetype_selection.is_none() && layers.is_empty() {
+        anyhow::bail!(
+            "必须指定 --archetype <原型> --visibility <public|private> 或至少一个层，如 --layers common,gate,agent"
+        );
     }
     let mut selected_skills: Vec<String> = Vec::new();
     if let Some(s_list) = skills {
@@ -1585,10 +1676,19 @@ fn cmd_adopt(
         options.insert("skills".to_string(), serde_json::json!(selected_skills));
     }
 
-    let report = pengj_core::adopt_project(templates, dir, layers, options, force)
-        .context("纳管存量项目失败")?;
+    let report = match archetype_selection {
+        Some((archetype, visibility)) => pengj_core::adopt_project_with_archetype(
+            templates, dir, archetype, visibility, layers, options, force,
+        ),
+        None => pengj_core::adopt_project(templates, dir, layers, options, force),
+    }
+    .context("纳管存量项目失败")?;
 
     println!("项目已纳管: {}", report.project_name);
+    if let Some(arch) = &report.archetype {
+        let vis = report.visibility.as_deref().unwrap_or("-");
+        println!("项目原型: {arch} ({vis})");
+    }
     println!("层顺序: {}", report.layers.join(" -> "));
     println!(
         "新增 {} 个模板文件，纳管 {} 个已有文件",
@@ -2935,5 +3035,91 @@ mod migration_cli_tests {
             }
             _ => panic!("应解析为 Command::Update"),
         }
+    }
+}
+
+#[cfg(test)]
+mod archetype_cli_tests {
+    use super::*;
+
+    #[test]
+    fn list_archetypes_create_and_adopt_archetype_flags_parse() {
+        let list_cli = Cli::try_parse_from(["pengj-templates-cli", "list-archetypes", "--json"])
+            .expect("list-archetypes 应可解析");
+        assert!(matches!(
+            list_cli.command,
+            Command::ListArchetypes { json: true }
+        ));
+
+        let create_cli = Cli::try_parse_from([
+            "pengj-templates-cli",
+            "create",
+            "demo-desktop",
+            "--archetype",
+            "rust-desktop-app",
+            "--visibility",
+            "public",
+            "--layers",
+            "unbound-ui,subrepo",
+        ])
+        .expect("create --archetype 应可解析");
+        match create_cli.command {
+            Command::Create {
+                name,
+                archetype,
+                visibility,
+                layers,
+                ..
+            } => {
+                assert_eq!(name, "demo-desktop");
+                assert_eq!(archetype.as_deref(), Some("rust-desktop-app"));
+                assert_eq!(visibility.as_deref(), Some("public"));
+                assert_eq!(layers, vec!["unbound-ui", "subrepo"]);
+            }
+            _ => panic!("应解析为 Command::Create"),
+        }
+
+        let adopt_cli = Cli::try_parse_from([
+            "pengj-templates-cli",
+            "adopt",
+            "--dir",
+            "/tmp/demo",
+            "--archetype",
+            "rust-lib-workspace",
+            "--visibility",
+            "private",
+        ])
+        .expect("adopt --archetype 应可解析");
+        match adopt_cli.command {
+            Command::Adopt {
+                dir,
+                archetype,
+                visibility,
+                layers,
+                ..
+            } => {
+                assert_eq!(dir, PathBuf::from("/tmp/demo"));
+                assert_eq!(archetype.as_deref(), Some("rust-lib-workspace"));
+                assert_eq!(visibility.as_deref(), Some("private"));
+                assert!(layers.is_empty());
+            }
+            _ => panic!("应解析为 Command::Adopt"),
+        }
+    }
+
+    #[test]
+    fn resolve_cli_archetype_selection_enforces_explicit_visibility() {
+        assert_eq!(
+            resolve_cli_archetype_selection(Some("rust-cli"), Some("public")).unwrap(),
+            Some((
+                pengj_core::Archetype::RustCli,
+                pengj_core::Visibility::Public
+            ))
+        );
+        assert_eq!(resolve_cli_archetype_selection(None, None).unwrap(), None);
+        assert!(resolve_cli_archetype_selection(Some("rust-cli"), None).is_err());
+        assert!(resolve_cli_archetype_selection(None, Some("public")).is_err());
+        assert!(resolve_cli_archetype_selection(Some("unknown"), Some("public")).is_err());
+        assert!(resolve_cli_archetype_selection(Some("rust-cli"), Some("internal")).is_err());
     }
 }

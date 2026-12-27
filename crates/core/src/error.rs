@@ -5,6 +5,12 @@ pub enum CoreError {
     #[error("未知的层: {0}")]
     UnknownLayer(String),
 
+    #[error("未知的项目原型: {0}（可选 rust-cli / rust-lib-workspace / rust-desktop-app）")]
+    UnknownArchetype(String),
+
+    #[error("未知的可见性轨道: {0}（可选 public / private）")]
+    UnknownVisibility(String),
+
     #[error("增量加层时需要至少指定一个层")]
     EmptyLayerSelection,
 
