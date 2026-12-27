@@ -1931,6 +1931,8 @@ fn check_ci_workflows(root: &Path, lang: Lang) -> Option<DoctorItem> {
                 | "gate.yaml"
                 | "release.yml"
                 | "release.yaml"
+                | "scheduled-auto-release.yml"
+                | "scheduled-auto-release.yaml"
                 | "detect-changes.yml"
                 | "detect-changes.yaml"
         ) {
@@ -1939,18 +1941,23 @@ fn check_ci_workflows(root: &Path, lang: Lang) -> Option<DoctorItem> {
         let Ok(content) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let triggers_on_code_events = content.contains("pull_request")
-            || (content.contains("push:") && !content.contains("tags:"));
+        let active_content: String = content
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let triggers_on_code_events = active_content.contains("pull_request")
+            || (active_content.contains("push:") && !active_content.contains("tags:"));
         if !triggers_on_code_events {
             continue;
         }
         checked += 1;
 
-        let has_path_filter = content.contains("paths-ignore:")
-            || content.contains("paths:")
-            || content.contains("paths-filter")
-            || content.contains("detect-changes.yml");
-        let has_concurrency = content.contains("concurrency:");
+        let has_path_filter = active_content.contains("paths-ignore:")
+            || active_content.contains("paths:")
+            || active_content.contains("paths-filter")
+            || active_content.contains("detect-changes.yml");
+        let has_concurrency = active_content.contains("concurrency:");
 
         if !has_path_filter {
             let (msg, remedy) = match lang {
@@ -3277,6 +3284,27 @@ mod tests {
             "英文文案不应含汉字: {}",
             missing_unix_en.summary
         );
+    }
+
+    #[test]
+    fn ci_workflows_忽略注释中的触发词并豁免定时自动发版工作流() {
+        let dir = temp_dir("doctor_ci_wf_comments");
+        let wf_dir = dir.join(".github").join("workflows");
+        std::fs::create_dir_all(&wf_dir).unwrap();
+
+        std::fs::write(
+            wf_dir.join("ci.yml"),
+            "# 已停用 push / pull_request 自动触发\non:\n  workflow_dispatch:\njobs: {}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            wf_dir.join("scheduled-auto-release.yml"),
+            "on:\n  push:\n    branches: [main]\n  schedule:\n    - cron: '*/30 * * * *'\njobs: {}\n",
+        )
+        .unwrap();
+
+        assert!(check_ci_workflows(&dir, Lang::Zh).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
