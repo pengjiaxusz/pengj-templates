@@ -49,8 +49,8 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
   - **Zero Excuses for Skipping**: It is strictly forbidden to report a discovered problem without fixing it under excuses such as *"pre-existing on `main`"*, *"unrelated to this change"*, or *"deferred to a follow-up ticket"*.
   1. **Simple / Local Issues**: The **active executing subagent (`Implementer` / `Fixer`)**—or a freshly dispatched `Fixer`—fixes them directly in-flight (in the current branch or a clean companion commit) and verifies green rather than deferring to backlog (Commander NEVER edits files directly).
   2. **Complex, Multi-Slice, or Upstream/Subrepo Issues**: Fold into the active Spec (or dispatch `Planner` to open a compliant upstream Spec + Ticket via `to-spec` → `to-tickets`, verified via `gh-issue-ops.mjs verify-issue` / `verify-spec`) and dispatch a fresh bounded subagent to root-cause, fix, verify green, merge into the default branch, and close as `Done`. When the root cause lives in an upstream/subrepo, follow strict one-way isolation (fix and merge the upstream repo without leaking downstream context, then sync the parent repo pointer).
-  3. **Commander-Owned Audit Triage, Follow-up Suggestions & Autonomous ADR Re-Evaluation (3-Way Triage)**: Candidates produced by open-ended audits/optimizations (e.g., `improve-codebase-architecture`) as well as follow-up suggestions or non-defect improvements discovered in-flight are **Commander-owned by default, NOT a human-facing TODO**. Never dump routine improvements into Phase 4 and emit `【auto-finished】`, and never let the same discoverer subagent blindly implement every candidate it found. Dispatch a fresh-context **Evaluator subagent** (strictly isolated from the discoverer) to triage every candidate into one of three buckets (if every audit candidate is rejected, report the evaluation rationale cleanly in Phase 4 without forcing unnecessary code churn):
-     - **Adopt & Execute Now (Before `【auto-finished】`)**: Valuable improvements of normal/moderate scale that do not overturn core product identity—implement, verify green, and merge into the default branch. If a candidate conflicts with an existing **ADR**, the Evaluator subagent autonomously assesses whether that ADR is outdated or worth superseding/amending (human involvement is **not** required for routine architectural ADR evolution); if warranted, supersede/update the ADR alongside the code change.
+  3. **Commander-Owned Audit Triage, Follow-up Suggestions & Autonomous ADR Re-Evaluation (3-Way Triage)**: Candidates produced by open-ended audits/optimizations (e.g., `improve-codebase-architecture`) as well as follow-up suggestions or non-defect improvements discovered in-flight are **Commander-owned by default, NOT a human-facing TODO**. Never dump routine improvements into Phase 4 and declare the run complete, and never let the same discoverer subagent blindly implement every candidate it found. Dispatch a fresh-context **Evaluator subagent** (strictly isolated from the discoverer) to triage every candidate into one of three buckets (if every audit candidate is rejected, report the evaluation rationale cleanly in Phase 4 without forcing unnecessary code churn):
+     - **Adopt & Execute Now (Before Declaring Complete)**: Valuable improvements of normal/moderate scale that do not overturn core product identity—implement, verify green, and merge into the default branch. If a candidate conflicts with an existing **ADR**, the Evaluator subagent autonomously assesses whether that ADR is outdated or worth superseding/amending (human involvement is **not** required for routine architectural ADR evolution); if warranted, supersede/update the ADR alongside the code change.
      - **Reject Cleanly**: Low-ROI or unnecessary suggestions—drop them without creating backlog noise.
      - **Truly Massive / Identity-Changing Only (Human-Facing)**: Reserve human-facing follow-up suggestions strictly for massive-scale initiatives that fundamentally alter the project's core positioning or foundational ADR boundaries (e.g., adding PBR or a full 3D engine into a UI framework whose ADR explicitly mandates staying lightweight without a 3D engine). Record only these as `spec` (`Backlog`) proposals via `gh-issue-ops.mjs create-issue` and surface them in Phase 4.
      - **Mandatory Phase 4 Audit Transparency**: Whenever Commander evaluates follow-up suggestions or ADRs, Phase 4 MUST concisely report: **(a) what was evaluated**, **(b) the verdict**, and **(c) what was actually changed (including any amended/superseded ADR)**.
@@ -62,15 +62,15 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
     3. Only changing architectural direction (or overturning a settled decision/ADR) avoids introducing duct-tape glue.
   - **Anti-Thrashing Guardrail (Persisted via `spec_invalidated_count` in External Checkpoint)**:
     - Reaching **2** cumulative `SPEC_INVALIDATED` rollbacks on a single Spec mandates dispatching a fresh `Prototyper` for a throwaway spike verification (or escalating to Tier C `wayfinder` to clear fog)—never thrash endlessly between Phase 1 and Phase 2.
-    - If a **3rd** invalidation still occurs after empirical spike verification, isolate that single invalidated sub-item under Section 5's single-point hard blocker rule, continue merging all remaining safe changes, and record exact blocking evidence in the checkpoint—strictly upholding the bi-state sentinel rule (never emit a `HUMAN` stop sentinel).
+    - If a **3rd** invalidation still occurs after empirical spike verification, isolate that single invalidated sub-item under Section 5's single-point hard blocker rule, continue merging all remaining safe changes, and record exact blocking evidence in the checkpoint—never pausing the whole run for routine human sign-off.
 
-## 5. Safety Guardrails & Anti-Early-Stop Discipline (Zero `HUMAN` Sentinel)
+## 5. Safety Guardrails & Anti-Early-Stop Discipline
 
 `go` must resolve engineering, QA, retry, and `S3` tradeoffs autonomously without stopping for routine human approval:
 1. **Irreversible Persistent/Database Data Risk & Missing External Credentials/Billing**: Never execute unverified destructive production database drops or unauthorized external billing actions; isolate that single sub-item, continue merging all safe items, and record the exact prerequisite in the checkpoint.
 2. **`S3` Aesthetic & Design Decisions**: Do **not** stop for human taste calls—settle autonomously from existing design tokens, ADRs, and accessibility/UX evidence.
-3. **Convergence Retries**: If a subagent stalls on the same failure, trigger a fresh-context `handoff` with a new strategy rather than giving up; if step headroom is low, externalize the checkpoint and emit `【auto-resume: <step_fingerprint>】`.
-4. **Zero `HUMAN` Sentinel & Zero Polite Early-Stop**: **Never** emit any uppercase English `HUMAN` stop marker, **never** omit the final bi-state sentinel, and **never** end a turn asking *"If you'd like me to proceed, I can start Wave N..."* while unmerged PRs or remaining defects exist.
+3. **Convergence Retries**: If a subagent stalls on the same failure, trigger a fresh-context `handoff` with a new strategy rather than giving up; if step headroom is low, externalize the checkpoint and hand over cleanly at the wave boundary.
+4. **Zero Polite Early-Stop**: **Never** end a turn asking *"If you'd like me to proceed, I can start Wave N..."* while unmerged PRs or remaining defects exist; follow any host-defined turn-status protocol at turn end.
 {%- else -%}
 # 实证决策与架构红线协议（Go 参考文档）
 
@@ -122,8 +122,8 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
   - **严禁借口搁置**：**严禁以“属于 `main` 既有问题 / 与本次改动无关 / 留待后续工单”为由只汇报不修复**或推入 Backlog 吃灰。
   1. **简单/局部问题**：顺路发现的非目标小缺陷、过时配置或明显错误，由**当前执行子代理（`Implementer` / `Fixer`）**或新派 `Fixer` **直接一并顺手修掉并验绿**，不推给 Backlog（Commander 严禁亲自下场改码）。
   2. **复杂/跨模块或上游子仓库问题**：超出单步顺手修复范围的既有缺陷、基线红灯、工具链/IPC 阻断或上游子仓库问题，归集进当前主 Spec（或派发 `Planner` 在上游仓按 `to-spec` → `to-tickets` 建规范 Spec/工单，经 `gh-issue-ops.mjs verify-issue` / `verify-spec` 校验）并派发全新有界子 Agent 彻底根治、验绿、合并进默认分支并关闭为 `Done`；涉及上游子仓库时严格按单向隔离先修合子仓（不泄漏父仓信息），再同步更新父仓指针。
-  3. **开放式审计筛选、后续建议归主代理自评与 ADR 自主复审（三向分流铁律）**：开放式审计/优化扫描（如 `improve-codebase-architecture`）产出的候选清单，以及执行中出现的任何后续建议或非缺陷改进，默认全部归属**主代理（Commander）自主决策，绝非给人类用户的待办**；严禁未经评估直接列为“后续建议”并输出 `【自动托管完成】`，也严禁由同一发现子代理不经独立筛选就照单全收地施工。必须派发全新上下文 **Evaluator（独立评估子代理，与发现者严格隔离以防沉没成本偏见）** 执行三向分流（若审计候选全部被驳回，则在阶段 4 直接交代评估结论并收口，不强行制造无意义改动）：
-     - **值得做 → 直接做完再 `【自动托管完成】`**：凡收益明确且未颠覆项目核心定位的中小/常规改进，直接排入实现、验绿并合并进默认分支。若评估中撞上既有 **ADR** 规定，**无需人类介入**，直接由子代理评估该 ADR 是否值得修订或替代——确有充分实证收益的常规演进，直接同步更新/替代 ADR 并落地代码。
+  3. **开放式审计筛选、后续建议归主代理自评与 ADR 自主复审（三向分流铁律）**：开放式审计/优化扫描（如 `improve-codebase-architecture`）产出的候选清单，以及执行中出现的任何后续建议或非缺陷改进，默认全部归属**主代理（Commander）自主决策，绝非给人类用户的待办**；严禁未经评估直接列为“后续建议”并宣告完工，也严禁由同一发现子代理不经独立筛选就照单全收地施工。必须派发全新上下文 **Evaluator（独立评估子代理，与发现者严格隔离以防沉没成本偏见）** 执行三向分流（若审计候选全部被驳回，则在阶段 4 直接交代评估结论并收口，不强行制造无意义改动）：
+     - **值得做 → 直接做完再宣告完工**：凡收益明确且未颠覆项目核心定位的中小/常规改进，直接排入实现、验绿并合并进默认分支。若评估中撞上既有 **ADR** 规定，**无需人类介入**，直接由子代理评估该 ADR 是否值得修订或替代——确有充分实证收益的常规演进，直接同步更新/替代 ADR 并落地代码。
      - **不值得做 → 直接驳回舍弃**：低收益或过度设计项直接放弃，不制造 Backlog 噪音。
      - **真正重大/颠覆核心定位 → 唯一面向人类的建议**：仅当建议体量极其庞大或根本性颠覆项目核心定位/底线 ADR（例如：在 ADR 明确要求“UI 框架保持轻量、不塞入 3D 引擎”的前提下提议支持 PBR/3D 引擎）时，才判定为给人类参考的后续建议，按 `gh-issue-ops.mjs create-issue` 记录 `spec`（`Backlog`）并在阶段 4 呈报。
      - **阶段 4 必填自评交代**：凡触发过自主评估（含 ADR 复审），阶段 4 必须清晰输出：**评估了什么 → 结论是什么 → 实际改了什么（含 ADR 变更与合并 PR）**。
@@ -135,13 +135,13 @@ Never rely on intuition, memory, or "it probably works" for any engineering judg
     3. 唯有改变架构方向或推翻已决方案/ADR 才能避免引入补丁式胶水。
   - **防抖动上限与跨回合持久化护栏（检查点记录 `spec_invalidated_count`）**：
     - 单份 Spec 累计触发 `SPEC_INVALIDATED` 达 **2 次**时，强制先派发全新 `Prototyper` 做一次性 Spike 实证（或转入 C 档 `wayfinder` 拆解迷雾），严禁在阶段 1 与阶段 2 之间空转震荡；
-    - 若经实证后仍出现**第 3 次**失效，按第 5 节单点硬阻断规则隔离该失效子项、继续推进合并其余安全改动并在检查点记录精确阻塞证据，严守二态哨兵铁律（严禁输出 `HUMAN` 停机哨兵）。
+    - 若经实证后仍出现**第 3 次**失效，按第 5 节单点硬阻断规则隔离该失效子项、继续推进合并其余安全改动并在检查点记录精确阻塞证据，严禁因此停摆整条流水线。
 
-## 5. 安全护栏与防早停纪律（严禁 `HUMAN` 哨兵）
+## 5. 安全护栏与防早停纪律
 
 `go` 全程自主决策并直接根治已发现问题，**绝不因常规审批、审美取舍或波次切换停下问人**：
 1. **生产数据库不可逆风险与外部付费/缺失凭据**：严禁在无可靠数据保留方案下执行破坏性删库或未授权外部付费操作；遇此类单点硬阻断时，隔离该子项、继续合入其余安全改动并在检查点记录精确前置条件。
 2. **`S3` 审美与设计取舍**：严禁停下等待人工拍板，直接依据既有设计 Token、ADR 与无障碍/UX 实证自主裁决。
-3. **重试收敛**：单个子 Agent 在同一报错受阻时，强制切换策略并触发全新上下文 `handoff` 接力；若主代理步数余量紧张，外置检查点并在末行裸输出 `【自动续跑：<步骤指纹>】`。
-4. **严禁 `HUMAN` 哨兵与严禁客套早停**：**严禁**输出任何大写英文 `HUMAN` 停机标记，**严禁**漏发末行二态哨兵，**严禁**在仍有未合 PR 或待修缺陷时以“如需继续推进，我可以直接启动第 N 波……”等话术停下。
+3. **重试收敛**：单个子 Agent 在同一报错受阻时，强制切换策略并触发全新上下文 `handoff` 接力；若主代理步数余量紧张，外置检查点并在波次边界干净交棒。
+4. **严禁客套早停**：**严禁**在仍有未合 PR 或待修缺陷时以“如需继续推进，我可以直接启动第 N 波……”等话术停下；回合末尾遵循当前宿主定义的回合状态协议。
 {%- endif %}
