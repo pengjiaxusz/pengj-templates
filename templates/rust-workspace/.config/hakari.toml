@@ -1,0 +1,56 @@
+# PENGJ_TEMPLATE_START
+{%- if options["repo_lang"] | default("zh") == "en" %}
+# .config/hakari.toml — cargo-hakari workspace feature unification baseline
+#
+# [template-managed block] `update` replaces only what sits between START and END;
+# the configuration below belongs to this project and is never overwritten.
+#
+# Quick commands (from `.pengj-templates/just/rust-workspace.just`):
+#   just hakari        — regenerate workspace-hack, sync member deps, and verify consistency.
+#   just hakari-verify — read-only sync check (`hakari-check` alias, used by CI gates).
+#
+# First-time bootstrap: run `cargo hakari init` if the `workspace-hack` member crate does not
+# exist yet, then add it to `[workspace] members` and run `just hakari`.
+#
+# `[traversal-excludes]` guidance:
+#   - Local submodule UI/3D/framework crates: list in `workspace-members` when they live in
+#     submodules or have divergent feature matrices.
+#   - `proc-macro` crates: exclude workspace/third-party proc-macro crates that should not pull
+#     host-only features into target builds.
+#   - Native C / FFI / GPU bindings (e.g. `ash`, `sdl3-sys`): list in `third-party` to avoid
+#     pulling heavy platform-specific build scripts or conflicting link flags into workspace-hack.
+{%- else %}
+# .config/hakari.toml —— cargo-hakari 工作区依赖特性统一基线配置
+#
+# 【本块由模板托管】update 只替换 START/END 之间的说明，块以下的配置归项目所有，永不被覆盖。
+#
+# 快捷命令（由 `.pengj-templates/just/rust-workspace.just` 提供）：
+#   just hakari        —— 重新生成 workspace-hack、同步成员依赖并校验一致性。
+#   just hakari-verify —— 只读一致性校验（`hakari-check` 别名，与 CI 门禁保持一致）。
+#
+# 首次启用指引：若尚未创建 `workspace-hack` 成员包，先执行 `cargo hakari init`，
+# 将其加入根 `[workspace] members` 后运行 `just hakari`。
+#
+# `[traversal-excludes]` 排除指引：
+#   - 本地子模块框架（如 UI/3D 子模块 crate）：若位于子模块或特性矩阵独立，请加入 `workspace-members`。
+#   - 过程宏（`proc-macro`）crate：排除不应将宿主端特性带入目标构建的过程宏包。
+#   - 原生 C / FFI / GPU 绑定（如 `ash`、`sdl3-sys`）：加入 `third-party`，避免把重型构建脚本或平台链接参数拉入 workspace-hack。
+{%- endif %}
+# PENGJ_TEMPLATE_END
+
+hakari-package = "workspace-hack"
+resolver = "3"
+dep-format-version = "4"
+
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional target platform triple list (omit or leave empty for host-independent unification):{% else %}可选目标平台三元组列表（省略或留空表示与宿主平台无关的特性统一）：{% endif %}
+# platforms = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+
+[traversal-excludes]
+# {% if options["repo_lang"] | default("zh") == "en" %}Exclude submodule UI/3D framework crates or workspace proc-macro crates:{% else %}排除本地子模块 UI/3D 框架 crate 或工作区内 proc-macro crate：{% endif %}
+# workspace-members = ["my-proc-macro"]
+# {% if options["repo_lang"] | default("zh") == "en" %}Exclude native C / FFI / GPU bindings that should not be unified globally:{% else %}排除不宜全局特性统一的原生 C / FFI / GPU 绑定：{% endif %}
+# third-party = [{ name = "ash" }, { name = "sdl3-sys" }]
+
+[final-excludes]
+# workspace-members = []
+# third-party = []

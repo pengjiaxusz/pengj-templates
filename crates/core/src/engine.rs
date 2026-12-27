@@ -7857,4 +7857,340 @@ body
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn rust_baseline_templates_profiles_stack_hakari_nextest_and_i18n() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("templates");
+        let templates = Templates::new(&root);
+        let tmp = std::env::temp_dir().join(format!("pengj-rust-baseline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let assert_valid_toml = |path: &Path| -> toml::Value {
+            let text = std::fs::read_to_string(path).unwrap();
+            toml::from_str(&text)
+                .unwrap_or_else(|e| panic!("{} 必须是合法 TOML: {e}\n{text}", path.display()))
+        };
+
+        for (name, lang_str, expected_lang, use_lld, desktop) in [
+            ("cli_zh", "zh", crate::i18n_audit::Lang::Zh, true, false),
+            ("cli_en", "en", crate::i18n_audit::Lang::En, true, false),
+            (
+                "cli_no_lld",
+                "en",
+                crate::i18n_audit::Lang::En,
+                false,
+                false,
+            ),
+            ("cli_desktop", "zh", crate::i18n_audit::Lang::Zh, true, true),
+        ] {
+            let mut options = BTreeMap::new();
+            options.insert("repo_lang".to_string(), serde_json::json!(lang_str));
+            options.insert("use_lld".to_string(), serde_json::json!(use_lld));
+            let mut layers = vec!["common".to_string(), "just".to_string(), "rust".to_string()];
+            if desktop {
+                layers.push("visual-delivery".to_string());
+            }
+            generate(&templates, name, &layers, options, &tmp).unwrap();
+
+            let proj = tmp.join(name);
+            let cargo_cfg = assert_valid_toml(&proj.join(".cargo/config.toml"));
+            let win_flags = cargo_cfg["target"]["x86_64-pc-windows-msvc"]["rustflags"]
+                .as_array()
+                .expect("Windows MSVC rustflags 必须存在");
+            assert!(
+                win_flags
+                    .iter()
+                    .any(|v| v.as_str() == Some("link-arg=/STACK:8388608")),
+                "{name} 必须包含 Windows 8 MiB 主线程栈参数: {win_flags:?}"
+            );
+            if use_lld {
+                assert_eq!(
+                    cargo_cfg["target"]["x86_64-pc-windows-msvc"]["linker"].as_str(),
+                    Some("rust-lld")
+                );
+                assert!(
+                    win_flags
+                        .iter()
+                        .any(|v| v.as_str() == Some("link-arg=/pdbpagesize:16384"))
+                );
+                assert!(win_flags.iter().any(|v| v.as_str() == Some("threads=4")));
+                assert_eq!(
+                    cargo_cfg["target"]["x86_64-unknown-linux-gnu"]["linker"].as_str(),
+                    Some("cc")
+                );
+            }
+            assert_eq!(
+                cargo_cfg["unstable"]["embed-metadata"].as_bool(),
+                Some(false)
+            );
+
+            let cargo_toml = assert_valid_toml(&proj.join("Cargo.toml"));
+            assert_eq!(
+                cargo_toml["profile"]["dev"]["debug"].as_str(),
+                Some("line-tables-only")
+            );
+            assert_eq!(
+                cargo_toml["profile"]["dev"]["package"]["*"]["opt-level"].as_integer(),
+                Some(2)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["dev"]["package"]["*"]["debug"].as_integer(),
+                Some(0)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["test"]["debug"].as_str(),
+                Some("line-tables-only")
+            );
+            assert_eq!(
+                cargo_toml["profile"]["test"]["package"]["*"]["opt-level"].as_integer(),
+                Some(2)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["test"]["package"]["*"]["debug"].as_integer(),
+                Some(0)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["release"]["lto"].as_str(),
+                Some("off")
+            );
+            assert_eq!(
+                cargo_toml["profile"]["release"]["codegen-units"].as_integer(),
+                Some(16)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["release"]["incremental"].as_bool(),
+                Some(true)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["release"]["debug"].as_integer(),
+                Some(0)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["rel-diag"]["debug"].as_str(),
+                Some("line-tables-only")
+            );
+            assert_eq!(
+                cargo_toml["profile"]["dist"]["opt-level"].as_integer(),
+                Some(3)
+            );
+            assert_eq!(cargo_toml["profile"]["dist"]["lto"].as_str(), Some("thin"));
+            assert_eq!(
+                cargo_toml["profile"]["dist"]["codegen-units"].as_integer(),
+                Some(16)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["dist"]["incremental"].as_bool(),
+                Some(false)
+            );
+            if desktop {
+                assert_eq!(
+                    cargo_toml["profile"]["dist"]["debug"].as_str(),
+                    Some("line-tables-only")
+                );
+                assert_eq!(
+                    cargo_toml["profile"]["dist"]["strip"].as_bool(),
+                    Some(false)
+                );
+            } else {
+                assert_eq!(cargo_toml["profile"]["dist"]["debug"].as_integer(), Some(0));
+                assert_eq!(cargo_toml["profile"]["dist"]["strip"].as_bool(), Some(true));
+            }
+
+            let nextest_raw = std::fs::read_to_string(proj.join(".config/nextest.toml")).unwrap();
+            assert!(nextest_raw.contains("gpu-timing"));
+            assert!(nextest_raw.contains("headless-linux"));
+            let nextest_toml = assert_valid_toml(&proj.join(".config/nextest.toml"));
+            if desktop {
+                assert_eq!(
+                    nextest_toml["test-groups"]["gpu-timing"]["max-threads"].as_integer(),
+                    Some(1)
+                );
+                assert_eq!(
+                    nextest_toml["profile"]["headless-linux"]["inherits"].as_str(),
+                    Some("default")
+                );
+            } else {
+                assert!(nextest_toml.get("test-groups").is_none());
+                assert!(nextest_toml["profile"].get("headless-linux").is_none());
+            }
+
+            assert!(!proj.join(".config/hakari.toml").exists());
+
+            let audit = crate::i18n_audit::audit_generated(&proj, expected_lang);
+            assert!(
+                !audit.has_violations(),
+                "{name} 双向语言审计违规: {:?}",
+                audit.findings
+            );
+        }
+
+        for (name, lang_str, expected_lang, desktop) in [
+            ("ws_zh", "zh", crate::i18n_audit::Lang::Zh, false),
+            ("ws_en", "en", crate::i18n_audit::Lang::En, false),
+            ("ws_desktop_zh", "zh", crate::i18n_audit::Lang::Zh, true),
+            ("ws_desktop_en", "en", crate::i18n_audit::Lang::En, true),
+        ] {
+            let mut options = BTreeMap::new();
+            options.insert("repo_lang".to_string(), serde_json::json!(lang_str));
+            options.insert("use_lld".to_string(), serde_json::json!(true));
+            let mut layers = vec![
+                "common".to_string(),
+                "just".to_string(),
+                "rust-workspace".to_string(),
+            ];
+            if desktop {
+                layers.push("visual-delivery".to_string());
+            }
+            generate(&templates, name, &layers, options, &tmp).unwrap();
+
+            let proj = tmp.join(name);
+            let cargo_cfg = assert_valid_toml(&proj.join(".cargo/config.toml"));
+            let win_flags = cargo_cfg["target"]["x86_64-pc-windows-msvc"]["rustflags"]
+                .as_array()
+                .expect("Windows MSVC rustflags 必须存在");
+            assert!(
+                win_flags
+                    .iter()
+                    .any(|v| v.as_str() == Some("link-arg=/STACK:8388608"))
+            );
+            assert!(
+                win_flags
+                    .iter()
+                    .any(|v| v.as_str() == Some("link-arg=/pdbpagesize:16384"))
+            );
+
+            let cargo_toml = assert_valid_toml(&proj.join("Cargo.toml"));
+            assert_eq!(cargo_toml["profile"]["test"]["debug"].as_integer(), Some(0));
+            assert_eq!(
+                cargo_toml["profile"]["test"]["package"]["*"]["opt-level"].as_integer(),
+                Some(2)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["test"]["package"]["*"]["debug"].as_integer(),
+                Some(0)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["release"]["opt-level"].as_integer(),
+                Some(1)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["release"]["lto"].as_str(),
+                Some("off")
+            );
+            assert_eq!(
+                cargo_toml["profile"]["release"]["codegen-units"].as_integer(),
+                Some(32)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["release"]["incremental"].as_bool(),
+                Some(true)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["release"]["debug"].as_integer(),
+                Some(0)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["release"]["package"]["*"]["opt-level"].as_integer(),
+                Some(3)
+            );
+            assert_eq!(
+                cargo_toml["profile"]["dist"]["opt-level"].as_integer(),
+                Some(3)
+            );
+            assert_eq!(cargo_toml["profile"]["dist"]["lto"].as_str(), Some("thin"));
+            if desktop {
+                assert_eq!(
+                    cargo_toml["profile"]["dist"]["debug"].as_str(),
+                    Some("line-tables-only")
+                );
+                assert_eq!(
+                    cargo_toml["profile"]["dist"]["strip"].as_bool(),
+                    Some(false)
+                );
+            } else {
+                assert_eq!(cargo_toml["profile"]["dist"]["debug"].as_integer(), Some(0));
+                assert_eq!(cargo_toml["profile"]["dist"]["strip"].as_bool(), Some(true));
+            }
+
+            let hakari_path = proj.join(".config/hakari.toml");
+            assert!(hakari_path.is_file(), "{name} 必须产出 .config/hakari.toml");
+            let hakari_raw = std::fs::read_to_string(&hakari_path).unwrap();
+            assert!(hakari_raw.contains("# PENGJ_TEMPLATE_START"));
+            assert!(hakari_raw.contains("# PENGJ_TEMPLATE_END"));
+            assert!(hakari_raw.contains("proc-macro"));
+            assert!(hakari_raw.contains("ash"));
+            assert!(hakari_raw.contains("sdl3-sys"));
+            let hakari_toml = assert_valid_toml(&hakari_path);
+            assert_eq!(
+                hakari_toml["hakari-package"].as_str(),
+                Some("workspace-hack")
+            );
+            assert_eq!(hakari_toml["resolver"].as_str(), Some("3"));
+
+            let ws_just =
+                std::fs::read_to_string(proj.join(".pengj-templates/just/rust-workspace.just"))
+                    .unwrap();
+            assert!(ws_just.contains("hakari:"));
+            assert!(ws_just.contains("hakari-check:"));
+            assert!(ws_just.contains("hakari-verify: hakari-check"));
+
+            let nextest_toml = assert_valid_toml(&proj.join(".config/nextest.toml"));
+            if desktop {
+                assert_eq!(
+                    nextest_toml["test-groups"]["gpu-timing"]["max-threads"].as_integer(),
+                    Some(1)
+                );
+                let overrides = nextest_toml["profile"]["default"]["overrides"]
+                    .as_array()
+                    .expect("桌面 nextest 必须包含 default overrides");
+                assert!(overrides.iter().any(|o| {
+                    o["test-group"].as_str() == Some("gpu-timing")
+                        && o["threads-required"].as_str() == Some("num-cpus")
+                }));
+                assert_eq!(
+                    nextest_toml["profile"]["headless-linux"]["inherits"].as_str(),
+                    Some("default")
+                );
+            } else {
+                assert!(nextest_toml.get("test-groups").is_none());
+                assert!(nextest_toml["profile"].get("headless-linux").is_none());
+            }
+
+            let audit = crate::i18n_audit::audit_generated(&proj, expected_lang);
+            assert!(
+                !audit.has_violations(),
+                "{name} 双向语言审计违规: {:?}",
+                audit.findings
+            );
+        }
+
+        let ws_dir = tmp.join("ws_zh");
+        let hakari_path = ws_dir.join(".config/hakari.toml");
+        let custom_hakari = std::fs::read_to_string(&hakari_path)
+            .unwrap()
+            .replace(
+                "hakari-package = \"workspace-hack\"",
+                "hakari-package = \"custom-hack\"",
+            )
+            .replace("# 【本块由模板托管】", "# 【旧版受管说明】");
+        std::fs::write(&hakari_path, custom_hakari).unwrap();
+        update_project(&templates, &ws_dir).unwrap();
+        let after_update = std::fs::read_to_string(&hakari_path).unwrap();
+        assert!(
+            after_update.contains("hakari-package = \"custom-hack\""),
+            "hakari.toml 受 update_ignore 保护，用户配置不得被覆盖"
+        );
+        assert!(
+            after_update.contains("# 【本块由模板托管】"),
+            "hakari.toml 顶部受管说明块应在 update 时自动刷新"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

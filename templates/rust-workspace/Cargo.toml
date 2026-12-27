@@ -1,3 +1,5 @@
+{%- set is_desktop = options["desktop_app"] or ("visual-delivery" in layers) or ("unbound-ui" in layers) -%}
+{%- set dist_line_tables = options["dist_debug"] if options["dist_debug"] is defined else is_desktop -%}
 [workspace]
 resolver = "3"
 members = [
@@ -26,7 +28,7 @@ non_ascii_literal = "allow"
 
 [workspace.dependencies]
 
-# {% if options["repo_lang"] | default("zh") == "en" %}Aligned dev/test profiles: workspace crates stay at opt-level = 0 with line-tables-only for fast incremental builds and full panic stacks; third-party deps use identical opt-level = 2 and debug = 0 across dev & test so Cargo shares one compiled dep graph without double-building or huge PDBs.{% else %}对齐 dev/test 编译档：工作区 crate 保持 opt-level = 0 与行号表（兼顾极速增量编译与完整 panic 堆栈）；第三方依赖在 dev 与 test 下统一采用 opt-level = 2、debug = 0，确保 Cargo 100% 复用同一份已编译依赖且消除巨型 PDB。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Aligned dev/test profiles: `[profile.dev]` keeps line-tables-only for fast incremental builds and full panic stacks; `[profile.test]` defaults to debug = 0 to prevent large workspace test binaries from hitting the 4 GiB Windows PDB limit; third-party deps share opt-level = 2 and debug = 0 across dev & test so Cargo reuses one compiled dep graph.{% else %}对齐 dev/test 编译档：`[profile.dev]` 保留行号表兼顾极速增量编译与完整 panic 堆栈；`[profile.test]` 默认 debug = 0 防止大型工作区测试目标触发 Windows 4 GiB PDB 上限；第三方依赖在 dev 与 test 下统一采用 opt-level = 2、debug = 0，确保 Cargo 100% 复用同一份已编译依赖。{% endif %}
 [profile.dev]
 debug = "line-tables-only"
 opt-level = 0
@@ -36,21 +38,25 @@ opt-level = 2
 debug = 0
 
 [profile.test]
-debug = "line-tables-only"
+debug = 0
 opt-level = 0
 
 [profile.test.package."*"]
 opt-level = 2
 debug = 0
 
-# {% if options["repo_lang"] | default("zh") == "en" %}Three-tier Release profiles: `[profile.release]` uses fast incremental parallel builds (lto=off, CGU=16, debug=0) for daily verification; `[profile.rel-diag]` restores line-tables-only for crash backtraces; `[profile.dist]` enables parallel ThinLTO and symbol stripping for formal releases.{% else %}三档 Release 分流：`[profile.release]` 面向日常本地验证（关闭跨 crate LTO、16 路 CGU 并行、开启增量与 debug=0）；`[profile.rel-diag]` 保留行号表用于崩溃堆栈排查；`[profile.dist]` 面向正式发包启用并行 ThinLTO 与符号剥离。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Three-tier Release profiles: `[profile.release]` uses fast local workspace builds (opt-level=1, lto=off, CGU=32, incremental=true, debug=0) while keeping external deps at opt-level=3; `[profile.rel-diag]` restores line-tables-only for crash backtraces; `[profile.dist]` enables opt-level=3 and parallel ThinLTO (desktop apps keep line-tables-only without stripping for separate symbol archiving; lightweight CLIs default to debug=0 and strip=true).{% else %}三档 Release 分流：`[profile.release]` 面向日常本地快编（工作区 opt-level=1、关闭跨 crate LTO、32 路 CGU 并行、开启增量与 debug=0，第三方依赖保持 opt-level=3）；`[profile.rel-diag]` 保留行号表用于崩溃堆栈排查；`[profile.dist]` 面向正式发包启用三级优化与并行 ThinLTO（桌面应用保留行号表且不剥离符号供独立归档，轻量命令行默认关闭调试信息并剥离符号）。{% endif %}
 [profile.release]
+opt-level = 1
 lto = "off"
-codegen-units = 16
+codegen-units = 32
 incremental = true
 debug = 0
 panic = "unwind"
 strip = false
+
+[profile.release.package."*"]
+opt-level = 3
 
 [profile.rel-diag]
 inherits = "release"
@@ -58,8 +64,14 @@ debug = "line-tables-only"
 
 [profile.dist]
 inherits = "release"
+opt-level = 3
 lto = "thin"
 codegen-units = 16
 incremental = false
+{% if dist_line_tables %}
+debug = "line-tables-only"
+strip = false
+{% else %}
 debug = 0
 strip = true
+{% endif %}
