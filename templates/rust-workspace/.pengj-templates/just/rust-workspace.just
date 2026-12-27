@@ -159,6 +159,9 @@ hakari-check:
 hakari-check:
     @if [ ! -f .config/hakari.toml ]; then echo 'No .config/hakari.toml found; skipping hakari-check.'; exit 0; fi; cargo hakari generate --diff && cargo hakari manage-deps --dry-run && cargo hakari verify
 
+# {% if options["repo_lang"] == "en" %}Verify cargo-hakari workspace-hack consistency (alias for hakari-check){% else %}校验 cargo-hakari workspace-hack 一致性（hakari-check 别名）{% endif %}
+hakari-verify: hakari-check
+
 # {% if options["repo_lang"] == "en" %}Prune stale target/ artifacts (keeps recent compiled deps; supports --dry-run / --keep-days / --max-size){% else %}修剪陈旧的 target/ 编译产物（保留近期已编译依赖；支持 --dry-run / --keep-days / --max-size）{% endif %}
 clean-stale *ARGS:
     pengj-templates-cli target prune --dir . {% raw %}{{ARGS}}{% endraw %}
