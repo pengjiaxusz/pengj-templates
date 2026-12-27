@@ -4,6 +4,10 @@ use std::process::Command;
 
 use serde::Serialize;
 
+use crate::archetype::{Archetype, Visibility};
+use crate::cargo_baseline::{
+    CargoBaselineDriftKind, apply_cargo_baseline_fix, inspect_cargo_baseline,
+};
 use crate::ci_worker::validate_ci_worker_file;
 use crate::error::{CoreError, Result};
 use crate::i18n_audit::{Lang, contains_han};
@@ -57,6 +61,10 @@ pub struct DoctorItem {
 pub struct DoctorReport {
     pub root: String,
     pub lang: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archetype: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
     pub layers: Vec<String>,
     pub ok: bool,
     pub checks: usize,
@@ -90,19 +98,29 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
 
     items.push(check_git_tool(lang));
 
+    if let Some(item) = check_archetype_layers(&manifest, lang) {
+        items.push(item);
+    }
+
     if has_layer(&manifest, "just") {
         items.push(check_just_tool(lang));
         #[cfg(windows)]
         items.push(check_pwsh_tool(lang));
     }
 
+    let is_rust_project = has_layer(&manifest, "rust")
+        || has_layer(&manifest, "rust-workspace")
+        || manifest.archetype_preset().is_some();
+    let mut checked_hakari = false;
+
     if has_layer(&manifest, "rust") || has_layer(&manifest, "rust-workspace") {
         let no_build = is_no_build_env();
         items.push(check_cargo_tool(no_build, lang));
         items.push(check_rustc_tool(no_build, lang));
         items.push(check_nextest_tool(no_build, lang));
-        if root.join(".config").join("hakari.toml").is_file() {
+        if should_check_hakari(&root, &manifest) {
             items.push(check_hakari_tool(no_build, lang));
+            checked_hakari = true;
         }
         #[cfg(target_os = "linux")]
         if uses_lld(&manifest) {
@@ -121,6 +139,14 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
         if let Some(item) = check_windows_defender(&root, lang) {
             items.push(item);
         }
+    }
+
+    if !checked_hakari && should_check_hakari(&root, &manifest) {
+        items.push(check_hakari_tool(is_no_build_env(), lang));
+    }
+
+    if is_rust_project && let Some(item) = check_cargo_baseline(&root, &manifest, opts.fix, lang) {
+        items.push(item);
     }
 
     if has_layer(&manifest, "bque") {
@@ -178,6 +204,8 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
     Ok(DoctorReport {
         root: display_path(&root),
         lang: lang.as_str().to_string(),
+        archetype: manifest.archetype,
+        visibility: manifest.visibility,
         layers: manifest.layers,
         ok: errors == 0,
         checks,
@@ -699,11 +727,11 @@ fn hakari_item_from_version_with_no_build(
             level: DoctorLevel::Error,
             summary: match lang {
                 Lang::Zh => {
-                    "未找到 cargo-hakari（仓库启用了 .config/hakari.toml）；请运行 pengj-templates-cli setup 自动安装预编译包，或执行 cargo binstall cargo-hakari"
+                    "未找到 cargo-hakari（多 Crate 工作区/桌面原型或 .config/hakari.toml 需要依赖特性统一工具）；请运行 pengj-templates-cli setup 自动安装预编译包，或执行 cargo binstall cargo-hakari / cargo install cargo-hakari --locked"
                         .to_string()
                 }
                 Lang::En => {
-                    "cargo-hakari not found (.config/hakari.toml is enabled); run `pengj-templates-cli setup` to install the prebuilt binary, or run `cargo binstall cargo-hakari`"
+                    "cargo-hakari not found (required by workspace/desktop archetype or .config/hakari.toml); run `pengj-templates-cli setup` to install the prebuilt binary, or run `cargo binstall cargo-hakari` / `cargo install cargo-hakari --locked`"
                         .to_string()
                 }
             },
@@ -2360,6 +2388,405 @@ fn check_windows_defender(root: &Path, lang: Lang) -> Option<DoctorItem> {
     })
 }
 
+fn should_check_hakari(root: &Path, manifest: &ProjectManifest) -> bool {
+    root.join(".config").join("hakari.toml").is_file()
+        || matches!(
+            manifest.archetype_preset(),
+            Some(Archetype::RustLibWorkspace | Archetype::RustDesktopApp)
+        )
+}
+
+fn check_archetype_layers(manifest: &ProjectManifest, lang: Lang) -> Option<DoctorItem> {
+    let raw_archetype = manifest.archetype.as_deref()?;
+    let archetype = match Archetype::parse(raw_archetype) {
+        Ok(a) => a,
+        Err(_) => {
+            return Some(DoctorItem {
+                id: "archetype-layers".to_string(),
+                category: "archetype".to_string(),
+                level: DoctorLevel::Error,
+                summary: match lang {
+                    Lang::Zh => format!(
+                        "manifest.json 中声明了未知原型：{raw_archetype}（可选 rust-cli / rust-lib-workspace / rust-desktop-app）"
+                    ),
+                    Lang::En => format!(
+                        "unknown archetype in manifest.json: {raw_archetype} (expected rust-cli / rust-lib-workspace / rust-desktop-app)"
+                    ),
+                },
+                details: Vec::new(),
+                output: None,
+            });
+        }
+    };
+
+    let Some(raw_visibility) = manifest.visibility.as_deref() else {
+        let arch_id = archetype.id();
+        return Some(DoctorItem {
+            id: "archetype-layers".to_string(),
+            category: "archetype".to_string(),
+            level: DoctorLevel::Warn,
+            summary: match lang {
+                Lang::Zh => format!(
+                    "原型 {arch_id} 缺少 visibility 声明（public / private），无法核对双轨标配层；可执行：pengj-templates-cli adopt --archetype {arch_id} --visibility <public|private> --force"
+                ),
+                Lang::En => format!(
+                    "archetype {arch_id} is missing visibility (public / private), cannot verify dual-track layers; run: pengj-templates-cli adopt --archetype {arch_id} --visibility <public|private> --force"
+                ),
+            },
+            details: Vec::new(),
+            output: None,
+        });
+    };
+
+    let visibility = match Visibility::parse(raw_visibility) {
+        Ok(v) => v,
+        Err(_) => {
+            return Some(DoctorItem {
+                id: "archetype-layers".to_string(),
+                category: "archetype".to_string(),
+                level: DoctorLevel::Error,
+                summary: match lang {
+                    Lang::Zh => format!(
+                        "manifest.json 中声明了未知可见性轨道：{raw_visibility}（可选 public / private）"
+                    ),
+                    Lang::En => format!(
+                        "unknown visibility track in manifest.json: {raw_visibility} (expected public / private)"
+                    ),
+                },
+                details: Vec::new(),
+                output: None,
+            });
+        }
+    };
+
+    let expected = archetype.layers(visibility);
+    let missing: Vec<String> = expected
+        .iter()
+        .filter(|layer| !has_layer(manifest, layer))
+        .cloned()
+        .collect();
+
+    if missing.is_empty() {
+        return Some(DoctorItem {
+            id: "archetype-layers".to_string(),
+            category: "archetype".to_string(),
+            level: DoctorLevel::Ok,
+            summary: match lang {
+                Lang::Zh => format!(
+                    "原型 {}（{}）标配层齐全（共 {} 层）",
+                    archetype.id(),
+                    visibility.id(),
+                    expected.len()
+                ),
+                Lang::En => format!(
+                    "archetype {} ({}) has all {} standard layers",
+                    archetype.id(),
+                    visibility.id(),
+                    expected.len()
+                ),
+            },
+            details: Vec::new(),
+            output: None,
+        });
+    }
+
+    let joined = missing.join(",");
+    let add_cmd = format!("pengj-templates-cli add-layer --layers {joined}");
+    let details = missing
+        .iter()
+        .map(|layer| DoctorDetail {
+            level: DoctorLevel::Warn,
+            name: layer.clone(),
+            message: match lang {
+                Lang::Zh => format!(
+                    "缺少原型 {}（{}）标配层 {layer}",
+                    archetype.id(),
+                    visibility.id()
+                ),
+                Lang::En => format!(
+                    "missing standard layer {layer} for archetype {} ({})",
+                    archetype.id(),
+                    visibility.id()
+                ),
+            },
+            remedy: Some(add_cmd.clone()),
+        })
+        .collect();
+
+    Some(DoctorItem {
+        id: "archetype-layers".to_string(),
+        category: "archetype".to_string(),
+        level: DoctorLevel::Warn,
+        summary: match lang {
+            Lang::Zh => format!(
+                "原型 {}（{}）缺少 {} 个标配层：{}；一键补层：{add_cmd}",
+                archetype.id(),
+                visibility.id(),
+                missing.len(),
+                missing.join(", ")
+            ),
+            Lang::En => format!(
+                "archetype {} ({}) is missing {} standard layer(s): {}; run: {add_cmd}",
+                archetype.id(),
+                visibility.id(),
+                missing.len(),
+                missing.join(", ")
+            ),
+        },
+        details,
+        output: None,
+    })
+}
+
+fn check_cargo_baseline(
+    root: &Path,
+    manifest: &ProjectManifest,
+    fix: bool,
+    lang: Lang,
+) -> Option<DoctorItem> {
+    if fix {
+        let outcome = apply_cargo_baseline_fix(root, manifest)?;
+        return Some(match outcome {
+            Err(err) => DoctorItem {
+                id: "cargo-baseline".to_string(),
+                category: "rust".to_string(),
+                level: DoctorLevel::Error,
+                summary: match lang {
+                    Lang::Zh => format!("Cargo.toml 编译基线补齐失败：{err}"),
+                    Lang::En => format!("Cargo.toml compile baseline patch failed: {err}"),
+                },
+                details: Vec::new(),
+                output: None,
+            },
+            Ok(result) => {
+                let mut details = Vec::new();
+                for item in &result.applied {
+                    if let CargoBaselineDriftKind::Missing { expected } = &item.kind {
+                        details.push(DoctorDetail {
+                            level: DoctorLevel::Ok,
+                            name: item.full_key(),
+                            message: match lang {
+                                Lang::Zh => format!("已安全补齐缺失基线键值 = {expected}"),
+                                Lang::En => {
+                                    format!("safely added missing baseline key = {expected}")
+                                }
+                            },
+                            remedy: None,
+                        });
+                    }
+                }
+                for item in &result.skipped {
+                    if let CargoBaselineDriftKind::Missing { expected } = &item.kind {
+                        details.push(DoctorDetail {
+                            level: DoctorLevel::Warn,
+                            name: item.full_key(),
+                            message: match lang {
+                                Lang::Zh => format!(
+                                    "目标表使用了内联/点分写法，已跳过自动写入以保护原格式（建议补充 = {expected}）"
+                                ),
+                                Lang::En => format!(
+                                    "table uses inline/dotted syntax; skipped auto-insert to preserve formatting (recommended = {expected})"
+                                ),
+                            },
+                            remedy: None,
+                        });
+                    }
+                }
+                for item in &result.drifted {
+                    if let CargoBaselineDriftKind::Drifted { current, expected } = &item.kind {
+                        details.push(DoctorDetail {
+                            level: DoctorLevel::Warn,
+                            name: item.full_key(),
+                            message: match lang {
+                                Lang::Zh => format!(
+                                    "当前值 {current} 与模板基线 {expected} 不同（只增不改模式已保留原配置）"
+                                ),
+                                Lang::En => format!(
+                                    "current value {current} differs from baseline {expected} (kept untouched in additive-only mode)"
+                                ),
+                            },
+                            remedy: None,
+                        });
+                    }
+                }
+
+                let has_warn = !result.skipped.is_empty() || !result.drifted.is_empty();
+                let level = if has_warn {
+                    DoctorLevel::Warn
+                } else {
+                    DoctorLevel::Ok
+                };
+                let summary = if result.changed && !has_warn {
+                    match lang {
+                        Lang::Zh => format!(
+                            "Cargo.toml 四档编译基线已安全补齐 {} 项缺失键值（零覆盖已有自定义配置）",
+                            result.applied.len()
+                        ),
+                        Lang::En => format!(
+                            "Cargo.toml compile baseline safely added {} missing key(s) (existing custom settings untouched)",
+                            result.applied.len()
+                        ),
+                    }
+                } else if result.changed {
+                    match lang {
+                        Lang::Zh => format!(
+                            "Cargo.toml 已安全补齐 {} 项缺失基线，另有 {} 项差异/跳过配置保持原样未覆盖",
+                            result.applied.len(),
+                            result.drifted.len() + result.skipped.len()
+                        ),
+                        Lang::En => format!(
+                            "Cargo.toml safely added {} missing baseline key(s); {} drifted/skipped item(s) kept untouched",
+                            result.applied.len(),
+                            result.drifted.len() + result.skipped.len()
+                        ),
+                    }
+                } else if !has_warn {
+                    match lang {
+                        Lang::Zh => "Cargo.toml 四档编译基线已对齐".to_string(),
+                        Lang::En => "Cargo.toml compile profile baseline is aligned".to_string(),
+                    }
+                } else {
+                    match lang {
+                        Lang::Zh => format!(
+                            "Cargo.toml 无缺失基线键，但存在 {} 项与模板基线不同的配置（只增不改模式未覆盖）",
+                            result.drifted.len() + result.skipped.len()
+                        ),
+                        Lang::En => format!(
+                            "Cargo.toml has no missing baseline keys, but {} item(s) differ from template baseline (kept untouched)",
+                            result.drifted.len() + result.skipped.len()
+                        ),
+                    }
+                };
+
+                DoctorItem {
+                    id: "cargo-baseline".to_string(),
+                    category: "rust".to_string(),
+                    level,
+                    summary,
+                    details,
+                    output: None,
+                }
+            }
+        });
+    }
+
+    let outcome = inspect_cargo_baseline(root, manifest)?;
+    Some(match outcome {
+        Err(err) => DoctorItem {
+            id: "cargo-baseline".to_string(),
+            category: "rust".to_string(),
+            level: DoctorLevel::Error,
+            summary: match lang {
+                Lang::Zh => format!("Cargo.toml 解析失败，无法校验编译基线：{err}"),
+                Lang::En => format!("failed to parse Cargo.toml for compile baseline check: {err}"),
+            },
+            details: Vec::new(),
+            output: None,
+        },
+        Ok(report) if report.is_aligned() => DoctorItem {
+            id: "cargo-baseline".to_string(),
+            category: "rust".to_string(),
+            level: DoctorLevel::Ok,
+            summary: match lang {
+                Lang::Zh => "Cargo.toml 四档编译基线已对齐".to_string(),
+                Lang::En => "Cargo.toml compile profile baseline is aligned".to_string(),
+            },
+            details: Vec::new(),
+            output: None,
+        },
+        Ok(report) => {
+            let mut details = Vec::new();
+            for item in &report.missing {
+                if let CargoBaselineDriftKind::Missing { expected } = &item.kind {
+                    details.push(DoctorDetail {
+                        level: DoctorLevel::Warn,
+                        name: item.full_key(),
+                        message: match lang {
+                            Lang::Zh => format!("缺失模板基线键，推荐值 = {expected}"),
+                            Lang::En => format!("missing baseline key, recommended = {expected}"),
+                        },
+                        remedy: Some(match lang {
+                            Lang::Zh => "运行 pengj-templates-cli doctor --fix（只增不改安全补齐）"
+                                .to_string(),
+                            Lang::En => {
+                                "run `pengj-templates-cli doctor --fix` (additive-only safe patch)"
+                                    .to_string()
+                            }
+                        }),
+                    });
+                }
+            }
+            for item in &report.drifted {
+                if let CargoBaselineDriftKind::Drifted { current, expected } = &item.kind {
+                    details.push(DoctorDetail {
+                        level: DoctorLevel::Warn,
+                        name: item.full_key(),
+                        message: match lang {
+                            Lang::Zh => format!(
+                                "当前值 {current} 与模板基线 {expected} 不同（--fix 不会覆盖已有配置）"
+                            ),
+                            Lang::En => format!(
+                                "current value {current} differs from baseline {expected} (--fix will not overwrite existing values)"
+                            ),
+                        },
+                        remedy: None,
+                    });
+                }
+            }
+
+            let summary = match lang {
+                Lang::Zh => {
+                    if !report.missing.is_empty() && !report.drifted.is_empty() {
+                        format!(
+                            "Cargo.toml 编译基线存在漂移：缺少 {} 项基线键、{} 项与基线不同；运行 pengj-templates-cli doctor --fix 可只增不改安全补齐缺失项",
+                            report.missing.len(),
+                            report.drifted.len()
+                        )
+                    } else if !report.missing.is_empty() {
+                        format!(
+                            "Cargo.toml 缺少 {} 项四档编译基线键；运行 pengj-templates-cli doctor --fix 可只增不改安全补齐",
+                            report.missing.len()
+                        )
+                    } else {
+                        format!(
+                            "Cargo.toml 有 {} 项编译配置与模板基线不同（--fix 不会覆盖已有自定义值）",
+                            report.drifted.len()
+                        )
+                    }
+                }
+                Lang::En => {
+                    if !report.missing.is_empty() && !report.drifted.is_empty() {
+                        format!(
+                            "Cargo.toml compile baseline drift: {} missing key(s), {} differing value(s); run `pengj-templates-cli doctor --fix` for additive-only patching",
+                            report.missing.len(),
+                            report.drifted.len()
+                        )
+                    } else if !report.missing.is_empty() {
+                        format!(
+                            "Cargo.toml is missing {} compile baseline key(s); run `pengj-templates-cli doctor --fix` for additive-only patching",
+                            report.missing.len()
+                        )
+                    } else {
+                        format!(
+                            "Cargo.toml has {} compile setting(s) differing from template baseline (--fix preserves custom values)",
+                            report.drifted.len()
+                        )
+                    }
+                }
+            };
+
+            DoctorItem {
+                id: "cargo-baseline".to_string(),
+                category: "rust".to_string(),
+                level: DoctorLevel::Warn,
+                summary,
+                details,
+                output: None,
+            }
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2694,6 +3121,8 @@ mod tests {
         let report_warn = DoctorReport {
             root: "/tmp/demo".to_string(),
             lang: "en".to_string(),
+            archetype: None,
+            visibility: None,
             layers: vec!["common".to_string()],
             ok: true,
             checks: 2,
@@ -3203,6 +3632,171 @@ kind = "unknown"
             .expect("非法配置应输出错误项");
         assert_eq!(item_err.level, DoctorLevel::Error);
         assert_eq!(invalid.exit_code(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn doctor_archetype_missing_layers_and_hakari_detection_work_in_zh_and_en() {
+        let dir = temp_dir("archetype-missing");
+        let manifest = ProjectManifest {
+            tool: "pengj-templates".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            project_name: "demo-desktop".to_string(),
+            archetype: Some("rust-desktop-app".to_string()),
+            visibility: Some("public".to_string()),
+            layers: vec![
+                "common".to_string(),
+                "just".to_string(),
+                "gate".to_string(),
+                "ci".to_string(),
+                "agent".to_string(),
+                "vscode".to_string(),
+                "rust-workspace".to_string(),
+            ],
+            options: BTreeMap::new(),
+            generated_at: "2026-01-01T00:00:00Z".to_string(),
+            files: BTreeMap::new(),
+        };
+        manifest.save(&dir).expect("写入 manifest 失败");
+
+        assert!(should_check_hakari(&dir, &manifest));
+
+        let zh = run_doctor(&dir, &DoctorOptions::default()).expect("zh doctor 应成功");
+        assert_eq!(zh.archetype.as_deref(), Some("rust-desktop-app"));
+        assert_eq!(zh.visibility.as_deref(), Some("public"));
+        let arch_zh = zh
+            .items
+            .iter()
+            .find(|i| i.id == "archetype-layers")
+            .expect("应包含 archetype-layers 检查项");
+        assert_eq!(arch_zh.level, DoctorLevel::Warn);
+        assert!(
+            arch_zh
+                .summary
+                .contains("pengj-templates-cli add-layer --layers")
+        );
+        assert!(arch_zh.summary.contains("worktree"));
+        assert!(arch_zh.summary.contains("bque"));
+        assert!(arch_zh.summary.contains("visual-delivery"));
+        assert!(arch_zh.summary.contains("delta-release"));
+        assert!(arch_zh.summary.contains("release"));
+        assert!(
+            zh.items.iter().any(|i| i.id == "hakari"),
+            "桌面原型即使无 .config/hakari.toml 也应检测 cargo-hakari"
+        );
+
+        let en = run_doctor(
+            &dir,
+            &DoctorOptions {
+                fix: false,
+                lang: Some(Lang::En),
+            },
+        )
+        .expect("en doctor 应成功");
+        let arch_en = en
+            .items
+            .iter()
+            .find(|i| i.id == "archetype-layers")
+            .expect("en 模式应包含 archetype-layers 检查项");
+        assert_eq!(arch_en.level, DoctorLevel::Warn);
+        assert!(!contains_han(&arch_en.summary));
+        for d in &arch_en.details {
+            assert!(!contains_han(&d.message));
+            if let Some(r) = &d.remedy {
+                assert!(!contains_han(r));
+            }
+        }
+
+        let hakari_err_en = hakari_item_from_version_with_no_build(None, false, Lang::En);
+        assert_eq!(hakari_err_en.level, DoctorLevel::Error);
+        assert!(!contains_han(&hakari_err_en.summary));
+        assert!(hakari_err_en.summary.contains("cargo-hakari"));
+
+        let cli_manifest = ProjectManifest {
+            archetype: Some("rust-cli".to_string()),
+            ..manifest
+        };
+        assert!(!should_check_hakari(&dir, &cli_manifest));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn doctor_cargo_baseline_reports_and_fixes_idempotently_in_zh_and_en() {
+        let dir = temp_dir("cargo-baseline");
+        let manifest = ProjectManifest {
+            tool: "pengj-templates".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            project_name: "demo-cli".to_string(),
+            archetype: Some("rust-cli".to_string()),
+            visibility: Some("public".to_string()),
+            layers: vec!["common".to_string(), "rust".to_string()],
+            options: BTreeMap::new(),
+            generated_at: "2026-01-01T00:00:00Z".to_string(),
+            files: BTreeMap::new(),
+        };
+        manifest.save(&dir).expect("写入 manifest 失败");
+        write_file(
+            &dir.join("Cargo.toml"),
+            "[package]\nname = \"demo-cli\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[profile.dev]\nopt-level = 1\n",
+        );
+
+        let before_en = run_doctor(
+            &dir,
+            &DoctorOptions {
+                fix: false,
+                lang: Some(Lang::En),
+            },
+        )
+        .expect("en doctor 应成功");
+        let item_en = before_en
+            .items
+            .iter()
+            .find(|i| i.id == "cargo-baseline")
+            .expect("应包含 cargo-baseline 检查项");
+        assert_eq!(item_en.level, DoctorLevel::Warn);
+        assert!(!contains_han(&item_en.summary));
+        for d in &item_en.details {
+            assert!(!contains_han(&d.message));
+            if let Some(r) = &d.remedy {
+                assert!(!contains_han(r));
+            }
+        }
+
+        let fixed_zh = run_doctor(
+            &dir,
+            &DoctorOptions {
+                fix: true,
+                lang: Some(Lang::Zh),
+            },
+        )
+        .expect("fix 模式应成功");
+        let item_fixed = fixed_zh
+            .items
+            .iter()
+            .find(|i| i.id == "cargo-baseline")
+            .expect("应包含 cargo-baseline 检查项");
+        assert_eq!(
+            item_fixed.level,
+            DoctorLevel::Warn,
+            "保留用户自定义 opt-level = 1 时应维持 Warn 而非覆盖"
+        );
+        let after_first = std::fs::read_to_string(dir.join("Cargo.toml")).expect("读取 Cargo.toml");
+        assert!(after_first.contains("opt-level = 1"));
+        assert!(after_first.contains("[profile.dist]"));
+
+        let _ = run_doctor(
+            &dir,
+            &DoctorOptions {
+                fix: true,
+                lang: Some(Lang::Zh),
+            },
+        )
+        .expect("二次 fix 应成功");
+        let after_second =
+            std::fs::read_to_string(dir.join("Cargo.toml")).expect("二次读取 Cargo.toml");
+        assert_eq!(after_first, after_second, "重复 fix 必须完全幂等");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

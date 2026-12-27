@@ -351,15 +351,15 @@ enum Command {
         cmd: TestPartCommand,
     },
     #[command(
-        about = "项目环境自检：按 manifest 启用的层检查工具链、提交钩子、工作区链接、子仓库与共享编译目录",
-        long_about = "项目环境自检：按 manifest 启用的层检查工具链、提交钩子、工作区链接、子仓库与共享编译目录\n\n不依赖模板目录；以 `.pengj-templates/manifest.json` 为唯一事实源。 退出码：0 无错误（允许存在警告），1 存在错误。"
+        about = "项目环境自检：按 manifest 启用的层与原型检查工具链、原型缺层、Cargo 编译基线、提交钩子、工作区链接、子仓库与共享编译目录",
+        long_about = "项目环境自检：按 manifest 启用的层与原型检查工具链、原型缺层、Cargo 编译基线、提交钩子、工作区链接、子仓库与共享编译目录\n\n不依赖模板目录；以 `.pengj-templates/manifest.json` 为唯一事实源。 退出码：0 无错误（允许存在警告），1 存在错误。"
     )]
     Doctor {
         #[arg(short, long, default_value = ".", help = "项目目录（默认当前目录）")]
         dir: PathBuf,
         #[arg(
             long,
-            help = "本地修复模式：激活提交钩子、补齐工作区链接与共享编译目录（永不联网）"
+            help = "本地修复模式：激活提交钩子、补齐工作区链接与共享编译目录，并以只增不改方式补齐缺失的 Cargo 编译基线（永不联网）"
         )]
         fix: bool,
         #[arg(

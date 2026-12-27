@@ -2497,6 +2497,8 @@ mod tests {
         crate::doctor::DoctorReport {
             root: "/tmp/demo".to_string(),
             lang: lang.as_str().to_string(),
+            archetype: None,
+            visibility: None,
             layers: vec!["common".to_string()],
             ok: errors == 0,
             checks,
