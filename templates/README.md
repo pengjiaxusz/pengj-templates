@@ -16,13 +16,36 @@
 - 生成后会在项目根写入 `.pengj-templates/manifest.json` manifest，记录使用的层与模板托管文件的哈希，供 `update` 使用
 - **模板产物统一收在 `.pengj-templates/` 下**：`manifest.json`、`gate.toml`、`scripts/doctor.d/`（自定义环境检查扩展点）、`just/`（各层配方模块）。这是硬约定，新增层不要往根的 `scripts/`、`just/` 或`.xxx.toml` 里落文件——那两个名字留给项目自己用。唯一例外是根 `justfile`：just 只认项目根的 `justfile`，且它含受管块需要原位更新，必须留在根上。
 
+## 项目原型预设（Archetype）与原子层拓扑
+
+模板体系由 **17 个通用原子层**（`common`、`just`、`bque`、`gate`、`ci`、`agent`、`vscode`、`rust`、`rust-workspace`、`rust-ci`、`ci-worker`、`release`、`delta-release`、`auto-release`、`subrepo`、`worktree`、`visual-delivery`）与按需显式叠加的框架专属层（如 `unbound-ui`）组成，全部原子层保持零破坏向后兼容。
+
+为消除新开 Rust 仓库手工选层与漏配基建的心智负担，引擎提供三类一等 **项目原型预设（`--archetype`）× 可见性轨道（`--visibility public|private`）** 正交装配（`pengj-templates-cli list-archetypes` 可查看完整展开清单），并在 `.pengj-templates/manifest.json` 中记录原型名称供 `doctor` 后续漂移巡检；所有 Rust 原型均默认包含 6 个基础层（`common, just, gate, ci, agent, vscode`）及 `worktree`、`bque` 标配，同时保留通过 `--layers` 追加额外叠加层（如 `unbound-ui,subrepo`）或省略 `--archetype` 完全自定义原子层的灵活入口：
+
+| 原型预设 | `public` 开源轨道展开层 | `private` 私有轨道展开层 | 默认选项 |
+| --- | --- | --- | --- |
+| `rust-cli`（命令行工具） | 基础 6 层 + `worktree, bque, rust, rust-ci, release, auto-release` | 基础 6 层 + `worktree, bque, rust, ci-worker, auto-release` | `desktop_app = false`，开源轨 `release_mode = "cli"` |
+| `rust-lib-workspace`（多 Crate 库工作区） | 基础 6 层 + `worktree, bque, rust-workspace, rust-ci, release` | 基础 6 层 + `worktree, bque, rust-workspace, ci-worker` | `desktop_app = false`，开源轨 `release_mode = "library"` |
+| `rust-desktop-app`（重型桌面应用） | 基础 6 层 + `worktree, bque, rust-workspace, visual-delivery, delta-release, rust-ci, release, auto-release` | 基础 6 层 + `worktree, bque, rust-workspace, visual-delivery, delta-release, ci-worker, auto-release` | `desktop_app = true`，开源轨 `release_mode = "desktop"`（特定 UI 框架层如 `unbound-ui` 保持显式按需叠加） |
+
+## Rust 编译、内存、测试基线与四档编译配置
+
+- **Cargo 本地配置受管块（`.cargo/config.toml`）**：在快速链接器（`rust-lld` / `cc -fuse-ld=lld`）、并行前端（`-Z threads=4`）、大页 PDB（`/pdbpagesize:16384`）与关闭冗余元数据嵌入（`embed-metadata = false`）之外，统一为 Windows MSVC 目标补齐 **8 MiB 主线程栈上限**（`-C link-arg=/STACK:8388608`），对齐类 Unix 默认栈上限防止开发态爆栈。
+- **分级四档编译配置（`Cargo.toml`）**：
+  - **`dev` / `test` 对齐档**：第三方外部依赖统一保持 `opt-level = 2` 与 `debug = 0`，确保 `dev` 与 `test` 100% 复用同一份已编译依赖图；单仓 `rust` 层的 `[profile.test]` 保留 `line-tables-only`，多 Crate `rust-workspace` 层的 `[profile.test]` 默认 `debug = 0`，防止大型工作区测试二进制在 Windows 下触及 4 GiB PDB 上限。
+  - **`release` 本地快编档**：工作区原型采用 `opt-level = 1`、`codegen-units = 32`、`lto = "off"`、`incremental = true`、`debug = 0`，同时将第三方依赖保持 `opt-level = 3`，兼顾本地迭代编译速度与运行时性能。
+  - **`rel-diag` 诊断档**：继承 `release` 并恢复 `debug = "line-tables-only"`，专供本地崩溃堆栈与性能火焰图排查。
+  - **`dist` 正式发包档**：启用 `opt-level = 3`、`lto = "thin"`、`codegen-units = 16`、`incremental = false`；桌面原型（`desktop_app = true`）保留 `debug = "line-tables-only"` 且 `strip = false` 供发版流水线独立归档调试符号，轻量命令行原型默认 `debug = 0`、`strip = true`（支持按需通过 `options["dist_debug"]` 覆写）。
+- **依赖特性统一闭环（`cargo-hakari`）**：`rust-workspace` 层提供列入 `update_ignore` 且带顶部受管说明块的 `.config/hakari.toml` 模板（内置子模块框架、过程宏与原生 C 绑定排除指引），并在 `.pengj-templates/just/rust-workspace.just` 提供 `just hakari`、`just hakari-check`、`just hakari-verify` 快捷配方。
+- **测试运行器骨架（`.config/nextest.toml`）**：受管说明块固化 `gpu-timing` 互斥测试组与无头 Linux 过滤档标准范式，桌面原型开箱直接写入启用骨架；`worktree` 与 `bque` 升为全部 Rust 原型默认标配。
+
 ## just / bque 排队装配
 
 - `just` 层产出**唯一的**根 `justfile`：框架区在 `# PENGJ_TEMPLATE_START/END` 托管块内（`set shell`、`default`、按层条件 `import`），块外的「项目专属区」归项目所有，`update` 只替换块内，不再整页覆盖。
 - `just` 层同时产出 `.pengj-templates/just/release.just`（统一暴露 `just release [VERSION] [REF]`、`just release-draft [VERSION] [REF]` 与 `just release-dry [VERSION] [REF]`），并在选中 `ci-worker`、`rust-ci`、`ci` 或 `release` 层时由根 `justfile` 托管块自动条件导入：含 `ci-worker` 层时自动路由至同组织代理仓的 `release-run.yml`（按 `<org>/ci-worker-<repo>` → `<org>/ci-worker` 顺序探测，支持 `CI_WORKER_REPO` 覆盖），其余公开仓自动路由至本仓手动发版工作流 `release.yml`。
 - `gate` 层产出 `.pengj-templates/just/gate.just`（`gate-check` / `gate-lang` / `gate-selftest`）；`rust` 与 `rust-workspace` 层分别产出 `.pengj-templates/just/rust.just` / `.pengj-templates/just/rust-workspace.just`；`subrepo` 层产出 `.pengj-templates/just/subrepo.just`（`subrepo-list` / `subrepo-check`）；`worktree` 层产出 `.pengj-templates/just/worktree.just`（`wt-target` / `wt-check` / `wt-fix` / `wt-create`）；`delta-release` 层产出 `.pengj-templates/just/delta-release.just`（`delta-pack` / `delta-verify`）。主 justfile 在选中 `just` 层时按 `layers` 条件 import；`rust` / `rust-workspace` / `subrepo` / `worktree` / `delta-release` 的 `depends` 含 `just`，`gate` / `bque` 只依赖 `common`——未选 just 时它的模块不被 import，门禁与自检仍由 `.githooks` 与 `pengj-templates-cli doctor` 提供。
 - `bque` 层**不产出任何配方**，只做声明：把 `bque` 技能并入技能清单、让 doctor 检测本机 bque 是否安装。原先的 `.pengj-templates/just/bque.just`（`q-run` / `q-bench` / `queue-*`）已撤掉——`just` 包装只能转发命令，传不进 bque 自己的 `--cwd` / `--observer` / `--priority`，适配不了真实调用；重型命令请在项目专属区的配方里直接写 `bque run -- <cmd>`，临时命令在终端里直接调 `bque`。
-- 环境自检与钩子激活已内置在 `pengj-templates-cli doctor`（`just` 层在根 justfile 里提供跨平台单条 `doctor` 配方直调它），`common` 层只保留 `.pengj-templates/scripts/doctor.d/` 扩展点说明，不再产出 `doctor.sh` / `doctor.ps1`。`just doctor --fix`（或 `pengj-templates-cli doctor --fix`）是生成项目**唯一的初始化入口**（不提供独立的 setup 配方）：doctor 读取 `.pengj-templates/manifest.json`，检查已选层与技能实际用到的工具（`git` / `just` / `pwsh` / `cargo` / `bque` / `node`）并在进程内执行 `gate` 钩子检查、`agent` 工作区链接、`subrepo` 子仓库体检与 `worktree` 共享编译目录检查；`--fix` 永不联网，只在本地进程内激活钩子（也可单独执行 `pengj-templates-cli gate hooks install`）、创建 `.trae` / `.claude/skills` / `.workbuddy/skills` 工作区链接（`.trae` 整目录链到 `.agents`，另两条只链 `skills`，因为 `.claude` / `.workbuddy` 里还有客户端自己的状态；链接路径由 agent 层的 `.gitignore` 忽略，Trae 写进 `.agents/` 的 `specs|plans|documents` 由随附的 `.agents/.gitignore` 挡住）、补齐仓库级 Git 配置（存在 `.gitmodules` 时开启 `submodule.recurse`，跟踪符号链接时开启 `core.symlinks`）、初始化尚未初始化的子模块并准备共享编译目录。用户把自定义检查与修复脚本放进 `.pengj-templates/scripts/doctor.d/` 即可扩展（退出码非 0 记为失败），契约见该目录的 `README.md`。
+- 环境自检与钩子激活已内置在 `pengj-templates-cli doctor`（`just` 层在根 justfile 里提供跨平台单条 `doctor` 配方直调它），`common` 层只保留 `.pengj-templates/scripts/doctor.d/` 扩展点说明，不再产出 `doctor.sh` / `doctor.ps1`。`just doctor --fix`（或 `pengj-templates-cli doctor --fix`）是生成项目**唯一的初始化入口**（不提供独立的 setup 配方）：doctor 读取 `.pengj-templates/manifest.json`，检查已选层与技能实际用到的工具（`git` / `just` / `pwsh` / `cargo` / `cargo-hakari` / `bque` / `node`），执行原型缺层诊断（对照 manifest 记录的原型标配层并给出 `add-layer` 一键补层提示）、Cargo 四档编译配置基线漂移体检（`--fix` 执行只增不改的安全补齐，严禁覆盖用户自定义热点优化档、测试分组或私有代理配置），并在进程内执行 `gate` 钩子检查、`agent` 工作区链接、`subrepo` 子仓库体检与 `worktree` 共享编译目录检查；`--fix` 永不联网，只在本地进程内激活钩子（也可单独执行 `pengj-templates-cli gate hooks install`）、创建 `.trae` / `.claude/skills` / `.workbuddy/skills` 工作区链接（`.trae` 整目录链到 `.agents`，另两条只链 `skills`，因为 `.claude` / `.workbuddy` 里还有客户端自己的状态；链接路径由 agent 层的 `.gitignore` 忽略，Trae 写进 `.agents/` 的 `specs|plans|documents` 由随附的 `.agents/.gitignore` 挡住）、补齐仓库级 Git 配置（存在 `.gitmodules` 时开启 `submodule.recurse`，跟踪符号链接时开启 `core.symlinks`）、初始化尚未初始化的子模块并准备共享编译目录。用户把自定义检查与修复脚本放进 `.pengj-templates/scripts/doctor.d/` 即可扩展（退出码非 0 记为失败），契约见该目录的 `README.md`。
 - `options["just_recipes"]`：`"rust"` / `"workspace"` 显式指定语言配方；`"none"` 关闭语言配方导入（已有自定义编排的项目只接入排队基础设施）；未设置时按所选层自动推断。
 - 层与技能的联动是**声明式**的：在 `layer.toml` 里写 `skills = [...]`，勾该层时这些技能会自动并入 `options["skills"]`（生成 / 纳管 / 更新 / 增量加层四个入口一致），避免「有配方没文档」的半接入（`bque` → `bque`、`just` → `write-just`、`subrepo` → `subrepo-sync`、`worktree` → `worktree`、`delta-release` → `delta-release`、`visual-delivery` → `qa-accept` + `visual-boards`；显式空技能列表仍然不注入任何技能）；勾 `gate` 层时会自动并入 `ci` 层，保证「未装 CLI 的机器由服务端 CI 兜底」始终成立；`audit` 对半接入、以及缺少 justfile 托管块的项目给出配置提示。
 - 存量项目加层走 `add-layer --dir <项目> --layers just,bque`：只合并层清单并重跑 `update`，不做全量重纳管。
@@ -40,11 +63,13 @@
 - 全链路统一省流量媒体红线（静态图 WebP `q=82–85`、目标 `< 300 KB`、硬上限 `1 MiB`，画廊硬拦截 PNG；短视频高压缩 H.264 MP4、`<= 20s`、目标 `< 1.5 MiB`、硬上限 `4 MiB`，硬拦截 WebM/GIF）、全展开零 `<details>` 纯展示画廊铁律与 6 项采图即 QA 视觉门禁。
 - 配套 `ci` 层 `gate.yml` 与 `.github/workflows/gate-reusable.yml` 均内置基于 `.github/visual-manifest.toml` `ui_paths` 的服务端视觉门禁：未配置清单或改动未命中 `ui_paths` 时自动放行；命中时保持向后兼容校验 PR 正文或评论存在 GitHub 原生 `user-attachments` 链接（`gh >= v2.107.0 --attach`）或 `[skip-visual: <理由>]` 显式豁免，提示文案与 PR 模板统一指向 WebP / 高压缩 H.264 MP4 口径。完整契约见 `docs/spec/visual-delivery-manifest.md`。
 
-## 开源声明式发版（`release`）与增量更新发布（`delta-release`）
+## 开源与私有双轨发版（`release` / `ci-worker`）与增量更新发布（`delta-release`）
 
-- `release` 层依赖 `common`、`just`、`ci`，产出 `.pengj-templates/release.toml`（列入 `update_ignore`：顶部双语受管说明块随模板刷新、块下项目配置值冻结，通过 `options["release_mode"]` 支持 `cli` / `desktop` / `library` 三种模式，覆盖目标包、二进制名、构建档、平台矩阵、冒烟命令、打包钩子、独立符号归档、策展更新日志与增量开关）与极简薄壳 `.github/workflows/release.yml`（全权委托上游可复用发版流水线 `release-manual-reusable.yml@main`）。
-- `delta-release` 层仅依赖 `common`、`just`（不再硬依赖私有代理层 `ci-worker`），使开源仓（配合 `release` 层的 `.pengj-templates/release.toml`）与私有仓（配合 `ci-worker` 层的 `.pengj-templates/ci-worker.toml`）共享同一份 `.pengj-templates/delta-release.toml`（列入 `update_ignore`：顶部双语受管说明块随模板刷新、块下项目配置值冻结）与 `.pengj-templates/just/delta-release.just`（`delta-pack` / `delta-verify` 跨平台配方），并通过 `layer.toml` 声明式联动专属技能 `.agents/skills/delta-release/SKILL.md`。
-- `auto-release` 层保持纯定时哨兵职责，按仓库轨道自动路由：含 `ci-worker` 层时以 `dispatch_mode: ci-worker` 派发代理仓 `release-run.yml`，其余公开仓以 `dispatch_mode: templates` 派发本仓 `release.yml`，现有私有代理配置协议保持 100% 向后兼容。
+- **开源轨（`release` 层 + 上游可复用流水线）**：`release` 层依赖 `common`、`just`、`ci`，产出 `.pengj-templates/release.toml`（列入 `update_ignore`：顶部双语受管说明块随模板刷新、块下项目配置值冻结，通过 `options["release_mode"]` 支持 `cli` / `desktop` / `library` 三种模式，统一声明目标包、二进制名、构建档、目标平台矩阵、构建后冒烟命令、多路打包钩子、独立调试符号归档、策展更新日志与增量开关）与极简薄壳 `.github/workflows/release.yml`（全权委托上游可复用发版流水线 `release-manual-reusable.yml@main`）。
+- **独立调试符号归档不变量**：桌面与开启符号归档的构建在编译时使用 `[profile.dist]`（`debug = "line-tables-only"`, `strip = false`），由上游发版流水线将 `.pdb` / `.dwp` / `.dSYM` 等调试符号独立打包归档上传至 Release，并严格拦截其混入面向终端用户的便携包或安装器包体。
+- **私有轨（`ci-worker` 层）**：私有仓库通过 `.pengj-templates/ci-worker.toml` 委托同组织公开代理仓执行 CI 与 `release-run.yml` 发版，与开源轨正交并保持现有代理配置协议 100% 向后兼容。
+- **跨轨共享增量发布（`delta-release` 层）**：`delta-release` 层仅依赖 `common`、`just`（已解除对私有代理层 `ci-worker` 的跨轨硬依赖），使开源仓（配合 `release` 层的 `.pengj-templates/release.toml`）与私有仓（配合 `ci-worker` 层的 `.pengj-templates/ci-worker.toml`）共享同一份 `.pengj-templates/delta-release.toml`（列入 `update_ignore`：顶部双语受管说明块随模板刷新、块下项目配置值冻结）与 `.pengj-templates/just/delta-release.just`（`delta-pack` / `delta-verify` 跨平台配方），并通过 `layer.toml` 声明式联动专属技能 `.agents/skills/delta-release/SKILL.md`。
+- **定时自动发版哨兵（`auto-release` 层）**：保持纯定时哨兵职责，按仓库轨道自动路由：含 `ci-worker` 层时以 `dispatch_mode: ci-worker` 派发代理仓 `release-run.yml`，其余公开仓以 `dispatch_mode: templates` 派发本仓 `release.yml`。
 
 ## 语言轴 / Language axes
 
