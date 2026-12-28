@@ -55,12 +55,22 @@ on:
         type: string
         default: "--workspace --all-targets --all-features"
       windows_commands:
-        description: "可选：Windows 作业自定义执行命令（按行执行；非空时替代默认 cargo check，复用同一 Runner 热 target/）"
+        description: "可选：Windows 作业自定义执行命令（按行执行；非空时替代默认 cargo check + 真单元测试，复用同一 Runner 热 target/）"
         required: false
         type: string
         default: ""
+      windows_run_tests:
+        description: "未配置 windows_commands 时，是否在 Windows 上同步运行真单元测试（cargo nextest run，默认开启）"
+        required: false
+        type: boolean
+        default: true
+      windows_test_args:
+        description: "传递给 Windows cargo nextest run 的参数（默认 --workspace --no-tests=pass）"
+        required: false
+        type: string
+        default: "--workspace --no-tests=pass"
       windows_nextest:
-        description: "是否在 Windows 作业中安装 cargo-nextest"
+        description: "是否在 Windows 作业中强制安装 cargo-nextest（启用 windows_run_tests 时自动安装）"
         required: false
         type: boolean
         default: false
@@ -686,13 +696,13 @@ jobs:
             exit 1
           fi
 
-  # 阶段 5：Windows 平台编译检查与可选自定义验证（定向调试模式下自动跳过）
+  # 阶段 5：Windows 平台编译检查、真单元测试与可选自定义验证（定向调试模式下自动跳过）
   windows-check:
     name: windows-check
     needs: plan
     if: needs.plan.outputs.run_windows == 'true'
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       # Windows CI 构建关闭调试符号，消除 PDB 膨胀与链接 I/O
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -713,7 +723,7 @@ jobs:
           toolchain: ${{ needs.plan.outputs.resolved_toolchain }}
           components: rustfmt, clippy
       - name: 安装 cargo-nextest（按需）
-        if: inputs.windows_nextest
+        if: inputs.windows_nextest || (inputs.windows_run_tests && inputs.windows_commands == '')
         uses: taiki-e/install-action@v2
         with:
           tool: nextest
@@ -773,11 +783,13 @@ jobs:
           add-job-id-key: false
           save-if: ${{ github.ref == format('refs/heads/{0}', inputs.default_branch) }}
           cache-on-failure: true
-      - name: Windows 平台编译与自定义验证
+      - name: Windows 平台编译、真单元测试与自定义验证
         env:
           RUSTC_WRAPPER: sccache
           WINDOWS_CHECK_ARGS: ${{ inputs.windows_check_args }}
           WINDOWS_COMMANDS: ${{ inputs.windows_commands }}
+          WINDOWS_RUN_TESTS: ${{ inputs.windows_run_tests }}
+          WINDOWS_TEST_ARGS: ${{ inputs.windows_test_args }}
         shell: bash
         run: |
           set -euo pipefail
@@ -793,8 +805,16 @@ jobs:
               echo "::endgroup::"
             done <<< "$WINDOWS_COMMANDS"
           else
+            echo "::group::cargo check $WINDOWS_CHECK_ARGS"
             # shellcheck disable=SC2086
             cargo check $WINDOWS_CHECK_ARGS
+            echo "::endgroup::"
+            if [ "$WINDOWS_RUN_TESTS" = "true" ]; then
+              echo "::group::cargo nextest run --profile ci $WINDOWS_TEST_ARGS"
+              # shellcheck disable=SC2086
+              cargo nextest run --profile ci $WINDOWS_TEST_ARGS
+              echo "::endgroup::"
+            fi
           fi
       - name: 输出 sccache 命中统计
         if: always()

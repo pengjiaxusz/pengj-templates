@@ -449,7 +449,12 @@ jobs:
       # {% if options["repo_lang"] | default("zh") == "en" %}The local pre-commit hook formats the staged Rust files; without the CLI that never happens, so the server checks it.{% else %}本地 pre-commit 钩子会格式化暂存的 Rust 文件；没装 CLI 时这一步不会发生，所以由服务端补上。{% endif %}
       - name: {% if options["repo_lang"] | default("zh") == "en" %}Check Cargo.lock consistency{% else %}校验 Cargo.lock 一致性{% endif %}
         if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
-        run: cargo metadata --locked --format-version 1 >/dev/null
+        run: |
+          if [ ! -f Cargo.lock ]; then
+            echo "{% if options["repo_lang"] | default("zh") == "en" %}[gate] No Cargo.lock present yet (empty workspace); skipping Cargo.lock consistency check.{% else %}[gate] 仓库尚未生成 Cargo.lock（空工作区阶段），跳过 Cargo.lock 一致性校验。{% endif %}"
+            exit 0
+          fi
+          cargo metadata --locked --format-version 1 >/dev/null
 
       - name: {% if options["repo_lang"] | default("zh") == "en" %}Check consolidated integration test layout{% else %}校验集成测试合并布局{% endif %}
         if: {% raw %}steps.changes.outputs.code_changed == 'true'{% endraw %}
@@ -554,6 +559,10 @@ jobs:
               printf '%s\n' "$changed_rs" | xargs -r -d '\n' rustfmt --check
             fi
           else
+            if ! git ls-files '*.rs' | grep -q .; then
+              echo "{% if options["repo_lang"] | default("zh") == "en" %}[gate] No tracked .rs files yet (empty workspace); skipping cargo fmt check.{% else %}[gate] 仓库尚无已跟踪的 .rs 源文件（空工作区阶段），跳过格式校验。{% endif %}"
+              exit 0
+            fi
             cargo fmt --all -- --check
           fi
       {%- endif %}

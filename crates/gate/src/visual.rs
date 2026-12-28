@@ -48,6 +48,9 @@ pub struct VisualSurface {
 pub struct CaptureEntry {
     pub id: String,
     pub script: String,
+    pub audio: bool,
+    pub audio_min_peak_db: Option<String>,
+    pub ui_trigger: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1052,6 +1055,22 @@ fn parse_inline_entries(raw: &str) -> Result<Vec<CaptureEntry>, String> {
                     entry.script = parse_toml_string(val)
                         .ok_or_else(|| format!("`script` must be a string, got `{val}`"))?;
                 }
+                "audio" => {
+                    entry.audio = match val {
+                        "true" => true,
+                        "false" => false,
+                        _ => return Err(format!("`audio` must be a boolean, got `{val}`")),
+                    };
+                }
+                "audio_min_peak_db" => {
+                    entry.audio_min_peak_db = Some(val.to_string());
+                }
+                "ui_trigger" => {
+                    entry.ui_trigger =
+                        Some(parse_toml_string(val).ok_or_else(|| {
+                            format!("`ui_trigger` must be a string, got `{val}`")
+                        })?);
+                }
                 _ => {}
             }
         }
@@ -1324,6 +1343,26 @@ fn apply_entry_field(
         "script" => {
             entry.script = parse_toml_string(raw_val)
                 .ok_or_else(|| format!("line {line_no}: `script` must be a string"))?;
+        }
+        "audio" => {
+            entry.audio = match raw_val {
+                "true" => true,
+                "false" => false,
+                _ => {
+                    return Err(format!(
+                        "line {line_no}: `audio` must be a boolean, got `{raw_val}`"
+                    ));
+                }
+            };
+        }
+        "audio_min_peak_db" => {
+            entry.audio_min_peak_db = Some(raw_val.to_string());
+        }
+        "ui_trigger" => {
+            entry.ui_trigger = Some(
+                parse_toml_string(raw_val)
+                    .ok_or_else(|| format!("line {line_no}: `ui_trigger` must be a string"))?,
+            );
         }
         _ => {}
     }
@@ -1699,5 +1738,55 @@ ui_paths = ["launcher/src/ui/**"]
         let mut r_doc = VisualReport::default();
         check_layer4_visual_evidence(&manifest, &doc_only, "", &mut r_doc);
         assert!(!r_doc.has_failures());
+    }
+
+    #[test]
+    fn parses_multimodal_audio_flow_fields_and_allows_empty_surfaces_manifest() {
+        let dir = TempDir::new("multimodal-audio");
+        let script = dir.0.join("scripts/visual/record-playback.mjs");
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::write(&script, "console.log('ok');\n").unwrap();
+
+        let manifest_text = r#"
+schema_version = 2
+platforms = ["windows", "linux"]
+ui_paths = ["src/ui/**"]
+
+[[surfaces]]
+id = "transport"
+flows = [
+  { id = "playback-with-audio", media = "mp4", audio = true, audio_min_peak_db = -45.0, ui_trigger = "click Play -> record audio+video", script = "scripts/visual/record-playback.mjs" },
+]
+"#;
+        let manifest = parse_manifest(manifest_text).unwrap();
+        assert_eq!(manifest.surfaces.len(), 1);
+        let flow = &manifest.surfaces[0].flows[0];
+        assert_eq!(flow.id, "playback-with-audio");
+        assert!(flow.audio);
+        assert_eq!(flow.audio_min_peak_db.as_deref(), Some("-45.0"));
+        assert_eq!(
+            flow.ui_trigger.as_deref(),
+            Some("click Play -> record audio+video")
+        );
+
+        let mut report = VisualReport::default();
+        check_layer1_scripts(&dir.0, &manifest, &mut report);
+        assert!(!report.has_failures());
+
+        let empty_manifest = parse_manifest(
+            r#"
+schema_version = 2
+platforms = ["windows", "linux"]
+ui_paths = ["src/ui/**"]
+
+[[visual_boards]]
+id = "core-workspace"
+name = "Core Workspace"
+"#,
+        )
+        .unwrap();
+        let mut empty_report = VisualReport::default();
+        check_layer1_scripts(&dir.0, &empty_manifest, &mut empty_report);
+        assert!(!empty_report.has_failures());
     }
 }
