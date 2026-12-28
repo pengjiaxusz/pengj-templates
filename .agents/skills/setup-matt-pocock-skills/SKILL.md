@@ -120,4 +120,13 @@ disable-model-invocation: true
 
 告知用户配置已完成，并说明哪些工程技能现在会读取这些文件。提醒用户日后可以直接手动编辑 `docs/agents/*.md`；只有需要切换 issue tracker 或推倒重来时才需要重新运行本技能。
 
+若仓库在 GitHub 上启用 Projects V2，还可通过 `scripts/gh-issue-ops.mjs` 启用四态定型缓冲带（`Drafting → Frozen → In Progress → Done`）与自定义字段（`Domain`、`Work Type`、`Scope Lock`、`Phase`）：
+
+- `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs project-init --title "<看板标题>"`
+- `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs project-link --issue <N> --status Drafting --domain <模块> --work-type <Feature|Debt-Refactor|Meta-CI|Spike> --scope-lock <写锁> --phase <阶段>`
+- `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs project-status [--project <N>] [--issue <N>] [--status <Status>]`
+- `node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs project-field-set --issue <N> --field "<字段>" --value "<值>"`
+- 四态状态机守卫：`freeze <issue>`、`unfreeze <issue> --reason "<原因>"`、`claim <issue>`、`complete <issue> [--close]`
+- 无冲突 Frontier 与里程碑统计：`frontier --status Frozen --disjoint-scopes --max <N> --json`、`milestone-create --title "<标题>"`、`milestone-progress --json`
+
 > **模板兼容说明（`pengj-templates`）：** 若仓库的 `AGENTS.md` 包含 `<!-- PENGJ_TEMPLATE_START --> ... <!-- PENGJ_TEMPLATE_END -->` 托管块，务必将 `## Agent skills` 区块写在托管块**之外**（`<!-- PENGJ_TEMPLATE_END -->` 之后），以免在执行 `pengj-templates update` 时被模板更新覆盖。

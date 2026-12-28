@@ -29,11 +29,17 @@
   - **Ticket 正文门禁（`ticket:*` 标签）**：独立单 Issue（如 A 档）不强制 `[i/N]` 与 `## Parent`，但强制要求 `## What to build`、`## Acceptance criteria` 及至少 1 条 `- [ ]` 或 `- [x]` 任务项。
   - **具体源码文件路径硬拦截**：窄正则硬违规拦截正文中的具体源码/配置文件路径，自动豁免 URL、工具脚本调用（`gh-issue-ops.mjs`）、围栏代码块以及 `## 补充说明`/`## Further Notes`/`## 原始想法`/`## Original Idea` 节。
 - **整单核验（强门禁）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs verify-spec --spec <spec> [--draft]`。对父 Spec 与全部子工单复用完整单 Issue 校验，并额外硬校验：父 Spec 非 `Backlog` 时必含至少 1 张子单（`subs.length > 0`）；全部子单强制校验 `[i/N]`、`## Parent` 与分母 `N == subs.length` 一致；当父 Spec 挂有 Milestone 时，强制校验所有子单均已挂 Milestone（父 Spec 无 Milestone 时自动跳过）；以及完整的 3 节正文与源码路径门禁。
-- **Milestone（零配置横向阶段 / 波次容器）**：严禁用 Label 表达阶段或波次。无 Milestone 的中小型仓库零额外成本（“存在即启用”）；跨阶段或多波次大项目（如 `M0: 架构定调`、`M1: Wave 1`、`M2: Wave 2`）统一使用：
-  - 幂等创建/更新：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs ensure-milestone --title "<标题>" [--description "<说明>"] [--due-on <ISO8601>]`
+- **Milestone（零配置横向阶段 / 波次容器）**：严禁用 Label 表达阶段或波次。无 Milestone 的中小型仓库零额外成本（“存在即启用”）；跨阶段或多波次大项目（如 `M0: 架构定调`、`M1: Wave 1`、`M2: Wave 2`，每个目标建议控制在 3–5 个粗粒度里程碑）统一使用：
+  - 幂等创建/更新：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs milestone-create --title "<标题>" [--description "<说明>"] [--due-on <ISO8601>]`（兼容别名 `ensure-milestone`）
   - 批量挂载或清除：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs set-milestone --issue <n1,n2> (--milestone "<标题|编号>" | --clear)`
+  - 统计四态数量与 `Work Type` 产能占比：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs milestone-progress [--milestone "<标题|编号>"] [--project <N>] [--json]`
   - 阶段收口关闭：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs close-milestone --milestone "<标题|编号>"`
-- **前沿领活查询（确定性）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs frontier (--milestone "<标题|编号>" | --map <N> | --spec <N>)`。输出结构化 JSON，汇总总体与叶子燃尽进度，并将 open 工单分桶为 `ready`（`blocked_by == 0`、Agent 可直接认领）、`blocked`、`waiting_human`（`ready-for-human`/`needs-info`）与 `containers`（父级 `wayfinder:map`/`spec` 容器）。
+- **Projects V2 控制面与四态定型缓冲带（`Drafting → Frozen → In Progress → Done`）**：
+  - 初始化看板与通用字段（`Domain`、`Work Type`、`Scope Lock`、`Phase`）：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs project-init (--title "<标题>" | --project <N>)`
+  - 挂载工单并写入字段：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs project-link --issue <n1,n2> [--project <N>] [--status Drafting] [--domain <模块>] [--work-type <Feature|Debt-Refactor|Meta-CI|Spike>] [--scope-lock <写锁>] [--phase <阶段>]`
+  - 读写 Project V2 状态/字段：`project-status` 与 `project-field-set`
+  - 守卫式状态流转：`freeze <issue>`（`Drafting → Frozen`，硬校验验收标准与 `Scope Lock`）、`unfreeze <issue> --reason "<原因>"`（仅限 `Frozen → Drafting`）、`claim <issue>`（`Frozen → In Progress`，严禁领用 `Drafting` 或被阻塞工单）、`complete <issue> [--close]`（`In Progress → Done`，终态不可逆）。
+- **前沿领活查询（确定性 & 无冲突并发）**：`node .agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs frontier (--milestone "<标题|编号>" | --map <N> | --spec <N> | --project <N>) [--status Frozen] [--disjoint-scopes] [--max <N>] [--json]`。输出结构化 JSON，汇总总体与叶子燃尽进度、分桶列表（`ready`、`blocked`、`waiting_human`、`containers`），并在指定 `--disjoint-scopes` / `--status` / `--max` 时输出按 `Scope Lock` 贪心选出的无冲突并行 `selected` 列表（含 `number`、`title`、`status`、`domain`、`workType`、`scopeLock`、`milestone`、`url`）。
 - **统计未关闭的阻塞者数量**：`gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`（仅统计 open 阻塞者；为 0 表示可开工）。
 - **评论 issue**：`gh issue comment <number> --body "..."`
 - **关闭 issue**：先用 `gh issue comment <number> --body "..."` 发说明，再执行 `gh issue close <number>`。对于已关闭的 issue，`gh issue close --comment` 会丢弃评论并仍返回 0。

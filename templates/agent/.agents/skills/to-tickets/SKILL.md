@@ -51,6 +51,11 @@ Give each ticket its **blocking edges**: the other tickets that must complete be
 
 **Title convention**: every ticket MUST use `<type>(<scope>): [i/N] <end-to-end behavior>` where `<type>` is one of `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore` and `<scope>` is a concise lower-case module name (follow `.pengj-templates/gate.toml` `commit.scopes` only if the project explicitly pins a whitelist). Never leak internal grilling question numbers (e.g., `Q1, Q2`) into titles.
 
+**Scope Lock, coarse-grained Milestones, and `Drafting` initial state (Projects V2)**:
+- **Scope Lock annotation**: Every ticket intended for concurrent dispatch must declare a `Scope Lock` (via the GitHub Projects V2 `Scope Lock` field or a `Scope Lock: <module/dir>` line in the body) identifying the smallest write boundary it touches (for example `crates/core` or `crates/cli, crates/gate`). Sibling tickets targeting disjoint scopes can run in parallel via `gh-issue-ops.mjs frontier --status Frozen --disjoint-scopes --max <N> --json`; overlapping or nested scopes are automatically serialized.
+- **Coarse-grained Milestone ownership**: Group tickets into coarse-grained Milestones (typically 3–5 Milestones per major initiative) using `gh-issue-ops.mjs milestone-create` and `set-milestone`, and annotate `Work Type` (`Feature` / `Debt-Refactor` / `Meta-CI` / `Spike`) so `milestone-progress --json` tracks 80/20 feature-to-maintenance capacity ratios.
+- **`Drafting` initial state & Freeze Buffer**: When a GitHub Project V2 board is enabled, newly created tickets start in **`Drafting`** (`project-link --status Drafting`) rather than directly entering execution. Only after acceptance criteria and `Scope Lock` are verified should a ticket be promoted via `gh-issue-ops.mjs freeze <issue>` (`Drafting → Frozen`), after which implementers claim it via `claim <issue>` (`Frozen → In Progress`).
+
 **Wide refactors are the exception to vertical slicing.** A **wide refactor** is one mechanical change (rename a column, retype a shared symbol) whose **blast radius** fans across the whole codebase, so a single edit breaks thousands of call sites at once and no vertical slice can land green. Don't force it into a tracer bullet; sequence it as **expand–contract**. First expand: add the new form beside the old so nothing breaks. Then migrate the call sites over in batches sized by blast radius (per package, per directory), each batch its own ticket blocked by the expand, keeping CI green batch to batch because the old form still exists. Finally contract: delete the old form once no caller remains, in a ticket blocked by every migrate batch. When even the batches can't stay green alone, keep the sequence but let them share an integration branch that all block a final integrate-and-verify ticket; green is promised only there.
 
 ### 4. Quiz the user (or Reverse Check-in under `/go`)
@@ -160,6 +165,11 @@ issue tracker 与标签词汇表应当已经提供给你；如果没有，请提
 为每张工单标出其**阻塞边（blocking edges）**：在它开工前必须先完成的其他工单。没有阻塞项的工单可以立即开工。
 
 **标题规范**：每张工单必须采用 `<type>(<scope>): [i/N] <端到端行为标题>`，其中 `<type>` 取 `feat|fix|refactor|perf|test|docs|chore` 之一，`<scope>` 写简洁小写模块名（仅当 `.pengj-templates/gate.toml` 显式收紧 `commit.scopes` 白名单时按白名单填写）。**严禁**把 `Q1, Q2` 等内部追问编号写进标题。
+
+**`Scope Lock` 标注、粗粒度里程碑归属与 `Drafting` 初始态（Projects V2）**：
+- **`Scope Lock` 标注规范**：每张面向并发派发的工单都应显式声明写锁边界 `Scope Lock`（通过 GitHub Projects V2 的 `Scope Lock` 字段，或在正文中标注 `Scope Lock: <模块/目录>`，如 `crates/core` 或 `crates/cli, crates/gate`）。彼此无交集（含无父子路径包含关系）的工单可通过 `gh-issue-ops.mjs frontier --status Frozen --disjoint-scopes --max <N> --json` 无冲突并行派发；存在写锁重叠的工单会自动互斥串行。
+- **粗粒度里程碑归属原则**：每个阶段性目标控制在 **3–5 个**粗粒度 Milestone 内（使用 `gh-issue-ops.mjs milestone-create` 与 `set-milestone` 归属），并标注 `Work Type`（`Feature` / `Debt-Refactor` / `Meta-CI` / `Spike`），配合 `milestone-progress --json` 持续观测 80/20 特性与维护产能配比。
+- **`Drafting` 初始态与定型缓冲带**：启用 GitHub Projects V2 时，新建工单统一落入 **`Drafting`** 初始态（`project-link --status Drafting`），禁止绕过定型直接领用施工；待验收标准与 `Scope Lock` 就绪后，经 `gh-issue-ops.mjs freeze <issue>` 推进至 `Frozen`，再由执行者通过 `claim <issue>` 领用进入 `In Progress`。
 
 **大范围重构（Wide refactors）是垂直切片的例外。** **大范围重构**是指某个机械性改动（重命名列名、修改共享符号类型），其**爆炸半径**波及整个代码库，导致改一处就会打断成千上万个调用点，没有任何单个垂直切片能绿灯落地。不要硬把它塞进曳光弹；改用**扩展—收缩（expand–contract）**序列安排：先**扩展**：在旧形式旁边新增新形式，保证现有代码不坏；接着按爆炸半径分批迁移调用点（按包或按目录），每批各自建一张被扩展工单阻塞的工单，由于旧形式仍在，每批都能让 CI 保持绿灯；最后**收缩**：当不再有旧形式调用方时，在被所有迁移批次阻塞的工单里删掉旧形式。如果连分批都无法单独保持绿灯，仍保留此序列，但让它们共享同一条集成分支，并共同阻塞最后一张集成与验证工单，只在终点保证全绿。
 
