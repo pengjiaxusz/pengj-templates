@@ -89,6 +89,7 @@ Avoid ambiguous "real machine" wording; strictly distinguish **Cloud Desktop Liv
   2. **No `#alt` or Tables on Video Attachments**: `gh --attach` accepts `#alt` for images (`--attach shot.webp#caption`), but **rejects `#alt` on video files** (`cannot set alt text on video`). Pass videos bare (`--attach demo.mp4`) on their own line without `![...](demo.mp4)` and never embed videos inside Markdown tables.
   3. **Lavapipe Render Settle Time**: Under Lavapipe CPU rasterization, wait for frame convergence (3–6s or `wait_stable` / `burst-shot` `changed_from_prev`) after launch or resize before capturing final visuals.
   4. **Idempotent `shutdown`**: Treat HTTP `404` on `shutdown` as already cleanly closed.
+  5. **Cold-State Real-Input Page Switching & 3D Viewport Baseline**: In cloud `live-desktop` acceptance, drive multi-round cross-page navigation clicks directly with real input **before** triggering any screenshot/readback sync pipeline, so in-flight GPU sync or buffer race crashes (`SIGSEGV`) are reliably surfaced. Combine pixel sampling (transparent full-bleed titlebar matching viewport sky RGB and reverting to opaque surface on settings pages), bounding-box clearance assertions (banner-to-toolbar and drawer-to-Gizmo/scale-bar zero overlap), and A11y tree locale sync checks (zero internal codenames). For 3D viewports, verify upright Vulkan Y-flip orientation, intuitive vertical orbit drag synchronized with the orientation Gizmo, and real CSM shadow resolution scaling per tier (e.g., `1024/2048/4096px`, no `0px` degradation).
 
 ## 8. Capture-as-QA 6-Point Veto Gate, Auto Defect Triage & `visual-boards` Delegation
 
@@ -187,6 +188,7 @@ Treat every screenshot and recording capture as a quality gate—**never blind-u
   2. **`gh --attach` 视频严禁带 `#alt` 或进表格**：图片支持 `--attach a.webp#说明`，但视频（`.mp4`/`.mov`/`.webm`）带 `#alt` 会报错 `cannot set alt text on video`；视频须裸传 `--attach demo.mp4` 且裸链接独占一行，正文不用 `![...](demo.mp4)` 语法，且严禁嵌入 Markdown 表格。
   3. **Lavapipe 软光栅收敛等待**：在 Lavapipe 软光栅下启动程序或缩放窗口后，预留 3–6 秒（或配合 `wait_stable` / `burst-shot` 观察 `changed_from_prev`）再抓成品图，避免截到未绘制完的过渡帧。
   4. **`shutdown` 幂等容忍 `404`**：若会话已因空闲超时自动退出并清理握手文件，`shutdown` 返回 `404` 视为已安全关闭，不判失败。
+  5. **冷状态直点跨页与 3D 视口严苛断言**：云端 `live-desktop` 实机验收必须在**未预先触发截屏/回读同步管线**的冷状态下，直接用真实输入连续多轮点击跨页导航，以稳定捕获帧内 GPU 同步/缓冲竞争崩溃（`SIGSEGV`）；同时结合像素采样验证全出血标题栏真透明融合（与视口天空 RGB 一致，切回设置页恢复不透明底色）、边界框几何断言验证零叠压/零遮挡（更新横幅→工具条、抽屉→Gizmo/比例尺净空）及 A11y 树多语种同步（零内部代号）。涉及 3D 视口时，须实测验证 Vulkan 坐标系 Y 翻转朝向正确、垂直轨道拖拽符合直觉且与方向 Gizmo 同步、CSM 阴影分辨率按档位（如 `1024/2048/4096px`）真实生效无 `0px` 退化。
 
 ## 8. 采图即 QA 6 项一票否决门禁、自动缺陷分流与 `visual-boards` 画廊委派
 
