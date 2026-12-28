@@ -8,26 +8,38 @@ import { fileURLToPath } from "node:url";
 
 import {
   DEFAULT_PRIVATE_REPO_KEYWORDS,
+  PROJECT_V2_CUSTOM_FIELDS,
+  PROJECT_V2_STATUSES,
+  PROJECT_V2_WORK_TYPES,
   assembleTicketBody,
   buildCreateTicketInput,
   computeFrontier,
+  computeMilestoneProgress,
+  extractMetadataFromBody,
   formatAcceptanceCriteria,
+  hasClearAcceptanceCriteria,
   loadPrivateRepoKeywords,
   matchMilestoneRef,
   normalizeMilestone,
+  normalizeProjectStatus,
+  normalizeWorkType,
   parseArgs,
   parseNumberList,
+  parseScopeLockTokens,
   preflightCreateIssue,
   resolveEffectiveMilestoneNumber,
   resolveLabelsFlag,
   resolveSpecIdFlag,
   resolveTicketLabels,
+  scopesConflict,
+  selectDisjointScopeFrontier,
   extractClosingIssueNumbersFromPr,
   formatUnknownCommandError,
   matchBranchesForIssueNumbers,
   validateCommandFlags,
   validateIssueRecord,
   validateSpecBundle,
+  validateStateTransition,
 } from "../../templates/agent/.agents/skills/setup-matt-pocock-skills/scripts/gh-issue-ops.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -1247,4 +1259,465 @@ test("Milestone and frontier commands validate allowed flags and reject unknown 
     /Unknown flag/
   );
 });
+
+test("Projects V2 schema constants and normalizers enforce 4-state Status and Work Type vocabulary", () => {
+  assert.deepEqual(PROJECT_V2_STATUSES, ["Drafting", "Frozen", "In Progress", "Done"]);
+  assert.deepEqual(PROJECT_V2_WORK_TYPES, ["Feature", "Debt-Refactor", "Meta-CI", "Spike"]);
+  assert.deepEqual(
+    PROJECT_V2_CUSTOM_FIELDS.map((f) => f.name),
+    ["Domain", "Work Type", "Scope Lock", "Phase"]
+  );
+
+  assert.equal(normalizeProjectStatus("drafting"), "Drafting");
+  assert.equal(normalizeProjectStatus("FROZEN"), "Frozen");
+  assert.equal(normalizeProjectStatus("in_progress"), "In Progress");
+  assert.equal(normalizeProjectStatus("In-Progress"), "In Progress");
+  assert.equal(normalizeProjectStatus("done"), "Done");
+  assert.equal(normalizeProjectStatus("Todo"), null);
+
+  assert.equal(normalizeWorkType("feature"), "Feature");
+  assert.equal(normalizeWorkType("debt-refactor"), "Debt-Refactor");
+  assert.equal(normalizeWorkType("meta-ci"), "Meta-CI");
+  assert.equal(normalizeWorkType("spike"), "Spike");
+  assert.equal(normalizeWorkType("unknown"), null);
+});
+
+test("Four-state freeze buffer guards enforce Drafting -> Frozen -> In Progress -> Done transitions", () => {
+  const validBody = [
+    "## What to build",
+    "",
+    "Add conflict-free frontier selection.",
+    "",
+    "- **Scope Lock**: `crates/core`",
+    "",
+    "## Acceptance criteria",
+    "",
+    "- [ ] Unit tests cover disjoint scope selection",
+  ].join("\n");
+
+  const bodyWithoutCriteria = "## What to build\n\nSome work.\n\nScope Lock: crates/core";
+  const bodyWithoutScope = "## What to build\n\nSome work.\n\n## Acceptance criteria\n\n- [ ] Works";
+
+  // freeze: Drafting -> Frozen succeeds with criteria + Scope Lock
+  const freezeOk = validateStateTransition({
+    action: "freeze",
+    currentStatus: "Drafting",
+    body: validBody,
+  });
+  assert.equal(freezeOk.ok, true);
+  assert.equal(freezeOk.from, "Drafting");
+  assert.equal(freezeOk.to, "Frozen");
+
+  // freeze: rejects missing acceptance criteria or Scope Lock
+  const freezeNoCriteria = validateStateTransition({
+    action: "freeze",
+    currentStatus: "Drafting",
+    body: bodyWithoutCriteria,
+  });
+  assert.equal(freezeNoCriteria.ok, false);
+  assert.ok(freezeNoCriteria.violations.some((v) => /acceptance criteria/i.test(v)));
+
+  const freezeNoScope = validateStateTransition({
+    action: "freeze",
+    currentStatus: "Drafting",
+    body: bodyWithoutScope,
+  });
+  assert.equal(freezeNoScope.ok, false);
+  assert.ok(freezeNoScope.violations.some((v) => /Scope Lock/i.test(v)));
+
+  // freeze: explicit scopeLock argument satisfies Scope Lock check
+  const freezeWithArgScope = validateStateTransition({
+    action: "freeze",
+    currentStatus: "Drafting",
+    body: bodyWithoutScope,
+    scopeLock: "crates/cli",
+  });
+  assert.equal(freezeWithArgScope.ok, true);
+
+  // claim: FORBIDS Drafting -> In Progress
+  const claimDrafting = validateStateTransition({
+    action: "claim",
+    currentStatus: "Drafting",
+    body: validBody,
+  });
+  assert.equal(claimDrafting.ok, false);
+  assert.ok(claimDrafting.violations.some((v) => /Drafting/i.test(v) && /freeze/i.test(v)));
+
+  // claim: FORBIDS claiming blocked issue
+  const claimBlocked = validateStateTransition({
+    action: "claim",
+    currentStatus: "Frozen",
+    blockedByOpen: 2,
+  });
+  assert.equal(claimBlocked.ok, false);
+  assert.ok(claimBlocked.violations.some((v) => /blocked by 2/i.test(v)));
+
+  // claim: Frozen -> In Progress succeeds when unblocked
+  const claimOk = validateStateTransition({
+    action: "claim",
+    currentStatus: "Frozen",
+    blockedByOpen: 0,
+  });
+  assert.equal(claimOk.ok, true);
+  assert.equal(claimOk.to, "In Progress");
+
+  // unfreeze: requires explicit --reason and only allowed from Frozen
+  const unfreezeNoReason = validateStateTransition({
+    action: "unfreeze",
+    currentStatus: "Frozen",
+    reason: "",
+  });
+  assert.equal(unfreezeNoReason.ok, false);
+  assert.ok(unfreezeNoReason.violations.some((v) => /--reason/i.test(v)));
+
+  const unfreezeOk = validateStateTransition({
+    action: "unfreeze",
+    currentStatus: "Frozen",
+    reason: "Need to revise acceptance criteria after design review",
+  });
+  assert.equal(unfreezeOk.ok, true);
+  assert.equal(unfreezeOk.to, "Drafting");
+
+  // unfreeze: FORBIDS In Progress -> Drafting
+  const unfreezeInProgress = validateStateTransition({
+    action: "unfreeze",
+    currentStatus: "In Progress",
+    reason: "Changed mind",
+  });
+  assert.equal(unfreezeInProgress.ok, false);
+  assert.ok(unfreezeInProgress.violations.some((v) => /In Progress/i.test(v)));
+
+  // complete: In Progress -> Done succeeds; Frozen/Drafting -> Done forbidden
+  assert.equal(
+    validateStateTransition({ action: "complete", currentStatus: "In Progress" }).ok,
+    true
+  );
+  assert.equal(
+    validateStateTransition({ action: "complete", currentStatus: "Frozen" }).ok,
+    false
+  );
+
+  // Done is strictly terminal and irreversible for all actions
+  for (const act of ["freeze", "unfreeze", "claim", "complete"]) {
+    const res = validateStateTransition({
+      action: act,
+      currentStatus: "Done",
+      body: validBody,
+      scopeLock: "crates/core",
+      reason: "revert",
+    });
+    assert.equal(res.ok, false, `Done must reject action "${act}"`);
+    assert.ok(res.violations.some((v) => /terminal and irreversible/i.test(v)));
+  }
+});
+
+test("parseScopeLockTokens, scopesConflict, and selectDisjointScopeFrontier greedily pick max non-conflicting Frozen set", () => {
+  assert.deepEqual(parseScopeLockTokens("./crates/core/, crates/cli; crates/core"), [
+    "crates/core",
+    "crates/cli",
+  ]);
+  assert.equal(scopesConflict("crates/core", "crates/core/src/engine.rs"), true);
+  assert.equal(scopesConflict("crates/core", "crates/core-extra"), false);
+  assert.equal(scopesConflict("*", "docs"), true);
+
+  const issues = [
+    // Wide lock covering both core and cli -> should lose to the 2 single-scope issues (#11, #12)
+    {
+      number: 10,
+      title: "refactor(workspace): wide change",
+      state: "open",
+      projectStatus: "Frozen",
+      domain: "workspace",
+      workType: "Debt-Refactor",
+      scopeLock: "crates/core, crates/cli",
+      milestone: { number: 1, title: "M1: Core" },
+      html_url: "https://github.com/org/repo/issues/10",
+      blocked_by_open: 0,
+    },
+    {
+      number: 11,
+      title: "feat(core): add parser",
+      state: "open",
+      projectStatus: "Frozen",
+      domain: "core",
+      workType: "Feature",
+      scopeLock: "crates/core",
+      milestone: { number: 1, title: "M1: Core" },
+      html_url: "https://github.com/org/repo/issues/11",
+      blocked_by_open: 0,
+    },
+    {
+      number: 12,
+      title: "feat(cli): add command",
+      state: "open",
+      projectStatus: "Frozen",
+      domain: "cli",
+      workType: "Feature",
+      scopeLock: "crates/cli",
+      milestone: { number: 1, title: "M1: Core" },
+      html_url: "https://github.com/org/repo/issues/12",
+      blocked_by_open: 0,
+    },
+    // Conflicts via nested path under crates/core
+    {
+      number: 13,
+      title: "fix(core): nested file fix",
+      state: "open",
+      projectStatus: "Frozen",
+      domain: "core",
+      workType: "Feature",
+      scopeLock: "crates/core/src/render.rs",
+      milestone: { number: 1, title: "M1: Core" },
+      html_url: "https://github.com/org/repo/issues/13",
+      blocked_by_open: 0,
+    },
+    // Blocked by open prerequisite -> must be excluded
+    {
+      number: 14,
+      title: "feat(mcp): blocked work",
+      state: "open",
+      projectStatus: "Frozen",
+      domain: "mcp",
+      workType: "Feature",
+      scopeLock: "crates/mcp",
+      html_url: "https://github.com/org/repo/issues/14",
+      blocked_by_open: 1,
+    },
+    // Still Drafting -> excluded when filtering --status Frozen
+    {
+      number: 15,
+      title: "feat(gate): still drafting",
+      state: "open",
+      projectStatus: "Drafting",
+      domain: "gate",
+      workType: "Feature",
+      scopeLock: "crates/gate",
+      html_url: "https://github.com/org/repo/issues/15",
+      blocked_by_open: 0,
+    },
+    // Missing Scope Lock -> excluded under --disjoint-scopes
+    {
+      number: 16,
+      title: "chore(ci): no scope lock",
+      state: "open",
+      projectStatus: "Frozen",
+      domain: "ci",
+      workType: "Meta-CI",
+      scopeLock: "",
+      html_url: "https://github.com/org/repo/issues/16",
+      blocked_by_open: 0,
+    },
+    // Independent third non-conflicting issue (with metadata extracted from body)
+    {
+      number: 17,
+      title: "chore(ci): update workflow",
+      state: "open",
+      projectStatus: "Frozen",
+      body: "Domain: ci\nWork Type: Meta-CI\nScope Lock: .github/workflows",
+      milestone: { number: 2, title: "M2: Ops" },
+      html_url: "https://github.com/org/repo/issues/17",
+      blocked_by_open: 0,
+    },
+  ];
+
+  const selected = selectDisjointScopeFrontier(issues, {
+    status: "Frozen",
+    disjointScopes: true,
+  });
+  assert.deepEqual(
+    selected.map((i) => i.number),
+    [11, 12, 17]
+  );
+  assert.deepEqual(selected[0], {
+    number: 11,
+    title: "feat(core): add parser",
+    status: "Frozen",
+    domain: "core",
+    workType: "Feature",
+    scopeLock: "crates/core",
+    milestone: { number: 1, title: "M1: Core" },
+    url: "https://github.com/org/repo/issues/11",
+  });
+  assert.equal(selected[2].domain, "ci");
+  assert.equal(selected[2].workType, "Meta-CI");
+  assert.equal(selected[2].scopeLock, ".github/workflows");
+
+  // Respects --max limit
+  const capped = selectDisjointScopeFrontier(issues, {
+    status: "Frozen",
+    disjointScopes: true,
+    max: 2,
+  });
+  assert.deepEqual(
+    capped.map((i) => i.number),
+    [11, 12]
+  );
+});
+
+test("computeMilestoneProgress tallies 4-state status counts and Work Type capacity ratios", () => {
+  const milestones = [
+    { number: 1, title: "M1: Core", state: "open", html_url: "https://github.com/org/repo/milestone/1" },
+    { number: 2, title: "M2: Polish", state: "open", html_url: "https://github.com/org/repo/milestone/2" },
+  ];
+  const issues = [
+    { number: 1, state: "closed", projectStatus: "Done", workType: "Feature", milestone: { number: 1 } },
+    { number: 2, state: "open", projectStatus: "In Progress", workType: "Feature", milestone: { number: 1 } },
+    { number: 3, state: "open", projectStatus: "Frozen", workType: "Feature", milestone: { number: 1 } },
+    { number: 4, state: "open", projectStatus: "Drafting", workType: "Feature", milestone: { number: 1 } },
+    { number: 5, state: "closed", workType: "Debt-Refactor", milestone: { number: 1 } },
+    { number: 6, state: "open", projectStatus: "Frozen", workType: "Meta-CI", milestone: { number: 2 } },
+    { number: 7, state: "open", projectStatus: "Drafting", workType: "Spike", milestone: { number: 2 } },
+    // PR must be ignored
+    { number: 99, state: "open", pull_request: { url: "x" }, milestone: { number: 1 } },
+  ];
+
+  const report = computeMilestoneProgress(milestones, issues);
+  assert.equal(report.summary.milestone_count, 2);
+  assert.equal(report.summary.total_issues, 7);
+  assert.deepEqual(report.milestones[0].status_counts, {
+    Drafting: 1,
+    Frozen: 1,
+    "In Progress": 1,
+    Done: 2,
+    Unassigned: 0,
+  });
+  assert.equal(report.milestones[0].percent_completed, 40);
+  // 4 Feature (80%) + 1 Debt-Refactor (20%)
+  assert.equal(report.milestones[0].work_type_ratios.Feature, 80);
+  assert.equal(report.milestones[0].work_type_ratios["Debt-Refactor"], 20);
+  assert.equal(report.milestones[0].capacity_split.feature_percent, 80);
+  assert.equal(report.milestones[0].capacity_split.maintenance_percent, 20);
+
+  assert.equal(report.milestones[1].work_type_ratios["Meta-CI"], 50);
+  assert.equal(report.milestones[1].work_type_ratios.Spike, 50);
+});
+
+test("CLI arg parser and flag validator support Projects V2, state transitions, disjoint frontier, and milestones", () => {
+  const parsedFreeze = parseArgs([
+    "node",
+    "gh-issue-ops.mjs",
+    "freeze",
+    "42",
+    "--scope-lock",
+    "crates/core",
+    "--json",
+  ]);
+  assert.equal(parsedFreeze.cmd, "freeze");
+  assert.deepEqual(parsedFreeze.positionals, ["42"]);
+  assert.equal(parsedFreeze.flags["scope-lock"], "crates/core");
+  assert.equal(parsedFreeze.flags.json, true);
+
+  const parsedFrontier = parseArgs([
+    "node",
+    "gh-issue-ops.mjs",
+    "frontier",
+    "--status",
+    "Frozen",
+    "--disjoint-scopes",
+    "--max",
+    "4",
+    "--json",
+  ]);
+  assert.equal(parsedFrontier.cmd, "frontier");
+  assert.equal(parsedFrontier.flags.status, "Frozen");
+  assert.equal(parsedFrontier.flags["disjoint-scopes"], true);
+  assert.equal(parsedFrontier.flags.max, "4");
+  assert.equal(parsedFrontier.flags.json, true);
+
+  assert.doesNotThrow(() =>
+    validateCommandFlags("project-init", { title: "Delivery Board", repo: "org/repo", json: true })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("project-link", {
+      project: "3",
+      issue: "10,11",
+      status: "Drafting",
+      domain: "core",
+      "work-type": "Feature",
+      "scope-lock": "crates/core",
+      phase: "M1",
+    })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("project-status", { project: "3", issue: "10", status: "Frozen" })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("project-field-set", {
+      project: "3",
+      issue: "10",
+      field: "Scope Lock",
+      value: "crates/core",
+    })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("freeze", { issue: "10", "scope-lock": "crates/core" })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("unfreeze", { issue: "10", reason: "Re-scoping" })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("claim", { issue: "10", assignee: "@me" })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("complete", { issue: "10", close: true })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("milestone-create", { title: "M1: Core", json: true })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("milestone-progress", { milestone: "M1: Core", json: true })
+  );
+  assert.doesNotThrow(() =>
+    validateCommandFlags("frontier", {
+      status: "Frozen",
+      "disjoint-scopes": true,
+      max: "3",
+      json: true,
+    })
+  );
+  assert.throws(() => validateCommandFlags("freeze", { bogus: "1" }), /Unknown flag/);
+  assert.throws(() => validateCommandFlags("project-init", { bogus: "1" }), /Unknown flag/);
+
+  const helpOut = execFileSync(process.execPath, [TEMPLATE_SCRIPT, "--help"], { encoding: "utf8" });
+  for (const token of [
+    "project-init",
+    "project-link",
+    "project-status",
+    "project-field-set",
+    "freeze",
+    "unfreeze",
+    "claim",
+    "complete",
+    "milestone-create",
+    "milestone-progress",
+    "--disjoint-scopes",
+  ]) {
+    assert.ok(helpOut.includes(token), `--help output should mention "${token}"`);
+  }
+});
+
+test("extractMetadataFromBody and hasClearAcceptanceCriteria handle EN and ZH sections without code fences", () => {
+  const body = [
+    "```md",
+    "Scope Lock: ignored/inside/fence",
+    "```",
+    "- **Domain**: renderer",
+    "- **Work Type**: Debt-Refactor",
+    "- **Scope Lock**: crates/render",
+    "- **Phase**: M1",
+    "",
+    "## \u9a8c\u6536\u6807\u51c6",
+    "",
+    "- [ ] passes tests",
+  ].join("\n");
+
+  assert.deepEqual(extractMetadataFromBody(body), {
+    domain: "renderer",
+    workType: "Debt-Refactor",
+    scopeLock: "crates/render",
+    phase: "M1",
+  });
+  assert.equal(hasClearAcceptanceCriteria(body), true);
+});
+
 

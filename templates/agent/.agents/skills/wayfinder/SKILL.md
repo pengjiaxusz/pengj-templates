@@ -133,6 +133,17 @@ User invokes with a map (URL or number). A ticket is **optional**: without one, 
 
 The user may run unblocked tickets in parallel, so expect other sessions to be editing the tracker concurrently.
 
+## Four-State Freeze Buffer & Projects V2 Control Plane
+
+When the repository uses a GitHub Projects V2 board (`gh-issue-ops.mjs project-init`), decision and implementation tickets follow a strict four-state freeze buffer (`Drafting → Frozen → In Progress → Done`) with deterministic state guards:
+
+- **Initialize & link**: `project-init --title "<Board>"` provisions the 4-state `Status` field (`Drafting`, `Frozen`, `In Progress`, `Done`) and custom fields (`Domain`, `Work Type`, `Scope Lock`, `Phase`); `project-link --issue <N> --status Drafting --domain <d> --work-type <Feature|Debt-Refactor|Meta-CI|Spike> --scope-lock <scope> --phase <p>` attaches issues in `Drafting`.
+- **Freeze (`Drafting → Frozen`)**: `gh-issue-ops.mjs freeze <issue>` validates that the issue is in `Drafting`, has clear acceptance criteria (`## Acceptance criteria` checklist), and declares a `Scope Lock` before freezing it for dispatch.
+- **Unfreeze (`Frozen → Drafting`)**: `gh-issue-ops.mjs unfreeze <issue> --reason "<why>"` is allowed only before an issue enters `In Progress`.
+- **Claim (`Frozen → In Progress`)**: `gh-issue-ops.mjs claim <issue>` strictly rejects `Drafting` drafts and blocked issues, assigns the issue, and moves it to `In Progress`.
+- **Complete (`In Progress → Done`)**: `gh-issue-ops.mjs complete <issue> [--close]` transitions to the irreversible terminal `Done` state.
+- **Disjoint-scope Frontier & Milestone Progress**: use `gh-issue-ops.mjs frontier --status Frozen --disjoint-scopes --max <N> --json` to pull the maximum conflict-free parallel batch, and `gh-issue-ops.mjs milestone-progress --json` to track per-milestone 4-state counts and `Work Type` ratios.
+
 ## /go Non-Stop Relay Override Contract
 
 All HITL, charting-stop, and one-ticket-per-session rules above remain strictly active for manual `/wayfinder` invocations. When invoked under **`go` (Tier C)**, the following **4 stop points are automatically lifted**:
@@ -269,6 +280,17 @@ Wayfinder 默认是**规划**：每张工单解决一个决策；当道路彻底
 5. 补建新浮现的工单（先建工单再连阻塞边；子工单自动继承地图的 Milestone）；把因为这次答案而变得清晰可拆的迷雾毕业成工单，并从 **Not yet specified** 中清掉已毕业的区块，使其只作为新工单存在。如果答案揭示某张工单（本张或另一张）已经超出终点，**将它划出范围**，不要在路线上硬解。如果该决策使地图的其他部分失效，同步更新或删除对应工单。当迷雾清零且所有子工单关闭时，关闭地图并用 `gh-issue-ops.mjs close-milestone` 收口阶段 Milestone，再交接至实现波次。
 
 用户可能会并行推进互不阻塞的工单，因此要预料到同一时间可能有其他会话也在并发修改 tracker。
+
+## 四态定型缓冲带与 Projects V2 控制面
+
+当仓库启用 GitHub Projects V2 看板（`gh-issue-ops.mjs project-init`）时，决策与实现工单统一遵循四态定型缓冲带（`Drafting → Frozen → In Progress → Done`）与确定性状态机守卫：
+
+- **初始化与挂载**：`project-init --title "<看板名>"` 幂等初始化 4 态 `Status`（`Drafting`、`Frozen`、`In Progress`、`Done`）与通用字段（`Domain`、`Work Type`、`Scope Lock`、`Phase`）；`project-link --issue <N> --status Drafting --domain <d> --work-type <Feature|Debt-Refactor|Meta-CI|Spike> --scope-lock <scope> --phase <p>` 将工单以 `Drafting` 初始态挂载入板。
+- **定型冻结（`Drafting → Frozen`）**：`gh-issue-ops.mjs freeze <issue>` 校验工单处于 `Drafting`、具备清晰验收标准（`## Acceptance criteria` / `## 验收标准` 清单项）与 `Scope Lock` 声明后推进至 `Frozen`。
+- **解冻回退（`Frozen → Drafting`）**：`gh-issue-ops.mjs unfreeze <issue> --reason "<原因>"` 仅允许在进入 `In Progress` 之前回退，且必须记录原因。
+- **认领开工（`Frozen → In Progress`）**：`gh-issue-ops.mjs claim <issue>` 严禁直接领用未定型的 `Drafting` 草稿或存在未关闭阻塞者的工单，校验通过后自动指派并推进至 `In Progress`。
+- **终态收口（`In Progress → Done`）**：`gh-issue-ops.mjs complete <issue> [--close]` 推进至不可逆终态 `Done`。
+- **无冲突并发 Frontier 与里程碑统计**：使用 `gh-issue-ops.mjs frontier --status Frozen --disjoint-scopes --max <N> --json` 拉取按 `Scope Lock` 互斥贪心选出的最大可并行集合，配合 `gh-issue-ops.mjs milestone-progress --json` 观测各粗粒度里程碑的四态分布与 `Work Type` 占比。
 
 ## /go 全自动接力覆写契约
 

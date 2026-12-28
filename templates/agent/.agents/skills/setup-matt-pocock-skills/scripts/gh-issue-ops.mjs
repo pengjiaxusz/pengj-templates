@@ -64,6 +64,31 @@ const SCOPE_PATTERN = "[a-z0-9][a-z0-9,._/-]*";
 const INTERNAL_QUESTION_RE = /\bQ\d+\b/i;
 export const ASSIGNEE_REQUIRED_STATUSES = new Set(["in progress", "in review", "done"]);
 
+export const PROJECT_V2_STATUSES = ["Drafting", "Frozen", "In Progress", "Done"];
+
+export const PROJECT_V2_STATUS_OPTIONS = [
+  { name: "Drafting", color: "GRAY", description: "Drafting and scoping" },
+  { name: "Frozen", color: "BLUE", description: "Frozen and ready to claim" },
+  { name: "In Progress", color: "YELLOW", description: "Actively being implemented" },
+  { name: "Done", color: "GREEN", description: "Completed" },
+];
+
+export const PROJECT_V2_WORK_TYPES = ["Feature", "Debt-Refactor", "Meta-CI", "Spike"];
+
+export const PROJECT_V2_WORK_TYPE_OPTIONS = [
+  { name: "Feature", color: "GREEN", description: "New capability or user-facing feature" },
+  { name: "Debt-Refactor", color: "ORANGE", description: "Technical debt reduction or refactoring" },
+  { name: "Meta-CI", color: "PURPLE", description: "Build, CI, tooling, or workflow automation" },
+  { name: "Spike", color: "PINK", description: "Time-boxed exploration or prototype" },
+];
+
+export const PROJECT_V2_CUSTOM_FIELDS = [
+  { name: "Domain", dataType: "TEXT" },
+  { name: "Work Type", dataType: "SINGLE_SELECT", options: PROJECT_V2_WORK_TYPE_OPTIONS },
+  { name: "Scope Lock", dataType: "TEXT" },
+  { name: "Phase", dataType: "TEXT" },
+];
+
 // Chinese section titles are encoded via \uXXXX escapes so the script contains zero literal Han characters.
 const SPEC_REQUIRED_SECTIONS = [
   { key: "problem", en: "Problem Statement", zh: "\u95ee\u9898\u9648\u8ff0" },
@@ -658,6 +683,482 @@ export function computeFrontier(issues = [], { scope = null } = {}) {
   };
 }
 
+export function normalizeProjectStatus(raw) {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const norm = raw.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  if (!norm) return null;
+  if (norm === "drafting") return "Drafting";
+  if (norm === "frozen") return "Frozen";
+  if (norm === "in progress") return "In Progress";
+  if (norm === "done") return "Done";
+  return null;
+}
+
+export function normalizeWorkType(raw) {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const norm = raw.trim().toLowerCase().replace(/[\s_]+/g, "-");
+  if (!norm) return null;
+  if (norm === "feature") return "Feature";
+  if (norm === "debt-refactor" || norm === "debt" || norm === "refactor") return "Debt-Refactor";
+  if (norm === "meta-ci" || norm === "meta" || norm === "ci") return "Meta-CI";
+  if (norm === "spike") return "Spike";
+  return null;
+}
+
+export function extractMetadataFromBody(body) {
+  const result = {
+    domain: null,
+    workType: null,
+    scopeLock: null,
+    phase: null,
+  };
+  if (typeof body !== "string" || !body.trim()) {
+    return result;
+  }
+  const { preamble, sections } = parseMarkdownSections(body);
+  const allNonFenceLines = [...preamble];
+  for (const sec of sections) {
+    allNonFenceLines.push(...sec.nonFenceLines);
+    const headingNorm = sec.heading.toLowerCase();
+    const content = sec.nonFenceLines
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .join(", ")
+      .replace(/^[-*]\s+/, "")
+      .trim();
+    if (!content) continue;
+    if (headingNorm === "scope lock" && !result.scopeLock) {
+      result.scopeLock = content;
+    } else if (headingNorm === "domain" && !result.domain) {
+      result.domain = content;
+    } else if (headingNorm === "work type" && !result.workType) {
+      result.workType = normalizeWorkType(content) || content;
+    } else if (headingNorm === "phase" && !result.phase) {
+      result.phase = content;
+    }
+  }
+
+  for (const rawLine of allNonFenceLines) {
+    const line = rawLine.trim().replace(/^[-*]\s+/, "");
+    const kv = line.match(/^(?:\*\*)?(Scope Lock|Domain|Work Type|Phase)(?:\*\*)?\s*[:\uff1a]\s*(.+?)\s*$/i);
+    if (!kv) continue;
+    const key = kv[1].toLowerCase();
+    const val = kv[2].replace(/^`|`$/g, "").trim();
+    if (!val) continue;
+    if (key === "scope lock" && !result.scopeLock) {
+      result.scopeLock = val;
+    } else if (key === "domain" && !result.domain) {
+      result.domain = val;
+    } else if (key === "work type" && !result.workType) {
+      result.workType = normalizeWorkType(val) || val;
+    } else if (key === "phase" && !result.phase) {
+      result.phase = val;
+    }
+  }
+  return result;
+}
+
+export function hasClearAcceptanceCriteria(body) {
+  if (typeof body !== "string" || !body.trim()) {
+    return false;
+  }
+  const { sections } = parseMarkdownSections(body);
+  const acceptanceRule = { en: "Acceptance criteria", zh: "\u9a8c\u6536\u6807\u51c6" };
+  const matched = sections.find((s) => matchesBilingualHeading(s.heading, acceptanceRule));
+  if (!matched) {
+    return false;
+  }
+  return CHECKLIST_ITEM_RE.test(matched.nonFenceLines.join("\n"));
+}
+
+export function validateStateTransition({
+  action,
+  currentStatus,
+  body = "",
+  scopeLock = "",
+  reason = "",
+  blockedByOpen = 0,
+} = {}) {
+  const act = String(action || "").trim().toLowerCase();
+  const from = normalizeProjectStatus(currentStatus) || (typeof currentStatus === "string" && currentStatus.trim() ? currentStatus.trim() : null);
+  const violations = [];
+
+  const targetByAction = {
+    freeze: "Frozen",
+    unfreeze: "Drafting",
+    claim: "In Progress",
+    complete: "Done",
+  };
+  const to = targetByAction[act] || null;
+
+  if (!to) {
+    violations.push(`Unknown state transition action "${action}"`);
+    return { ok: false, from, to: null, violations };
+  }
+
+  if (from === "Done") {
+    violations.push(`Status "Done" is terminal and irreversible; cannot run "${act}"`);
+    return { ok: false, from, to, violations };
+  }
+
+  if (act === "freeze") {
+    if (from !== "Drafting") {
+      violations.push(
+        `Cannot freeze issue in status "${from || "unset"}"; issue must be in "Drafting" status`
+      );
+    }
+    if (!hasClearAcceptanceCriteria(body)) {
+      violations.push(
+        'Cannot freeze issue without clear acceptance criteria (requires "## Acceptance criteria" with at least one "- [ ] ..." checklist item)'
+      );
+    }
+    const bodyMeta = extractMetadataFromBody(body);
+    const effectiveScopeLock = String(scopeLock || bodyMeta.scopeLock || "").trim();
+    if (!effectiveScopeLock) {
+      violations.push(
+        'Cannot freeze issue without a Scope Lock declaration (set Project V2 "Scope Lock" field, pass --scope-lock, or declare "Scope Lock: <scope>" in body)'
+      );
+    }
+  } else if (act === "unfreeze") {
+    if (from === "In Progress") {
+      violations.push('Cannot unfreeze issue after it has entered "In Progress"');
+    } else if (from !== "Frozen") {
+      violations.push(
+        `Cannot unfreeze issue in status "${from || "unset"}"; issue must be in "Frozen" status`
+      );
+    }
+    if (!String(reason || "").trim()) {
+      violations.push("Unfreezing requires an explicit --reason");
+    }
+  } else if (act === "claim") {
+    if (from === "Drafting") {
+      violations.push('Cannot claim issue in "Drafting" status; run "freeze" first before claiming');
+    } else if (from !== "Frozen") {
+      violations.push(
+        `Cannot claim issue in status "${from || "unset"}"; issue must be in "Frozen" status`
+      );
+    }
+    if (Number(blockedByOpen) > 0) {
+      violations.push(`Cannot claim issue while blocked by ${blockedByOpen} open prerequisite issue(s)`);
+    }
+  } else if (act === "complete") {
+    if (from !== "In Progress") {
+      violations.push(
+        `Cannot complete issue in status "${from || "unset"}"; issue must be in "In Progress" status`
+      );
+    }
+  }
+
+  return {
+    ok: violations.length === 0,
+    from,
+    to,
+    violations,
+  };
+}
+
+export function parseScopeLockTokens(rawScopeLock) {
+  const parts = Array.isArray(rawScopeLock)
+    ? rawScopeLock.map((v) => String(v || ""))
+    : typeof rawScopeLock === "string"
+      ? rawScopeLock.split(/[,;\r\n]+/)
+      : [];
+  const seen = new Set();
+  const tokens = [];
+  for (const part of parts) {
+    const cleaned = part
+      .trim()
+      .replace(/^`|`$/g, "")
+      .replace(/\\/g, "/")
+      .replace(/^\.\/+/, "")
+      .replace(/\/+$/, "")
+      .toLowerCase();
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    tokens.push(cleaned);
+  }
+  return tokens;
+}
+
+export function scopesConflict(tokensA, tokensB) {
+  const aList = Array.isArray(tokensA) ? tokensA : parseScopeLockTokens(tokensA);
+  const bList = Array.isArray(tokensB) ? tokensB : parseScopeLockTokens(tokensB);
+  for (const a of aList) {
+    for (const b of bList) {
+      if (a === "*" || b === "*") return true;
+      if (a === b) return true;
+      if (a.startsWith(`${b}/`) || b.startsWith(`${a}/`)) return true;
+    }
+  }
+  return false;
+}
+
+export function selectDisjointScopeFrontier(
+  issues = [],
+  { status = null, disjointScopes = false, max = null } = {}
+) {
+  const desiredStatus = status ? normalizeProjectStatus(status) || String(status).trim() : null;
+  const maxCount =
+    max !== null && max !== undefined && Number.isInteger(Number(max)) && Number(max) > 0
+      ? Number(max)
+      : null;
+
+  const eligible = [];
+  for (const item of issues || []) {
+    if (!item || item.pull_request) continue;
+    const state = String(item.state || "open").toLowerCase();
+    if (state !== "open") continue;
+
+    const labels = (item.labels || [])
+      .map((l) => (typeof l === "string" ? l : l?.name))
+      .filter(Boolean);
+    const lowerLabels = labels.map((l) => l.toLowerCase());
+    const subTotal = item.sub_issues_summary?.total ?? item.subIssuesSummary?.total ?? 0;
+    const isContainer =
+      (lowerLabels.includes("wayfinder:map") || lowerLabels.includes("spec")) && subTotal > 0;
+    if (isContainer) continue;
+    if (lowerLabels.includes("ready-for-human") || lowerLabels.includes("needs-info")) continue;
+
+    const blockedByOpen =
+      item.issue_dependencies_summary?.blocked_by ??
+      item.blocked_by_open ??
+      (Array.isArray(item.blockedBy)
+        ? item.blockedBy.filter((b) => String(b?.state || "open").toLowerCase() === "open").length
+        : 0);
+    if (blockedByOpen > 0) continue;
+
+    const rawStatus =
+      item.projectStatus ??
+      item.project_status ??
+      (typeof item.status === "string" ? item.status : item.status?.name) ??
+      null;
+    const normStatus = normalizeProjectStatus(rawStatus) || (rawStatus ? String(rawStatus).trim() : null);
+    if (desiredStatus) {
+      if (!normStatus || normStatus.toLowerCase() !== desiredStatus.toLowerCase()) {
+        continue;
+      }
+    }
+
+    const bodyMeta = extractMetadataFromBody(item.body || "");
+    const domain = String(item.domain ?? item.projectFields?.Domain ?? bodyMeta.domain ?? "").trim() || null;
+    const rawWorkType =
+      item.workType ?? item.work_type ?? item.projectFields?.["Work Type"] ?? bodyMeta.workType ?? null;
+    const workType = rawWorkType ? normalizeWorkType(String(rawWorkType)) || String(rawWorkType).trim() : null;
+    const scopeLock =
+      String(item.scopeLock ?? item.scope_lock ?? item.projectFields?.["Scope Lock"] ?? bodyMeta.scopeLock ?? "").trim() ||
+      null;
+    const scopeTokens = parseScopeLockTokens(scopeLock);
+
+    if (disjointScopes && scopeTokens.length === 0) {
+      continue;
+    }
+
+    eligible.push({
+      entry: {
+        number: item.number,
+        title: item.title || "",
+        status: normStatus,
+        domain,
+        workType,
+        scopeLock,
+        milestone: normalizeMilestone(item.milestone),
+        url: item.html_url || item.url || "",
+      },
+      scopeTokens,
+    });
+  }
+
+  if (disjointScopes) {
+    eligible.sort((a, b) => {
+      if (a.scopeTokens.length !== b.scopeTokens.length) {
+        return a.scopeTokens.length - b.scopeTokens.length;
+      }
+      return (a.entry.number || 0) - (b.entry.number || 0);
+    });
+  } else {
+    eligible.sort((a, b) => (a.entry.number || 0) - (b.entry.number || 0));
+  }
+
+  const selected = [];
+  const lockedTokenSets = [];
+  for (const candidate of eligible) {
+    if (disjointScopes) {
+      const hasConflict = lockedTokenSets.some((existing) =>
+        scopesConflict(existing, candidate.scopeTokens)
+      );
+      if (hasConflict) {
+        continue;
+      }
+      lockedTokenSets.push(candidate.scopeTokens);
+    }
+    selected.push(candidate.entry);
+    if (maxCount !== null && selected.length >= maxCount) {
+      break;
+    }
+  }
+
+  return selected;
+}
+
+function emptyStatusCounts() {
+  return {
+    Drafting: 0,
+    Frozen: 0,
+    "In Progress": 0,
+    Done: 0,
+    Unassigned: 0,
+  };
+}
+
+function emptyWorkTypeCounts() {
+  return {
+    Feature: 0,
+    "Debt-Refactor": 0,
+    "Meta-CI": 0,
+    Spike: 0,
+    Unassigned: 0,
+  };
+}
+
+function computeWorkTypeRatios(counts) {
+  const classified =
+    (counts.Feature || 0) +
+    (counts["Debt-Refactor"] || 0) +
+    (counts["Meta-CI"] || 0) +
+    (counts.Spike || 0);
+  const pct = (n) => (classified > 0 ? Math.round((n / classified) * 1000) / 10 : 0);
+  const featurePct = pct(counts.Feature || 0);
+  const debtPct = pct(counts["Debt-Refactor"] || 0);
+  const metaPct = pct(counts["Meta-CI"] || 0);
+  const spikePct = pct(counts.Spike || 0);
+  return {
+    classified,
+    ratios: {
+      Feature: featurePct,
+      "Debt-Refactor": debtPct,
+      "Meta-CI": metaPct,
+      Spike: spikePct,
+    },
+    capacity_split: {
+      feature_percent: featurePct,
+      maintenance_percent: Math.round((debtPct + metaPct) * 10) / 10,
+      spike_percent: spikePct,
+    },
+  };
+}
+
+export function computeMilestoneProgress(milestones = [], issuesSource = new Map()) {
+  const grouped = new Map();
+  if (issuesSource instanceof Map) {
+    for (const [k, list] of issuesSource.entries()) {
+      grouped.set(Number(k), Array.isArray(list) ? list : []);
+    }
+  } else if (Array.isArray(issuesSource)) {
+    for (const issue of issuesSource) {
+      if (!issue || issue.pull_request) continue;
+      const msNum = normalizeMilestone(issue.milestone)?.number;
+      if (!msNum) continue;
+      if (!grouped.has(msNum)) grouped.set(msNum, []);
+      grouped.get(msNum).push(issue);
+    }
+  } else if (issuesSource && typeof issuesSource === "object") {
+    for (const [k, list] of Object.entries(issuesSource)) {
+      grouped.set(Number(k), Array.isArray(list) ? list : []);
+    }
+  }
+
+  const totalStatusCounts = emptyStatusCounts();
+  const totalWorkTypeCounts = emptyWorkTypeCounts();
+  let totalIssues = 0;
+  let totalOpen = 0;
+  let totalClosed = 0;
+
+  const entries = (milestones || []).map((ms) => {
+    const rawIssues = (grouped.get(Number(ms.number)) || []).filter((i) => i && !i.pull_request);
+    const statusCounts = emptyStatusCounts();
+    const workTypeCounts = emptyWorkTypeCounts();
+    let open = 0;
+    let closed = 0;
+
+    for (const issue of rawIssues) {
+      const state = String(issue.state || "open").toLowerCase();
+      if (state === "closed") closed += 1;
+      else open += 1;
+
+      const rawStatus =
+        issue.projectStatus ??
+        issue.project_status ??
+        (typeof issue.status === "string" ? issue.status : issue.status?.name) ??
+        null;
+      let normStatus = normalizeProjectStatus(rawStatus);
+      if (!normStatus && state === "closed") {
+        normStatus = "Done";
+      }
+      if (normStatus) {
+        statusCounts[normStatus] += 1;
+        totalStatusCounts[normStatus] += 1;
+      } else {
+        statusCounts.Unassigned += 1;
+        totalStatusCounts.Unassigned += 1;
+      }
+
+      const bodyMeta = extractMetadataFromBody(issue.body || "");
+      const rawWorkType =
+        issue.workType ?? issue.work_type ?? issue.projectFields?.["Work Type"] ?? bodyMeta.workType ?? null;
+      const normWorkType = rawWorkType ? normalizeWorkType(String(rawWorkType)) : null;
+      if (normWorkType) {
+        workTypeCounts[normWorkType] += 1;
+        totalWorkTypeCounts[normWorkType] += 1;
+      } else {
+        workTypeCounts.Unassigned += 1;
+        totalWorkTypeCounts.Unassigned += 1;
+      }
+    }
+
+    const total = rawIssues.length;
+    totalIssues += total;
+    totalOpen += open;
+    totalClosed += closed;
+    const wt = computeWorkTypeRatios(workTypeCounts);
+
+    return {
+      number: ms.number,
+      title: ms.title,
+      state: ms.state || "open",
+      due_on: ms.due_on ?? null,
+      html_url: ms.html_url || "",
+      total,
+      open,
+      closed,
+      percent_completed: total > 0 ? Math.round((statusCounts.Done / total) * 100) : 0,
+      status_counts: statusCounts,
+      work_type_counts: workTypeCounts,
+      work_type_ratios: wt.ratios,
+      capacity_split: wt.capacity_split,
+    };
+  });
+
+  const totalWt = computeWorkTypeRatios(totalWorkTypeCounts);
+  return {
+    summary: {
+      milestone_count: entries.length,
+      total_issues: totalIssues,
+      open: totalOpen,
+      closed: totalClosed,
+      percent_completed: totalIssues > 0 ? Math.round((totalStatusCounts.Done / totalIssues) * 100) : 0,
+      status_counts: totalStatusCounts,
+      work_type_counts: totalWorkTypeCounts,
+      work_type_ratios: totalWt.ratios,
+      capacity_split: totalWt.capacity_split,
+    },
+    milestones: entries,
+  };
+}
+
 export function validateSpecBundle(spec, subIssues = [], options = {}) {
   const isDraft = Boolean(options.draft);
   const specStatus =
@@ -1116,15 +1617,11 @@ async function apiRest(method, path, body = null, { paginate = false } = {}) {
 
 async function apiGraphql(query, variables = {}) {
   if (isGhAvailable()) {
-    const args = ["api", "graphql", "-f", `query=${query}`];
-    for (const [key, val] of Object.entries(variables)) {
-      if (typeof val === "number" || typeof val === "boolean") {
-        args.push("-F", `${key}=${val}`);
-      } else {
-        args.push("-f", `${key}=${val}`);
-      }
-    }
-    const out = runGh(args);
+    const out = execFileSync("gh", ["api", "graphql", "--input", "-"], {
+      input: JSON.stringify({ query, variables }),
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    }).trim();
     const parsed = out ? JSON.parse(out) : null;
     if (parsed?.errors?.length) {
       throw new Error(`GraphQL error: ${parsed.errors.map((e) => e.message).join("; ")}`);
@@ -1224,12 +1721,15 @@ const BOOLEAN_FLAGS = new Set([
   "allow-private-ref",
   "no-inherit-milestone",
   "clear",
+  "disjoint-scopes",
+  "close",
   "help",
 ]);
 
 export function parseArgs(argv) {
   let cmd = undefined;
   const flags = {};
+  const positionals = [];
   for (let i = 2; i < argv.length; i++) {
     const token = argv[i];
     if (token === "-h" || token === "--help") {
@@ -1254,9 +1754,11 @@ export function parseArgs(argv) {
       }
     } else if (!cmd) {
       cmd = token;
+    } else {
+      positionals.push(token);
     }
   }
-  return { cmd, flags };
+  return { cmd, flags, positionals };
 }
 
 export const ALLOWED_FLAGS_BY_COMMAND = {
@@ -1305,9 +1807,59 @@ export const ALLOWED_FLAGS_BY_COMMAND = {
   "verify-issue": new Set(["issue", "expect-status", "draft", "repo", "help"]),
   "verify-spec": new Set(["spec", "issue", "draft", "repo", "help"]),
   "ensure-milestone": new Set(["title", "description", "due-on", "state", "repo", "help"]),
+  "milestone-create": new Set(["title", "description", "due-on", "state", "repo", "json", "help"]),
+  "milestone-progress": new Set(["milestone", "project", "owner", "state", "repo", "json", "help"]),
   "set-milestone": new Set(["issue", "issues", "milestone", "clear", "repo", "help"]),
   "close-milestone": new Set(["milestone", "title", "number", "repo", "help"]),
-  frontier: new Set(["map", "spec", "milestone", "json", "repo", "help"]),
+  "project-init": new Set(["title", "project", "owner", "repo", "json", "help"]),
+  "project-link": new Set([
+    "project",
+    "owner",
+    "issue",
+    "issues",
+    "status",
+    "domain",
+    "work-type",
+    "scope-lock",
+    "phase",
+    "repo",
+    "json",
+    "help",
+  ]),
+  "project-status": new Set(["project", "owner", "issue", "issues", "status", "repo", "json", "help"]),
+  "project-field-set": new Set([
+    "project",
+    "owner",
+    "issue",
+    "issues",
+    "field",
+    "value",
+    "status",
+    "domain",
+    "work-type",
+    "scope-lock",
+    "phase",
+    "repo",
+    "json",
+    "help",
+  ]),
+  freeze: new Set(["issue", "project", "owner", "scope-lock", "domain", "work-type", "phase", "repo", "json", "help"]),
+  unfreeze: new Set(["issue", "project", "owner", "reason", "repo", "json", "help"]),
+  claim: new Set(["issue", "project", "owner", "assignee", "repo", "json", "help"]),
+  complete: new Set(["issue", "project", "owner", "close", "repo", "json", "help"]),
+  frontier: new Set([
+    "map",
+    "spec",
+    "milestone",
+    "project",
+    "owner",
+    "status",
+    "disjoint-scopes",
+    "max",
+    "json",
+    "repo",
+    "help",
+  ]),
   "next-adr": new Set(["dir", "repo", "json", "help"]),
   "cleanup-merged-branches": new Set(["pr", "repo", "dry-run", "help"]),
 };
@@ -1725,14 +2277,841 @@ async function closeMilestone(repo, ref) {
   );
 }
 
-async function frontierCommand(repo, { mapNum = null, specNum = null, milestoneRef = null } = {}) {
+async function fetchRepoAndLinkedProjects(repo) {
+  const [owner, name] = repo.split("/");
+  const query = `query($owner:String!,$name:String!){
+    repository(owner:$owner,name:$name){
+      id
+      owner{ id login }
+      projectsV2(first:20){
+        nodes{ id number title url closed }
+      }
+    }
+  }`;
+  const resp = await apiGraphql(query, { owner, name });
+  const repoNode = resp?.data?.repository;
+  if (!repoNode?.id) {
+    throw new Error(`Repository "${repo}" not found via GraphQL`);
+  }
+  return repoNode;
+}
+
+async function fetchProjectV2ByNumber(owner, projectNumber) {
+  const query = `query($owner:String!,$number:Int!){
+    repositoryOwner(login:$owner){
+      ... on User {
+        projectV2(number:$number){
+          id number title url closed
+          fields(first:50){
+            nodes{
+              ... on ProjectV2Field { id name dataType }
+              ... on ProjectV2SingleSelectField {
+                id name dataType
+                options{ id name color description }
+              }
+            }
+          }
+        }
+      }
+      ... on Organization {
+        projectV2(number:$number){
+          id number title url closed
+          fields(first:50){
+            nodes{
+              ... on ProjectV2Field { id name dataType }
+              ... on ProjectV2SingleSelectField {
+                id name dataType
+                options{ id name color description }
+              }
+            }
+          }
+        }
+      }
+    }
+  }`;
+  const resp = await apiGraphql(query, { owner, number: Number(projectNumber) });
+  const proj = resp?.data?.repositoryOwner?.projectV2 || null;
+  if (!proj?.id) {
+    throw new Error(`Project V2 #${projectNumber} not found under owner "${owner}"`);
+  }
+  return proj;
+}
+
+async function resolveProjectV2(repo, { projectNum = null, owner = null } = {}) {
+  const [repoOwner] = repo.split("/");
+  const targetOwner = owner || repoOwner;
+  if (projectNum !== null && projectNum !== undefined) {
+    return fetchProjectV2ByNumber(targetOwner, Number(projectNum));
+  }
+  const repoNode = await fetchRepoAndLinkedProjects(repo);
+  const openProjects = (repoNode.projectsV2?.nodes || []).filter((p) => p && !p.closed);
+  if (openProjects.length === 0) {
+    throw new Error(
+      `No open GitHub Project V2 linked to ${repo}. Pass --project <N> or run "project-init --title <title>" first.`
+    );
+  }
+  if (openProjects.length > 1) {
+    const list = openProjects.map((p) => `#${p.number} "${p.title}"`).join(", ");
+    throw new Error(
+      `Multiple open Projects V2 are linked to ${repo} (${list}); pass --project <N> explicitly.`
+    );
+  }
+  return fetchProjectV2ByNumber(targetOwner, openProjects[0].number);
+}
+
+function indexProjectFields(project) {
+  const map = new Map();
+  for (const field of project?.fields?.nodes || []) {
+    if (!field?.name) continue;
+    map.set(field.name.toLowerCase(), field);
+  }
+  return map;
+}
+
+async function fetchProjectV2Items(projectId) {
+  const query = `query($projectId:ID!,$cursor:String){
+    node(id:$projectId){
+      ... on ProjectV2 {
+        items(first:100,after:$cursor){
+          pageInfo{ hasNextPage endCursor }
+          nodes{
+            id
+            content{
+              ... on Issue {
+                id
+                number
+                title
+                state
+                url
+                body
+                labels(first:25){ nodes{ name } }
+                assignees(first:10){ nodes{ login } }
+                milestone{ number title state }
+                blockedBy(first:50){ nodes{ number state } }
+                subIssuesSummary{ total completed percentCompleted }
+              }
+            }
+            fieldValues(first:25){
+              nodes{
+                ... on ProjectV2ItemFieldTextValue {
+                  text
+                  field{ ... on ProjectV2FieldCommon { name } }
+                }
+                ... on ProjectV2ItemFieldSingleSelectValue {
+                  name
+                  optionId
+                  field{ ... on ProjectV2FieldCommon { name } }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }`;
+  const items = [];
+  let cursor = null;
+  while (true) {
+    const resp = await apiGraphql(query, { projectId, cursor });
+    const conn = resp?.data?.node?.items;
+    const nodes = conn?.nodes || [];
+    for (const node of nodes) {
+      if (!node?.content?.number) continue;
+      const fields = {};
+      for (const fv of node.fieldValues?.nodes || []) {
+        const fname = fv?.field?.name;
+        if (!fname) continue;
+        fields[fname] = fv.name ?? fv.text ?? null;
+      }
+      const c = node.content;
+      const openBlockers = (c.blockedBy?.nodes || []).filter(
+        (b) => String(b?.state || "OPEN").toLowerCase() === "open"
+      );
+      items.push({
+        itemId: node.id,
+        issueId: c.id,
+        number: c.number,
+        title: c.title || "",
+        state: String(c.state || "OPEN").toLowerCase(),
+        html_url: c.url || "",
+        url: c.url || "",
+        body: c.body || "",
+        labels: (c.labels?.nodes || []).map((l) => l.name).filter(Boolean),
+        assignees: (c.assignees?.nodes || []).map((a) => a.login).filter(Boolean),
+        milestone: c.milestone ? normalizeMilestone(c.milestone) : null,
+        blocked_by_open: openBlockers.length,
+        blocked_by_total: (c.blockedBy?.nodes || []).length,
+        sub_issues_summary: c.subIssuesSummary
+          ? {
+              total: c.subIssuesSummary.total ?? 0,
+              completed: c.subIssuesSummary.completed ?? 0,
+              percent_completed: c.subIssuesSummary.percentCompleted ?? 0,
+            }
+          : undefined,
+        projectStatus: fields.Status || null,
+        domain: fields.Domain || null,
+        workType: fields["Work Type"] || null,
+        scopeLock: fields["Scope Lock"] || null,
+        phase: fields.Phase || null,
+        projectFields: fields,
+      });
+    }
+    if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) {
+      break;
+    }
+    cursor = conn.pageInfo.endCursor;
+  }
+  return items;
+}
+
+async function fetchIssueWithProjectContext(repo, issueNum, projectId) {
+  const [owner, name] = repo.split("/");
+  const query = `query($owner:String!,$name:String!,$num:Int!){
+    repository(owner:$owner,name:$name){
+      issue(number:$num){
+        id
+        number
+        title
+        state
+        url
+        body
+        assignees(first:10){ nodes{ login } }
+        blockedBy(first:50){ nodes{ number state } }
+        projectItems(first:20){
+          nodes{
+            id
+            project{ id number title }
+            fieldValues(first:25){
+              nodes{
+                ... on ProjectV2ItemFieldTextValue {
+                  text
+                  field{ ... on ProjectV2FieldCommon { name } }
+                }
+                ... on ProjectV2ItemFieldSingleSelectValue {
+                  name
+                  optionId
+                  field{ ... on ProjectV2FieldCommon { name } }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }`;
+  const resp = await apiGraphql(query, { owner, name, num: Number(issueNum) });
+  const issue = resp?.data?.repository?.issue;
+  if (!issue?.id) {
+    throw new Error(`Issue #${issueNum} not found in ${repo}`);
+  }
+  const projItem = (issue.projectItems?.nodes || []).find((pi) => pi?.project?.id === projectId) || null;
+  const fields = {};
+  for (const fv of projItem?.fieldValues?.nodes || []) {
+    const fname = fv?.field?.name;
+    if (!fname) continue;
+    fields[fname] = fv.name ?? fv.text ?? null;
+  }
+  const openBlockers = (issue.blockedBy?.nodes || []).filter(
+    (b) => String(b?.state || "OPEN").toLowerCase() === "open"
+  );
+  return {
+    issueId: issue.id,
+    number: issue.number,
+    title: issue.title || "",
+    state: String(issue.state || "OPEN").toLowerCase(),
+    url: issue.url || "",
+    body: issue.body || "",
+    assignees: (issue.assignees?.nodes || []).map((a) => a.login).filter(Boolean),
+    blockedByOpen: openBlockers.length,
+    projectItemId: projItem?.id || null,
+    projectFields: fields,
+    projectStatus: fields.Status || null,
+  };
+}
+
+async function ensureProjectItemForIssue(projectId, issueId) {
+  const mut = `mutation($projectId:ID!,$contentId:ID!){
+    addProjectV2ItemById(input:{projectId:$projectId,contentId:$contentId}){
+      item{ id }
+    }
+  }`;
+  const resp = await apiGraphql(mut, { projectId, contentId: issueId });
+  const itemId = resp?.data?.addProjectV2ItemById?.item?.id;
+  if (!itemId) {
+    throw new Error("Failed to add or resolve issue in GitHub Project V2");
+  }
+  return itemId;
+}
+
+async function setProjectV2FieldValue(project, itemId, fieldName, rawValue) {
+  const fieldMap = indexProjectFields(project);
+  const field = fieldMap.get(String(fieldName || "").trim().toLowerCase());
+  if (!field) {
+    throw new Error(
+      `Field "${fieldName}" not found in Project #${project.number} ("${project.title}"). Run "project-init --project ${project.number}" first.`
+    );
+  }
+  let valueObj;
+  let canonicalValue = String(rawValue ?? "").trim();
+  if (field.dataType === "SINGLE_SELECT") {
+    if (field.name.toLowerCase() === "status") {
+      canonicalValue = normalizeProjectStatus(canonicalValue) || canonicalValue;
+    } else if (field.name.toLowerCase() === "work type") {
+      canonicalValue = normalizeWorkType(canonicalValue) || canonicalValue;
+    }
+    const opt = (field.options || []).find(
+      (o) => o.name.toLowerCase() === canonicalValue.toLowerCase()
+    );
+    if (!opt) {
+      const available = (field.options || []).map((o) => o.name).join(", ");
+      throw new Error(
+        `Invalid value "${rawValue}" for single-select field "${field.name}". Available options: ${available}`
+      );
+    }
+    canonicalValue = opt.name;
+    valueObj = { singleSelectOptionId: opt.id };
+  } else {
+    valueObj = { text: canonicalValue };
+  }
+
+  const mut = `mutation($projectId:ID!,$itemId:ID!,$fieldId:ID!,$value:ProjectV2FieldValue!){
+    updateProjectV2ItemFieldValue(input:{projectId:$projectId,itemId:$itemId,fieldId:$fieldId,value:$value}){
+      projectV2Item{ id }
+    }
+  }`;
+  await apiGraphql(mut, {
+    projectId: project.id,
+    itemId,
+    fieldId: field.id,
+    value: valueObj,
+  });
+  return { field: field.name, value: canonicalValue };
+}
+
+async function projectInitCommand(repo, { title = null, projectNum = null, owner = null } = {}) {
+  const repoNode = await fetchRepoAndLinkedProjects(repo);
+  const targetOwner = owner || repoNode.owner.login;
+  let project = null;
+  let action = "updated";
+
+  if (projectNum !== null && projectNum !== undefined) {
+    project = await fetchProjectV2ByNumber(targetOwner, Number(projectNum));
+  } else {
+    const trimmedTitle = String(title || "").trim();
+    if (!trimmedTitle) {
+      throw new Error("Missing required flag --title (or pass --project <N> to initialize an existing project)");
+    }
+    const existing = (repoNode.projectsV2?.nodes || []).find(
+      (p) => p && !p.closed && String(p.title || "").trim().toLowerCase() === trimmedTitle.toLowerCase()
+    );
+    if (existing) {
+      project = await fetchProjectV2ByNumber(targetOwner, existing.number);
+    } else {
+      const createMut = `mutation($ownerId:ID!,$title:String!){
+        createProjectV2(input:{ownerId:$ownerId,title:$title}){
+          projectV2{ id number title url }
+        }
+      }`;
+      const createdResp = await apiGraphql(createMut, {
+        ownerId: repoNode.owner.id,
+        title: trimmedTitle,
+      });
+      const created = createdResp?.data?.createProjectV2?.projectV2;
+      if (!created?.id) {
+        throw new Error(`Failed to create Project V2 "${trimmedTitle}"`);
+      }
+      const linkMut = `mutation($projectId:ID!,$repositoryId:ID!){
+        linkProjectV2ToRepository(input:{projectId:$projectId,repositoryId:$repositoryId}){
+          repository{ id }
+        }
+      }`;
+      await apiGraphql(linkMut, { projectId: created.id, repositoryId: repoNode.id });
+      project = await fetchProjectV2ByNumber(targetOwner, created.number);
+      action = "created";
+    }
+  }
+
+  const fieldMap = indexProjectFields(project);
+  const statusField = fieldMap.get("status");
+  let statusUpdated = false;
+  if (statusField?.id) {
+    const existingNames = (statusField.options || []).map((o) => o.name);
+    const matchesTarget =
+      existingNames.length === PROJECT_V2_STATUSES.length &&
+      PROJECT_V2_STATUSES.every((name, idx) => existingNames[idx] === name);
+    if (!matchesTarget) {
+      const updateStatusMut = `mutation($fieldId:ID!,$name:String!,$options:[ProjectV2SingleSelectFieldOptionInput!]!){
+        updateProjectV2Field(input:{fieldId:$fieldId,name:$name,singleSelectOptions:$options}){
+          projectV2Field{ ... on ProjectV2SingleSelectField { id name options{ id name } } }
+        }
+      }`;
+      await apiGraphql(updateStatusMut, {
+        fieldId: statusField.id,
+        name: "Status",
+        options: PROJECT_V2_STATUS_OPTIONS,
+      });
+      statusUpdated = true;
+    }
+  }
+
+  const customCreated = [];
+  const customExisting = [];
+  for (const spec of PROJECT_V2_CUSTOM_FIELDS) {
+    const existingField = fieldMap.get(spec.name.toLowerCase());
+    if (!existingField) {
+      if (spec.dataType === "SINGLE_SELECT") {
+        const mut = `mutation($projectId:ID!,$name:String!,$options:[ProjectV2SingleSelectFieldOptionInput!]!){
+          createProjectV2Field(input:{projectId:$projectId,dataType:SINGLE_SELECT,name:$name,singleSelectOptions:$options}){
+            projectV2Field{ ... on ProjectV2SingleSelectField { id name options{ id name } } }
+          }
+        }`;
+        await apiGraphql(mut, {
+          projectId: project.id,
+          name: spec.name,
+          options: spec.options,
+        });
+      } else {
+        const mut = `mutation($projectId:ID!,$name:String!){
+          createProjectV2Field(input:{projectId:$projectId,dataType:TEXT,name:$name}){
+            projectV2Field{ ... on ProjectV2Field { id name dataType } }
+          }
+        }`;
+        await apiGraphql(mut, {
+          projectId: project.id,
+          name: spec.name,
+        });
+      }
+      customCreated.push(spec.name);
+    } else {
+      customExisting.push(spec.name);
+    }
+  }
+
+  console.log(
+    JSON.stringify(
+      {
+        repo,
+        owner: targetOwner,
+        action,
+        project: {
+          id: project.id,
+          number: project.number,
+          title: project.title,
+          url: project.url,
+        },
+        status_options: PROJECT_V2_STATUSES,
+        status_updated: statusUpdated,
+        custom_fields_created: customCreated,
+        custom_fields_existing: customExisting,
+      },
+      null,
+      2
+    )
+  );
+}
+
+async function projectLinkCommand(
+  repo,
+  issueNums,
+  { projectNum = null, owner = null, status = null, domain = null, workType = null, scopeLock = null, phase = null } = {}
+) {
+  const project = await resolveProjectV2(repo, { projectNum, owner });
+  const fieldUpdatesToApply = [];
+  if (status) fieldUpdatesToApply.push(["Status", status]);
+  if (domain) fieldUpdatesToApply.push(["Domain", domain]);
+  if (workType) fieldUpdatesToApply.push(["Work Type", workType]);
+  if (scopeLock) fieldUpdatesToApply.push(["Scope Lock", scopeLock]);
+  if (phase) fieldUpdatesToApply.push(["Phase", phase]);
+
+  const linked = [];
+  for (const num of issueNums) {
+    const ctx = await fetchIssueWithProjectContext(repo, num, project.id);
+    const itemId = ctx.projectItemId || (await ensureProjectItemForIssue(project.id, ctx.issueId));
+    const appliedFields = {};
+    for (const [fName, fVal] of fieldUpdatesToApply) {
+      const res = await setProjectV2FieldValue(project, itemId, fName, fVal);
+      appliedFields[res.field] = res.value;
+    }
+    linked.push({
+      issue: num,
+      item_id: itemId,
+      already_linked: Boolean(ctx.projectItemId),
+      fields: appliedFields,
+    });
+  }
+
+  console.log(
+    JSON.stringify(
+      {
+        repo,
+        project: { number: project.number, title: project.title, url: project.url },
+        linked,
+      },
+      null,
+      2
+    )
+  );
+}
+
+async function projectStatusCommand(
+  repo,
+  { projectNum = null, owner = null, issueNums = [], status = null } = {}
+) {
+  const project = await resolveProjectV2(repo, { projectNum, owner });
+  if (status) {
+    if (issueNums.length === 0) {
+      throw new Error("Missing required flag --issue when setting Project V2 --status");
+    }
+    const normStatus = normalizeProjectStatus(status);
+    if (!normStatus) {
+      throw new Error(
+        `Invalid Project V2 status "${status}". Expected one of: ${PROJECT_V2_STATUSES.join(", ")}`
+      );
+    }
+    const updated = [];
+    for (const num of issueNums) {
+      const ctx = await fetchIssueWithProjectContext(repo, num, project.id);
+      const itemId = ctx.projectItemId || (await ensureProjectItemForIssue(project.id, ctx.issueId));
+      await setProjectV2FieldValue(project, itemId, "Status", normStatus);
+      updated.push({ issue: num, item_id: itemId, status: normStatus });
+    }
+    console.log(
+      JSON.stringify(
+        {
+          repo,
+          project: { number: project.number, title: project.title, url: project.url },
+          updated,
+        },
+        null,
+        2
+      )
+    );
+    return;
+  }
+
+  const items = await fetchProjectV2Items(project.id);
+  const issueSet = issueNums.length > 0 ? new Set(issueNums) : null;
+  const filtered = issueSet ? items.filter((i) => issueSet.has(i.number)) : items;
+  console.log(
+    JSON.stringify(
+      {
+        repo,
+        project: { number: project.number, title: project.title, url: project.url },
+        items: filtered.map((i) => ({
+          number: i.number,
+          title: i.title,
+          state: i.state,
+          status: i.projectStatus,
+          domain: i.domain,
+          workType: i.workType,
+          scopeLock: i.scopeLock,
+          phase: i.phase,
+          milestone: i.milestone,
+          url: i.url,
+        })),
+      },
+      null,
+      2
+    )
+  );
+}
+
+async function projectFieldSetCommand(
+  repo,
+  issueNums,
+  { projectNum = null, owner = null, field = null, value = null, status = null, domain = null, workType = null, scopeLock = null, phase = null } = {}
+) {
+  const project = await resolveProjectV2(repo, { projectNum, owner });
+  const pairs = [];
+  if (field) {
+    if (value === null || value === undefined) {
+      throw new Error("Missing required flag --value when using --field");
+    }
+    pairs.push([field, value]);
+  }
+  if (status) pairs.push(["Status", status]);
+  if (domain) pairs.push(["Domain", domain]);
+  if (workType) pairs.push(["Work Type", workType]);
+  if (scopeLock) pairs.push(["Scope Lock", scopeLock]);
+  if (phase) pairs.push(["Phase", phase]);
+  if (pairs.length === 0) {
+    throw new Error(
+      "Missing field update: pass --field <name> --value <val> or one of --status, --domain, --work-type, --scope-lock, --phase"
+    );
+  }
+
+  const updated = [];
+  for (const num of issueNums) {
+    const ctx = await fetchIssueWithProjectContext(repo, num, project.id);
+    const itemId = ctx.projectItemId || (await ensureProjectItemForIssue(project.id, ctx.issueId));
+    const applied = {};
+    for (const [fName, fVal] of pairs) {
+      const res = await setProjectV2FieldValue(project, itemId, fName, fVal);
+      applied[res.field] = res.value;
+    }
+    updated.push({ issue: num, item_id: itemId, fields: applied });
+  }
+
+  console.log(
+    JSON.stringify(
+      {
+        repo,
+        project: { number: project.number, title: project.title, url: project.url },
+        updated,
+      },
+      null,
+      2
+    )
+  );
+}
+
+async function transitionCommand(
+  repo,
+  action,
+  issueNum,
+  {
+    projectNum = null,
+    owner = null,
+    scopeLock = null,
+    domain = null,
+    workType = null,
+    phase = null,
+    reason = null,
+    assignee = "@me",
+    close = false,
+  } = {}
+) {
+  const project = await resolveProjectV2(repo, { projectNum, owner });
+  const ctx = await fetchIssueWithProjectContext(repo, issueNum, project.id);
+  const currentScopeLock = scopeLock || ctx.projectFields["Scope Lock"] || "";
+  const guard = validateStateTransition({
+    action,
+    currentStatus: ctx.projectStatus,
+    body: ctx.body,
+    scopeLock: currentScopeLock,
+    reason: reason || "",
+    blockedByOpen: ctx.blockedByOpen,
+  });
+
+  if (!guard.ok) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: false,
+          repo,
+          issue: issueNum,
+          action,
+          from: guard.from,
+          to: guard.to,
+          violations: guard.violations,
+        },
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+
+  const itemId = ctx.projectItemId || (await ensureProjectItemForIssue(project.id, ctx.issueId));
+  const appliedFields = {};
+
+  if (action === "freeze") {
+    const bodyMeta = extractMetadataFromBody(ctx.body);
+    const effectiveScope = scopeLock || ctx.projectFields["Scope Lock"] || bodyMeta.scopeLock;
+    if (effectiveScope && effectiveScope !== ctx.projectFields["Scope Lock"]) {
+      const res = await setProjectV2FieldValue(project, itemId, "Scope Lock", effectiveScope);
+      appliedFields[res.field] = res.value;
+    }
+    if (domain) {
+      const res = await setProjectV2FieldValue(project, itemId, "Domain", domain);
+      appliedFields[res.field] = res.value;
+    }
+    if (workType) {
+      const res = await setProjectV2FieldValue(project, itemId, "Work Type", workType);
+      appliedFields[res.field] = res.value;
+    }
+    if (phase) {
+      const res = await setProjectV2FieldValue(project, itemId, "Phase", phase);
+      appliedFields[res.field] = res.value;
+    }
+  }
+
+  const statusRes = await setProjectV2FieldValue(project, itemId, "Status", guard.to);
+  appliedFields[statusRes.field] = statusRes.value;
+
+  let assigned = null;
+  if (action === "claim") {
+    await addAssigneeToIssue(repo, issueNum, assignee || "@me");
+    assigned = assignee || "@me";
+  }
+
+  if (action === "unfreeze" && reason) {
+    await apiRest("POST", `repos/${repo}/issues/${issueNum}/comments`, {
+      body: `Unfrozen from \`Frozen\` to \`Drafting\`.\n\nReason: ${String(reason).trim()}`,
+    });
+  }
+
+  let closed = false;
+  if (action === "complete" && close) {
+    await apiRest("PATCH", `repos/${repo}/issues/${issueNum}`, { state: "closed" });
+    closed = true;
+  }
+
+  console.log(
+    JSON.stringify(
+      {
+        ok: true,
+        repo,
+        project: { number: project.number, title: project.title, url: project.url },
+        issue: issueNum,
+        action,
+        from: guard.from,
+        to: guard.to,
+        fields: appliedFields,
+        ...(assigned ? { assignee: assigned } : {}),
+        ...(action === "unfreeze" ? { reason: String(reason).trim() } : {}),
+        ...(action === "complete" ? { closed } : {}),
+      },
+      null,
+      2
+    )
+  );
+}
+
+async function milestoneProgressCommand(
+  repo,
+  { milestoneRef = null, projectNum = null, owner = null, state = "open", json = false } = {}
+) {
+  let milestones = [];
+  if (milestoneRef) {
+    milestones = [await resolveRepoMilestone(repo, milestoneRef, { state: "all" })];
+  } else {
+    milestones = await listRepoMilestones(repo, state || "open");
+  }
+
+  let projectByIssue = new Map();
+  let projectInfo = null;
+  if (projectNum !== null && projectNum !== undefined) {
+    const project = await resolveProjectV2(repo, { projectNum, owner });
+    projectInfo = { number: project.number, title: project.title, url: project.url };
+    const items = await fetchProjectV2Items(project.id);
+    projectByIssue = new Map(items.map((i) => [i.number, i]));
+  } else {
+    try {
+      const project = await resolveProjectV2(repo, { owner });
+      projectInfo = { number: project.number, title: project.title, url: project.url };
+      const items = await fetchProjectV2Items(project.id);
+      projectByIssue = new Map(items.map((i) => [i.number, i]));
+    } catch {
+      // Optional Project V2 enrichment; proceed with milestone issues and body metadata.
+    }
+  }
+
+  const issuesByMilestone = new Map();
+  for (const ms of milestones) {
+    const rawIssues =
+      (await apiRest(
+        "GET",
+        `repos/${repo}/issues?milestone=${ms.number}&state=all&per_page=100`,
+        null,
+        { paginate: true }
+      )) || [];
+    const enriched = rawIssues
+      .filter((i) => i && !i.pull_request)
+      .map((i) => {
+        const projItem = projectByIssue.get(i.number);
+        return {
+          ...i,
+          projectStatus: projItem?.projectStatus ?? null,
+          workType: projItem?.workType ?? null,
+          domain: projItem?.domain ?? null,
+          scopeLock: projItem?.scopeLock ?? null,
+          projectFields: projItem?.projectFields || {},
+        };
+      });
+    issuesByMilestone.set(ms.number, enriched);
+  }
+
+  const report = computeMilestoneProgress(milestones, issuesByMilestone);
+  if (json) {
+    console.log(
+      JSON.stringify(
+        {
+          repo,
+          project: projectInfo,
+          ...report,
+        },
+        null,
+        2
+      )
+    );
+    return;
+  }
+
+  const lines = [
+    `Milestone Progress (${repo}) — ${report.summary.milestone_count} milestone(s), ${report.summary.total_issues} issue(s)`,
+  ];
+  for (const m of report.milestones) {
+    const s = m.status_counts;
+    const r = m.work_type_ratios;
+    lines.push(
+      `  #${m.number} ${m.title} [${m.state}] (${m.percent_completed}% done, ${m.total} issues): ` +
+        `Drafting=${s.Drafting}, Frozen=${s.Frozen}, InProgress=${s["In Progress"]}, Done=${s.Done}` +
+        ` | Feature=${r.Feature}%, Debt-Refactor=${r["Debt-Refactor"]}%, Meta-CI=${r["Meta-CI"]}%, Spike=${r.Spike}%`
+    );
+  }
+  console.log(lines.join("\n"));
+}
+
+async function frontierCommand(
+  repo,
+  {
+    mapNum = null,
+    specNum = null,
+    milestoneRef = null,
+    projectNum = null,
+    owner = null,
+    status = null,
+    disjointScopes = false,
+    max = null,
+  } = {}
+) {
   const parentNum = mapNum ?? specNum;
-  if (!parentNum && !milestoneRef) {
-    throw new Error("Missing scope: pass --milestone <title|N>, --map <N>, or --spec <N>");
+  const useProjectMode = Boolean(projectNum || status || disjointScopes || max !== null);
+  if (!parentNum && !milestoneRef && !useProjectMode) {
+    throw new Error(
+      "Missing scope: pass --milestone <title|N>, --map <N>, --spec <N>, or --project <N> / --disjoint-scopes"
+    );
   }
 
   let scope = null;
   let issues = [];
+  let projectInfo = null;
+  let projectByIssue = new Map();
+
+  if (useProjectMode) {
+    try {
+      const project = await resolveProjectV2(repo, { projectNum, owner });
+      projectInfo = { number: project.number, title: project.title, url: project.url };
+      const projectItems = await fetchProjectV2Items(project.id);
+      projectByIssue = new Map(projectItems.map((i) => [i.number, i]));
+      if (!parentNum && !milestoneRef) {
+        issues = projectItems;
+        scope = { kind: "project", project: projectInfo };
+      }
+    } catch (err) {
+      if (projectNum !== null && projectNum !== undefined) {
+        throw err;
+      }
+      if (!parentNum && !milestoneRef) {
+        issues =
+          (await apiRest("GET", `repos/${repo}/issues?state=open&per_page=100`, null, {
+            paginate: true,
+          })) || [];
+        scope = { kind: "repo" };
+      }
+    }
+  }
 
   if (parentNum) {
     const parent = await apiRest("GET", `repos/${repo}/issues/${parentNum}`);
@@ -1755,7 +3134,7 @@ async function frontierCommand(repo, { mapNum = null, specNum = null, milestoneR
       issues = issues.filter((item) => item?.milestone?.number === ms.number);
       scope.milestone = { number: ms.number, title: ms.title };
     }
-  } else {
+  } else if (milestoneRef) {
     const ms = await resolveRepoMilestone(repo, milestoneRef, { state: "all" });
     issues =
       (await apiRest(
@@ -1768,6 +3147,50 @@ async function frontierCommand(repo, { mapNum = null, specNum = null, milestoneR
       kind: "milestone",
       milestone: summarizeMilestone(ms),
     };
+  }
+
+  if (projectByIssue.size > 0 && scope?.kind !== "project") {
+    issues = issues.map((item) => {
+      const projItem = projectByIssue.get(item.number);
+      if (!projItem) return item;
+      return {
+        ...item,
+        projectStatus: projItem.projectStatus,
+        domain: projItem.domain,
+        workType: projItem.workType,
+        scopeLock: projItem.scopeLock,
+        phase: projItem.phase,
+        projectFields: projItem.projectFields,
+      };
+    });
+  }
+
+  if (disjointScopes || status || max !== null) {
+    const effectiveStatus = status || (disjointScopes ? "Frozen" : null);
+    const selected = selectDisjointScopeFrontier(issues, {
+      status: effectiveStatus,
+      disjointScopes,
+      max,
+    });
+    const base = computeFrontier(issues, { scope });
+    console.log(
+      JSON.stringify(
+        {
+          repo,
+          ...(projectInfo ? { project: projectInfo } : {}),
+          filter: {
+            status: effectiveStatus,
+            disjoint_scopes: Boolean(disjointScopes),
+            max: max !== null ? Number(max) : null,
+          },
+          ...base,
+          selected,
+        },
+        null,
+        2
+      )
+    );
+    return;
   }
 
   const result = computeFrontier(issues, { scope });
@@ -2344,7 +3767,7 @@ async function nextAdrCommand(repo, dir = "docs/adr", { json = false } = {}) {
 }
 
 async function main() {
-  const { cmd, flags } = parseArgs(process.argv);
+  const { cmd, flags, positionals } = parseArgs(process.argv);
   if (!cmd || cmd === "--help" || cmd === "-h" || flags.help) {
     console.log(
       [
@@ -2362,9 +3785,19 @@ async function main() {
         "  verify-issue     --issue <N> [--expect-status <Status>] [--draft] [--repo owner/repo]",
         "  verify-spec      --spec|--issue <N> [--draft] [--repo owner/repo]",
         "  ensure-milestone --title <title> [--description <text>] [--due-on <ISO8601>] [--state open|closed] [--repo owner/repo]",
+        "  milestone-create --title <title> [--description <text>] [--due-on <ISO8601>] [--state open|closed] [--json] [--repo owner/repo]",
+        "  milestone-progress [--milestone <title|N>] [--project <N>] [--owner <owner>] [--state open|closed|all] [--json] [--repo owner/repo]",
         "  set-milestone    --issue|--issues <N1,N2> (--milestone <title|N|none> | --clear) [--repo owner/repo]",
         "  close-milestone  (--milestone|--title|--number) <title|N> [--repo owner/repo]",
-        "  frontier         (--milestone <title|N> | --map <N> | --spec <N>) [--json] [--repo owner/repo]",
+        "  project-init     (--title <title> | --project <N>) [--owner <owner>] [--json] [--repo owner/repo]",
+        "  project-link     --issue|--issues <N1,N2> [--project <N>] [--owner <owner>] [--status <Drafting|Frozen|In Progress|Done>] [--domain <val>] [--work-type <Feature|Debt-Refactor|Meta-CI|Spike>] [--scope-lock <val>] [--phase <val>] [--json] [--repo owner/repo]",
+        "  project-status   [--project <N>] [--owner <owner>] [--issue|--issues <N1,N2>] [--status <Drafting|Frozen|In Progress|Done>] [--json] [--repo owner/repo]",
+        "  project-field-set --issue|--issues <N1,N2> (--field <name> --value <val> | --status <v> | --domain <v> | --work-type <v> | --scope-lock <v> | --phase <v>) [--project <N>] [--owner <owner>] [--json] [--repo owner/repo]",
+        "  freeze           (<issue> | --issue <N>) [--project <N>] [--owner <owner>] [--scope-lock <val>] [--domain <val>] [--work-type <val>] [--phase <val>] [--json] [--repo owner/repo]",
+        "  unfreeze         (<issue> | --issue <N>) --reason <text> [--project <N>] [--owner <owner>] [--json] [--repo owner/repo]",
+        "  claim            (<issue> | --issue <N>) [--project <N>] [--owner <owner>] [--assignee @me] [--json] [--repo owner/repo]",
+        "  complete         (<issue> | --issue <N>) [--project <N>] [--owner <owner>] [--close] [--json] [--repo owner/repo]",
+        "  frontier         [--milestone <title|N> | --map <N> | --spec <N> | --project <N>] [--owner <owner>] [--status <Frozen|Drafting|In Progress|Done>] [--disjoint-scopes] [--max <N>] [--json] [--repo owner/repo]",
         "  next-adr         [--dir docs/adr] [--repo owner/repo] [--json]",
         "  cleanup-merged-branches --pr <N> [--repo owner/repo] [--dry-run]",
       ].join("\n")
@@ -2567,12 +4000,96 @@ async function main() {
       await verifySpec(repo, specNum, { draft: Boolean(flags.draft) });
       break;
     }
-    case "ensure-milestone": {
+    case "ensure-milestone":
+    case "milestone-create": {
       const title = typeof flags.title === "string" ? flags.title : "";
       const description = typeof flags.description === "string" ? flags.description : null;
       const dueOn = typeof flags["due-on"] === "string" && flags["due-on"].trim() ? flags["due-on"].trim() : null;
       const state = typeof flags.state === "string" && flags.state.trim() ? flags.state.trim() : null;
       await ensureMilestone(repo, { title, description, dueOn, state });
+      break;
+    }
+    case "milestone-progress": {
+      const milestoneRef =
+        typeof flags.milestone === "string" && flags.milestone.trim() ? flags.milestone.trim() : null;
+      const projectNum = flags.project ? parseNumberList(flags.project, "project")[0] : null;
+      const owner = typeof flags.owner === "string" && flags.owner.trim() ? flags.owner.trim() : null;
+      const state = typeof flags.state === "string" && flags.state.trim() ? flags.state.trim() : "open";
+      await milestoneProgressCommand(repo, {
+        milestoneRef,
+        projectNum,
+        owner,
+        state,
+        json: Boolean(flags.json),
+      });
+      break;
+    }
+    case "project-init": {
+      const title = typeof flags.title === "string" ? flags.title : null;
+      const projectNum = flags.project ? parseNumberList(flags.project, "project")[0] : null;
+      const owner = typeof flags.owner === "string" && flags.owner.trim() ? flags.owner.trim() : null;
+      await projectInitCommand(repo, { title, projectNum, owner });
+      break;
+    }
+    case "project-link": {
+      const issues = parseNumberList(resolveIssueIdsFlag(flags) ?? positionals[0], "issue");
+      const projectNum = flags.project ? parseNumberList(flags.project, "project")[0] : null;
+      const owner = typeof flags.owner === "string" && flags.owner.trim() ? flags.owner.trim() : null;
+      await projectLinkCommand(repo, issues, {
+        projectNum,
+        owner,
+        status: typeof flags.status === "string" ? flags.status : null,
+        domain: typeof flags.domain === "string" ? flags.domain : null,
+        workType: typeof flags["work-type"] === "string" ? flags["work-type"] : null,
+        scopeLock: typeof flags["scope-lock"] === "string" ? flags["scope-lock"] : null,
+        phase: typeof flags.phase === "string" ? flags.phase : null,
+      });
+      break;
+    }
+    case "project-status": {
+      const rawIssue = resolveIssueIdsFlag(flags) ?? positionals[0];
+      const issueNums = rawIssue ? parseNumberList(rawIssue, "issue") : [];
+      const projectNum = flags.project ? parseNumberList(flags.project, "project")[0] : null;
+      const owner = typeof flags.owner === "string" && flags.owner.trim() ? flags.owner.trim() : null;
+      const status = typeof flags.status === "string" && flags.status.trim() ? flags.status.trim() : null;
+      await projectStatusCommand(repo, { projectNum, owner, issueNums, status });
+      break;
+    }
+    case "project-field-set": {
+      const issues = parseNumberList(resolveIssueIdsFlag(flags) ?? positionals[0], "issue");
+      const projectNum = flags.project ? parseNumberList(flags.project, "project")[0] : null;
+      const owner = typeof flags.owner === "string" && flags.owner.trim() ? flags.owner.trim() : null;
+      await projectFieldSetCommand(repo, issues, {
+        projectNum,
+        owner,
+        field: typeof flags.field === "string" ? flags.field : null,
+        value: typeof flags.value === "string" ? flags.value : null,
+        status: typeof flags.status === "string" ? flags.status : null,
+        domain: typeof flags.domain === "string" ? flags.domain : null,
+        workType: typeof flags["work-type"] === "string" ? flags["work-type"] : null,
+        scopeLock: typeof flags["scope-lock"] === "string" ? flags["scope-lock"] : null,
+        phase: typeof flags.phase === "string" ? flags.phase : null,
+      });
+      break;
+    }
+    case "freeze":
+    case "unfreeze":
+    case "claim":
+    case "complete": {
+      const [issueNum] = parseNumberList(flags.issue ?? positionals[0], "issue");
+      const projectNum = flags.project ? parseNumberList(flags.project, "project")[0] : null;
+      const owner = typeof flags.owner === "string" && flags.owner.trim() ? flags.owner.trim() : null;
+      await transitionCommand(repo, cmd, issueNum, {
+        projectNum,
+        owner,
+        scopeLock: typeof flags["scope-lock"] === "string" ? flags["scope-lock"] : null,
+        domain: typeof flags.domain === "string" ? flags.domain : null,
+        workType: typeof flags["work-type"] === "string" ? flags["work-type"] : null,
+        phase: typeof flags.phase === "string" ? flags.phase : null,
+        reason: typeof flags.reason === "string" ? flags.reason : null,
+        assignee: typeof flags.assignee === "string" && flags.assignee.trim() ? flags.assignee.trim() : "@me",
+        close: Boolean(flags.close),
+      });
       break;
     }
     case "set-milestone": {
@@ -2598,7 +4115,28 @@ async function main() {
       const specNum = flags.spec ? parseNumberList(flags.spec, "spec")[0] : null;
       const milestoneRef =
         typeof flags.milestone === "string" && flags.milestone.trim() ? flags.milestone.trim() : null;
-      await frontierCommand(repo, { mapNum, specNum, milestoneRef });
+      const projectNum = flags.project ? parseNumberList(flags.project, "project")[0] : null;
+      const owner = typeof flags.owner === "string" && flags.owner.trim() ? flags.owner.trim() : null;
+      const status = typeof flags.status === "string" && flags.status.trim() ? flags.status.trim() : null;
+      const disjointScopes = Boolean(flags["disjoint-scopes"]);
+      let max = null;
+      if (flags.max !== undefined && flags.max !== null && String(flags.max).trim() !== "") {
+        const parsedMax = Number(String(flags.max).trim());
+        if (!Number.isInteger(parsedMax) || parsedMax <= 0) {
+          throw new Error(`Invalid --max value "${flags.max}": expected a positive integer`);
+        }
+        max = parsedMax;
+      }
+      await frontierCommand(repo, {
+        mapNum,
+        specNum,
+        milestoneRef,
+        projectNum,
+        owner,
+        status,
+        disjointScopes,
+        max,
+      });
       break;
     }
     case "next-adr": {
