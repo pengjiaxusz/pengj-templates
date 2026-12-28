@@ -2639,10 +2639,6 @@ mod tests {
         std::fs::write(path, content)
     }
 
-    fn manifest_key(path: &str) -> String {
-        path.replace('/', std::path::MAIN_SEPARATOR_STR)
-    }
-
     fn unique_id() -> u32 {
         use std::sync::atomic::{AtomicU32, Ordering};
         static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -4508,14 +4504,15 @@ description = \"x\"
             ProjectManifest::load(&proj)
                 .unwrap()
                 .files
-                .contains_key(&manifest_key(".pengj-templates/gate.toml")),
+                .keys()
+                .any(|k| k.replace('\\', "/") == ".pengj-templates/gate.toml"),
             "归用户所有的文件不得从托管账本消失"
         );
 
         let mut healed = ProjectManifest::load(&proj).unwrap();
         healed
             .files
-            .remove(&manifest_key(".pengj-templates/gate.toml"));
+            .retain(|k, _| k.replace('\\', "/") != ".pengj-templates/gate.toml");
         healed.save(&proj).unwrap();
         let upd = update_project(&templates, &proj).expect("third update should succeed");
         assert!(upd.updated.is_empty() && upd.created.is_empty());
@@ -4523,7 +4520,8 @@ description = \"x\"
             ProjectManifest::load(&proj)
                 .unwrap()
                 .files
-                .contains_key(&manifest_key(".pengj-templates/gate.toml")),
+                .keys()
+                .any(|k| k.replace('\\', "/") == ".pengj-templates/gate.toml"),
             "账本缺失时必须按磁盘内容补登"
         );
 

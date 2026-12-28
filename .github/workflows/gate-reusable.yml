@@ -604,6 +604,10 @@ jobs:
       - name: 校验 Cargo.lock 一致性（cargo metadata --locked）
         if: inputs.check_cargo_lock && steps.changes.outputs.lock_check_needed == 'true'
         run: |
+          if [ ! -f Cargo.lock ]; then
+            echo "[gate] 仓库尚未生成 Cargo.lock（空工作区阶段），跳过 Cargo.lock 一致性校验。"
+            exit 0
+          fi
           set +e
           err_file=$(mktemp)
           cargo metadata --locked --format-version 1 >/dev/null 2>"$err_file"
@@ -653,6 +657,10 @@ jobs:
               printf '%s\n' "$changed_rs" | xargs -r -d '\n' rustfmt --check
             fi
           else
+            if ! git ls-files '*.rs' | grep -q .; then
+              echo "[gate] 仓库尚无已跟踪的 .rs 源文件（空工作区阶段），跳过格式校验。"
+              exit 0
+            fi
             cargo fmt --all -- --check
           fi
 

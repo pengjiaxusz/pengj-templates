@@ -455,6 +455,24 @@ jobs:
               sys.exit(0)
 
           include = []
+          audio_flows_by_board = {}
+          all_surfaces = list(manifest.get("surfaces", []) or [])
+          for b in boards:
+              bid = b["id"]
+              audio_flows_by_board.setdefault(bid, [])
+          for s in all_surfaces:
+              if not isinstance(s, dict):
+                  continue
+              s_board = str(s.get("board") or (boards[0]["id"] if boards else "default")).strip()
+              s_id = str(s.get("id") or "").strip()
+              for fl in (s.get("flows") or []):
+                  if isinstance(fl, dict) and fl.get("audio") is True:
+                      audio_flows_by_board.setdefault(s_board, []).append({
+                          "surface_id": s_id,
+                          "id": str(fl.get("id") or "").strip(),
+                          "audio_min_peak_db": float(fl.get("audio_min_peak_db", -50.0)),
+                          "ui_trigger": str(fl.get("ui_trigger") or ""),
+                      })
           for plat in platforms:
               runs_on = (
                   runner_overrides.get(plat)
@@ -482,6 +500,7 @@ jobs:
                       "asset_pattern": asset_pattern,
                       "install_mode": os.environ.get("INSTALL_MODE", "auto"),
                       "capture_cmd": board_cmd or env_cmd or cfg_cmd,
+                      "audio_flows_json": json.dumps(audio_flows_by_board.get(b["id"], []), ensure_ascii=False),
                   })
 
           print(f"Planned {len(include)} capture shard(s) ({reason}): platforms={platforms}, boards={[b['id'] for b in selected_boards]}")
@@ -781,6 +800,7 @@ jobs:
           VISUAL_RELEASE_REPO: ${{ needs.plan.outputs.target_release_repo }}
           VISUAL_RELEASE_TAG: ${{ needs.plan.outputs.target_release_tag }}
           VISUAL_SOURCE_SHA: ${{ needs.plan.outputs.target_sha }}
+          VISUAL_AUDIO_FLOWS_JSON: ${{ matrix.audio_flows_json }}
           CAPTURE_CMD: ${{ matrix.capture_cmd }}
         run: |
           set +e
@@ -819,17 +839,75 @@ jobs:
           VISUAL_BOARD_NAME: ${{ matrix.board_name }}
           VISUAL_RELEASE_TAG: ${{ needs.plan.outputs.target_release_tag }}
           VISUAL_SOURCE_SHA: ${{ needs.plan.outputs.target_sha }}
+          VISUAL_AUDIO_FLOWS_JSON: ${{ matrix.audio_flows_json }}
         run: |
           python3 - << 'PY'
           import json
           import os
           import pathlib
+          import re
           import shutil
           import subprocess
 
           out_dir = pathlib.Path(os.environ["OUT_DIR"])
           ffmpeg = os.environ.get("LIVE_DESKTOP_FFMPEG") or shutil.which("ffmpeg") or "ffmpeg"
+          ffprobe_guess = str(pathlib.Path(ffmpeg).with_name("ffprobe.exe" if ffmpeg.lower().endswith(".exe") else "ffprobe"))
+          ffprobe = ffprobe_guess if pathlib.Path(ffprobe_guess).is_file() else (shutil.which("ffprobe") or "ffprobe")
           driver_exit = int(os.environ.get("DRIVER_EXIT") or "0")
+          try:
+              audio_flows = json.loads(os.environ.get("VISUAL_AUDIO_FLOWS_JSON") or "[]")
+              if not isinstance(audio_flows, list):
+                  audio_flows = []
+          except Exception:
+              audio_flows = []
+
+          def probe_audio_codecs(video_path: pathlib.Path):
+              try:
+                  res = subprocess.run(
+                      [
+                          ffprobe, "-v", "error", "-select_streams", "a",
+                          "-show_entries", "stream=codec_name",
+                          "-of", "default=noprint_wrappers=1:nokey=1",
+                          str(video_path),
+                      ],
+                      capture_output=True,
+                      text=True,
+                      check=False,
+                  )
+                  if res.returncode != 0:
+                      return []
+                  return [line.strip().lower() for line in res.stdout.splitlines() if line.strip()]
+              except Exception:
+                  return []
+
+          def detect_max_volume_db(video_path: pathlib.Path):
+              try:
+                  res = subprocess.run(
+                      [ffmpeg, "-hide_banner", "-nostats", "-i", str(video_path), "-af", "volumedetect", "-f", "null", "-"],
+                      capture_output=True,
+                      text=True,
+                      check=False,
+                  )
+                  m = re.search(r"max_volume:\s*(-?\d+(?:\.\d+)?|-inf)\s*dB", res.stderr, re.IGNORECASE)
+                  if not m:
+                      return None
+                  raw = m.group(1).lower()
+                  return float("-inf") if raw == "-inf" else float(raw)
+              except Exception:
+                  return None
+
+          def match_audio_flow(video_path: pathlib.Path, total_videos: int):
+              stem = video_path.stem.lower()
+              for fl in audio_flows:
+                  fid = str(fl.get("id") or "").lower()
+                  sid = str(fl.get("surface_id") or "").lower()
+                  if fid and fid in stem:
+                      return fl
+                  if sid and fid and f"{sid}_{fid}" in stem:
+                      return fl
+              if len(audio_flows) == 1 and total_videos == 1:
+                  return audio_flows[0]
+              return None
 
           STUCK_TOKENS = [
               "等待首帧",
@@ -872,12 +950,10 @@ jobs:
           except Exception:
               HAS_PIL = False
 
+          all_files = [p for p in sorted(out_dir.rglob("*")) if p.is_file() and p.name not in ("driver.log", "driver-health.json", "health.json")]
+          total_video_files = sum(1 for p in all_files if p.suffix.lower() in (".webm", ".mov", ".mkv", ".avi", ".mp4"))
           media_entries = []
-          for p in sorted(out_dir.rglob("*")):
-              if not p.is_file():
-                  continue
-              if p.name in ("driver.log", "driver-health.json", "health.json"):
-                  continue
+          for p in all_files:
               ext = p.suffix.lower()
               if ext in (".png", ".jpg", ".jpeg", ".bmp"):
                   dst = p.with_suffix(".webp")
@@ -892,18 +968,23 @@ jobs:
                   target_img = p
               elif ext in (".webm", ".mov", ".mkv", ".avi", ".mp4"):
                   dst = p.with_suffix(".mp4") if ext != ".mp4" else p
+                  matched_audio_flow = match_audio_flow(dst, total_video_files)
+                  src_audio_codecs = probe_audio_codecs(p)
+                  keep_audio = bool(src_audio_codecs) or (matched_audio_flow is not None)
                   if ext != ".mp4":
                       tmp = dst
-                      subprocess.run(
-                          [
-                              ffmpeg, "-y", "-i", str(p),
-                              "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                              "-crf", "28", "-r", "18",
-                              "-movflags", "+faststart", "-an",
-                              str(tmp),
-                          ],
-                          check=False,
-                      )
+                      cmd = [
+                          ffmpeg, "-y", "-i", str(p),
+                          "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                          "-crf", "28", "-r", "18",
+                          "-movflags", "+faststart",
+                      ]
+                      if keep_audio and src_audio_codecs:
+                          cmd.extend(["-c:a", "aac", "-b:a", "96k", "-ac", "2"])
+                      else:
+                          cmd.append("-an")
+                      cmd.append(str(tmp))
+                      subprocess.run(cmd, check=False)
                       if tmp.is_file() and tmp.stat().st_size > 0:
                           p.unlink(missing_ok=True)
                           target_vid = tmp
@@ -912,14 +993,28 @@ jobs:
                           continue
                   else:
                       target_vid = p
+                  out_audio_codecs = probe_audio_codecs(target_vid)
+                  has_audio = bool(out_audio_codecs)
+                  max_vol_db = detect_max_volume_db(target_vid) if has_audio else None
+                  if matched_audio_flow is not None:
+                      min_peak_db = float(matched_audio_flow.get("audio_min_peak_db", -50.0))
+                      if not has_audio:
+                          issues.append(f"missing-audio-stream:{target_vid.name}")
+                      elif max_vol_db is None or max_vol_db == float("-inf") or max_vol_db < min_peak_db:
+                          db_label = "-inf" if max_vol_db == float("-inf") else ("unknown" if max_vol_db is None else f"{max_vol_db:.1f}")
+                          issues.append(f"silent-audio-track:{target_vid.name}:max={db_label}dB<min={min_peak_db:.1f}dB")
                   size_mb = target_vid.stat().st_size / (1024 * 1024)
                   if size_mb > 4.0:
                       issues.append(f"video-oversize:{target_vid.name}:{size_mb:.2f}MiB")
-                  media_entries.append({
+                  entry = {
                       "kind": "video",
                       "file": target_vid.relative_to(out_dir).as_posix(),
                       "size_bytes": target_vid.stat().st_size,
-                  })
+                      "has_audio": has_audio,
+                  }
+                  if max_vol_db is not None and max_vol_db != float("-inf"):
+                      entry["audio_max_volume_db"] = round(max_vol_db, 2)
+                  media_entries.append(entry)
                   continue
               else:
                   continue

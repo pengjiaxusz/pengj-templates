@@ -45,14 +45,18 @@
 | `[visual_status].regression_issue_number` | integer | 否 | 可选回归追踪 Issue 编号覆盖（建议留空由 `<!-- visual-regression-tracker -->` 自动发现） |
 | `[visual_status].regression_label` | string | 否 | 回归追踪 Issue 标签名，默认 `"visual-regression"` |
 | `[[visual_boards]]` | table[] | 否 | **第一级（模块画廊）**：含 `id`、`name`、可选 `watch_paths`（增量触发）、可选 `issue_number`（留空由锚点自发现建单） |
-| `[[surfaces]]` | table[] | 否 | **第二/三级（界面 → 状态/录屏）**：含 `id`、`board`、`name`、`description`、`viewport`、`overlay`、`states`（WebP 截图列表）与 `flows`（H.264 MP4 录屏列表）；每个条目必须绑定非空可执行 `script` |
+| `[[surfaces]]` | table[] | 否 | **第二/三级（界面 → 状态/录屏）**：含 `id`、`board`、`name`、`description`、`viewport`、`overlay`、`states`（WebP 截图列表）与 `flows`（H.264 MP4 录屏列表，支持可选 `audio = true`、`audio_min_peak_db = -50.0` 与 `ui_trigger` 声明 UI 动作触发的音视频联动实证）；每个条目必须绑定非空可执行 `script` |
 
 ---
 
 ## 3. 自适应多平台排版与省流量媒体红线
 
 - **静态图**：统一 WebP（`q=82–85`，目标 `< 300 KB`、硬上限 `1 MiB`）；`--check-file` 硬拦截 PNG。
-- **短视频**：统一高压缩 H.264 MP4（`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart`，无声加 `-an`，`<= 20s`、目标 `< 1.5 MiB`、硬上限 `4 MiB`）；`--check-file` 硬拦截 WebM 与 GIF；裸链接独占一行，严禁放进 Markdown 表格。
+- **短视频（支持无声与带声多模态实证）**：
+  - 无声交互流（默认 `audio = false`）：`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart` + `-an`，`<= 20s`、目标 `< 1.5 MiB`、硬上限 `4 MiB`。
+  - 带声交互流（`flows` 声明 `audio = true`，如 UI 点击播放触发音视频联动录屏）：`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `aac`（`-c:a aac -b:a 96k -ac 2`）+ `-movflags +faststart`（严禁加 `-an`），`<= 20s`、目标 `< 2 MiB`、硬上限 `4 MiB`，确保 GitHub Issue/PR 原生内联带声播放（不单独上传裸 `.wav`/`.mp3`）。
+  - **音频流健康度校验**：CI 采集（`visual-capture-reusable.yml`）与本地预检（`sync-visual-board.mjs --check-file <mp4> --require-audio`）对 `audio = true` 的短视频自动校验音轨存在性（`ffprobe` `codec_type=audio`）与非静音峰值（`volumedetect` `max_volume >= audio_min_peak_db`，默认 `-50.0 dB`）；缺失音轨或全静音时自动记为 `missing-audio-stream` / `silent-audio-track` 异常并按既有 `--status anomaly` 机制原地告警。
+  - `--check-file` 硬拦截 WebM 与 GIF；裸链接独占一行，严禁放进 Markdown 表格。
 - **自适应 N 平台排版**：
   - **1 平台**：直接单图展示，不留空列；
   - **2–3 平台**：渲染并排对比表（`| P1 | P2 |` 或 `| P1 | P2 | P3 |`）；

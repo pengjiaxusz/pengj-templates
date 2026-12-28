@@ -24,9 +24,11 @@
 # - Static images: WebP (`q=82-85`, target `< 300 KB`, hard cap `1 MiB`); gallery
 #   sync (`--check-file`) hard-blocks PNG.
 # - Short videos: high-compression H.264 MP4 (`libx264`, `yuv420p`, `CRF 28`,
-#   `15-20fps`, `-movflags +faststart`, `-an` when silent, `<= 20s`, target
-#   `< 1.5 MiB`, hard cap `4 MiB`), bare URL on its own line (never inside
-#   Markdown tables; gallery sync hard-blocks WebM and GIF).
+#   `15-20fps`, `-movflags +faststart`, `-an` when silent; or `aac` audio track
+#   when a flow sets `audio = true` for UI-triggered playback/multimodal proof,
+#   `<= 20s`, target `< 1.5 MiB` silent / `< 2 MiB` with audio, hard cap `4 MiB`),
+#   bare URL on its own line (never inside Markdown tables; gallery sync
+#   hard-blocks WebM and GIF).
 # - Adaptive N-platform layout: 1 platform renders a single image, 2-3 platforms
 #   render a side-by-side table, and 4+ platforms / videos stack vertically.
 #
@@ -53,7 +55,8 @@
 # - 静态图：统一 WebP（`q=82–85`，单张目标 `< 300 KB`、硬上限 `1 MiB`）；画廊预检 `--check-file`
 #   硬拦截 PNG。
 # - 短视频：统一高压缩 H.264 MP4（`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart`，
-#   无声加 `-an`，`<= 20s`、目标 `< 1.5 MiB`、硬上限 `4 MiB`），裸链接独占一行（严禁进 Markdown 表格；
+#   无声加 `-an`；声明 `audio = true` 的交互流保留 `aac` 音轨用于 UI 动作触发带声实证，`<= 20s`、
+#   目标无声 `< 1.5 MiB` / 带声 `< 2 MiB`、硬上限 `4 MiB`），裸链接独占一行（严禁进 Markdown 表格；
 #   画廊预检硬拦截 WebM 与 GIF）。
 # - 自适应多平台排版：1 平台单图、2–3 平台并排对比表、4+ 平台与短视频纵向堆叠。
 #
@@ -123,17 +126,18 @@ name = "{% if options["repo_lang"] | default("zh") == "en" %}Core Workspace{% el
 watch_paths = ["src/ui/**", "crates/*-ui/**"]
 # issue_number = 0
 
-# {% if options["repo_lang"] | default("zh") == "en" %}Tier 2 & 3: Surfaces -> multi-state WebP screenshots (`states`) and interaction H.264 MP4 recordings (`flows`). Every entry must bind a non-empty executable script.{% else %}第二/三级：界面 -> 多状态 WebP 截图（`states`）与交互 H.264 MP4 录屏（`flows`）。每个条目必须绑定非空可执行脚本，硬禁空壳。{% endif %}
-[[surfaces]]
-id = "main-overview"
-board = "core-workspace"
-name = "{% if options["repo_lang"] | default("zh") == "en" %}Main Overview{% else %}主界面总览{% endif %}"
-description = "{% if options["repo_lang"] | default("zh") == "en" %}Default startup layout at 1080p{% else %}1080p 默认启动主界面终态{% endif %}"
-viewport = "1920x1080"
-overlay = false
-states = [
-  { id = "default", description = "{% if options["repo_lang"] | default("zh") == "en" %}Default startup view{% else %}默认启动主视图{% endif %}", media = "webp", script = "scripts/visual/capture-main-overview.mjs" },
-]
-flows = [
-  # { id = "primary-interaction", description = "{% if options["repo_lang"] | default("zh") == "en" %}Primary interaction flow{% else %}核心交互操作录屏{% endif %}", media = "mp4", script = "scripts/visual/record-primary-interaction.mjs" },
-]
+# {% if options["repo_lang"] | default("zh") == "en" %}Tier 2 & 3: Surfaces -> multi-state WebP screenshots (`states`) and interaction H.264 MP4 recordings (`flows`, with optional `audio = true`, `audio_min_peak_db = -50.0`, and `ui_trigger` for synchronized UI-action + audio-video proof). Uncomment once you add real UI surfaces and executable capture scripts (kept commented on empty repos so initial push passes `gate check-visual` with zero patches).{% else %}第二/三级：界面 -> 多状态 WebP 截图（`states`）与交互 H.264 MP4 录屏（`flows`，支持可选 `audio = true`、`audio_min_peak_db = -50.0` 与 `ui_trigger` 声明 UI 动作触发的音视频联动实证）。空仓初始化默认保持注释以零补丁通过 `gate check-visual`，新增真实界面与可执行采集脚本后取消注释登记。{% endif %}
+# [[surfaces]]
+# id = "main-overview"
+# board = "core-workspace"
+# name = "{% if options["repo_lang"] | default("zh") == "en" %}Main Overview{% else %}主界面总览{% endif %}"
+# description = "{% if options["repo_lang"] | default("zh") == "en" %}Default startup layout at 1080p{% else %}1080p 默认启动主界面终态{% endif %}"
+# viewport = "1920x1080"
+# overlay = false
+# states = [
+#   { id = "default", description = "{% if options["repo_lang"] | default("zh") == "en" %}Default startup view{% else %}默认启动主视图{% endif %}", media = "webp", script = "scripts/visual/capture-main-overview.mjs" },
+# ]
+# flows = [
+#   { id = "primary-interaction", description = "{% if options["repo_lang"] | default("zh") == "en" %}Primary interaction flow{% else %}核心交互操作录屏{% endif %}", media = "mp4", script = "scripts/visual/record-primary-interaction.mjs" },
+#   { id = "playback-with-audio", description = "{% if options["repo_lang"] | default("zh") == "en" %}UI-triggered playback with synchronized audio{% else %}UI 点击播放联动带声录屏{% endif %}", media = "mp4", audio = true, audio_min_peak_db = -50.0, ui_trigger = "click Play -> verify Playing state -> record synchronized video+audio", script = "scripts/visual/record-playback-with-audio.mjs" },
+# ]
