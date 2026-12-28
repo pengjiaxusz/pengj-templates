@@ -2639,10 +2639,6 @@ mod tests {
         std::fs::write(path, content)
     }
 
-    fn manifest_key(path: &str) -> String {
-        path.replace('/', std::path::MAIN_SEPARATOR_STR)
-    }
-
     fn unique_id() -> u32 {
         use std::sync::atomic::{AtomicU32, Ordering};
         static COUNTER: AtomicU32 = AtomicU32::new(0);
