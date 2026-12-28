@@ -1535,19 +1535,22 @@ id = "toggle"
     #[test]
     fn layer2_runs_safe_coverage_script_and_blocks_nonzero() {
         let dir = TempDir::new("layer2-run");
-        dir.write("scripts/ok.sh", "#!/usr/bin/env bash\nexit 0\n");
+        dir.write("scripts/ok.mjs", "process.exit(0);\n");
         dir.write(
-            "scripts/fail.sh",
-            "#!/usr/bin/env bash\necho 'missing page foo' >&2\nexit 2\n",
+            "scripts/fail.mjs",
+            "console.error('missing page foo');\nprocess.exit(2);\n",
         );
-        dir.write(MANIFEST_FILE, "coverage_check_script = \"scripts/ok.sh\"\n");
+        dir.write(
+            MANIFEST_FILE,
+            "coverage_check_script = \"scripts/ok.mjs\"\n",
+        );
         let ok_report =
             evaluate_in(dir.path(), &Config::default(), &CheckOptions::default()).unwrap();
         assert!(!ok_report.has_failures());
 
         dir.write(
             MANIFEST_FILE,
-            "coverage_check_cmd = \"bash scripts/fail.sh\"\n",
+            "coverage_check_cmd = \"node scripts/fail.mjs\"\n",
         );
         let fail_report =
             evaluate_in(dir.path(), &Config::default(), &CheckOptions::default()).unwrap();
@@ -1558,15 +1561,15 @@ id = "toggle"
     #[test]
     fn layer2_reads_capture_table_coverage_check_cmd() {
         let dir = TempDir::new("layer2-capture-table");
-        dir.write("scripts/ok.sh", "#!/usr/bin/env bash\nexit 0\n");
+        dir.write("scripts/ok.mjs", "process.exit(0);\n");
         dir.write(
-            "scripts/fail.sh",
-            "#!/usr/bin/env bash\necho 'uncovered surface bar' >&2\nexit 1\n",
+            "scripts/fail.mjs",
+            "console.error('uncovered surface bar');\nprocess.exit(1);\n",
         );
 
         dir.write(
             MANIFEST_FILE,
-            "[capture]\ncoverage_check_cmd = \"bash scripts/ok.sh\"\n",
+            "[capture]\ncoverage_check_cmd = \"node scripts/ok.mjs\"\n",
         );
         let ok_report =
             evaluate_in(dir.path(), &Config::default(), &CheckOptions::default()).unwrap();
@@ -1574,7 +1577,7 @@ id = "toggle"
 
         dir.write(
             MANIFEST_FILE,
-            "[capture]\ncoverage_check_cmd = \"bash scripts/fail.sh\"\n",
+            "[capture]\ncoverage_check_cmd = \"node scripts/fail.mjs\"\n",
         );
         let fail_report =
             evaluate_in(dir.path(), &Config::default(), &CheckOptions::default()).unwrap();
