@@ -76,7 +76,7 @@ Avoid ambiguous "real machine" wording; strictly distinguish **Cloud Desktop Liv
 - **Trigger & Unified Media Spec (Driven by `.github/visual-manifest.toml`)**:
   - When PR changes match `ui_paths` in `.github/visual-manifest.toml`, deliver **1–3 curated final visuals** via **`gh >= v2.107.0 --attach`** (GitHub native `user-attachments`—never use draft release `untagged-*` links or orphan branches).
   - **Static images (comparisons & diagnostics)**: Unified **WebP (`q=82–85`)**, target **`< 300 KB`**, hard cap **`1 MiB`** (including Before/After collages and clean + diagnostic overlay dual frames). Gallery sync (`sync-visual-board.mjs --check-file`) hard-blocks PNG; PR diagnostic overlays may attach PNG **only** as an explicit exception when lossless pixel-level comparison is required.
-  - **Short videos (dynamic interactions / drag / zoom / animations / 3D rotation)**: Unified **high-compression H.264 MP4** (`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart`, add `-an` when silent), **`<= 20s`**, target **`< 1.5 MiB`**, hard cap **`4 MiB`**, bare URL on its own line (never `#alt`, never inside Markdown tables); **WebM and GIF are strictly rejected**.
+  - **Short videos (dynamic interactions / drag / zoom / animations / 3D rotation / audio playback)**: Unified **high-compression H.264 MP4** (`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart`; add `-an` when silent, or retain a real **`aac` audio track** when `flows` declares `audio = true`), **`<= 20s`**, target **`< 1.5 MiB`** (silent) / **`< 2 MiB`** (with audio), hard cap **`4 MiB`**, bare URL on its own line (never `#alt`, never inside Markdown tables); **WebM and GIF are strictly rejected**.
   - Pure non-visual refactors touching `ui_paths` must state `[skip-visual: <reason>]` in the PR body or comment; non-UI PRs skip automatically.
 - **Pre-Capture Sanitization & Private Repo Isolation (Hard Redlines)**:
   - Before capturing any screenshot or recording, clear the screen and keep only the target application window visible—**never** allow PATs, secrets, environment variables, or unrelated windows into frame.
@@ -90,6 +90,8 @@ Avoid ambiguous "real machine" wording; strictly distinguish **Cloud Desktop Liv
   3. **Lavapipe Render Settle Time**: Under Lavapipe CPU rasterization, wait for frame convergence (3–6s or `wait_stable` / `burst-shot` `changed_from_prev`) after launch or resize before capturing final visuals.
   4. **Idempotent `shutdown`**: Treat HTTP `404` on `shutdown` as already cleanly closed.
   5. **Cold-State Real-Input Page Switching & 3D Viewport Baseline**: In cloud `live-desktop` acceptance, drive multi-round cross-page navigation clicks directly with real input **before** triggering any screenshot/readback sync pipeline, so in-flight GPU sync or buffer race crashes (`SIGSEGV`) are reliably surfaced. Combine pixel sampling (transparent full-bleed titlebar matching viewport sky RGB and reverting to opaque surface on settings pages), bounding-box clearance assertions (banner-to-toolbar and drawer-to-Gizmo/scale-bar zero overlap), and A11y tree locale sync checks (zero internal codenames). For 3D viewports, verify upright Vulkan Y-flip orientation, intuitive vertical orbit drag synchronized with the orientation Gizmo, and real CSM shadow resolution scaling per tier (e.g., `1024/2048/4096px`, no `0px` degradation).
+  6. **Mesa 25.2.8 Lavapipe Viewport Width Pitfall**: Under Linux software Vulkan (Mesa 25.2.8 Lavapipe), desktop app viewports with width `<= 1500px` rendering complex audio/mixer panels (e.g., `mastering_rack`, `drum_pad_16`) can trigger an upstream LLVMpipe JIT `SIGSEGV`; standardize cloud `live-desktop.yml` Linux acceptance resolutions on `1600x900` or `1920x1080`.
+  7. **Audio / Multimedia Desktop App Dual-Mode Live Acceptance**: For desktop apps with audio output or playback, `live-desktop.yml` MUST produce an H.264 MP4 with a real `aac` audio track (configuring `audio = true`, `audio_min_peak_db`, and `ui_trigger` in `.github/visual-manifest.toml` `flows` instead of downgrading to silent `-an`), and automatically verify non-silence and visual gallery archival via `sync-visual-board.mjs --require-audio`.
 
 ## 8. Capture-as-QA 6-Point Veto Gate, Auto Defect Triage & `visual-boards` Delegation
 
@@ -101,7 +103,7 @@ Treat every screenshot and recording capture as a quality gate—**never blind-u
   3. **100% Scene Accuracy**: The frame matches the exact declared scene, state, and focus/selection target—zero wrong pages, empty placeholders, or mid-transition renders.
   4. **Zero Abnormal Environment Pollution**: Zero unexpected error banners, crash dialogs, stray debug HUDs (except explicit diagnostic frames), or unrelated windows/secrets in frame.
   5. **Authentic Platform Labels**: Platform labels (`Windows` / `Linux` or custom platform pairs) strictly match the actual OS/environment that produced the frame—never reuse one platform's capture for another.
-  6. **Bandwidth-Friendly Format & Size Compliance**: WebP (`q=82–85`, target `< 300 KB`, hard cap `1 MiB`, no PNG on boards) or high-compression H.264 MP4 (`libx264`, `yuv420p`, `CRF 28`, `15–20fps`, `+faststart`, `<= 20s`, target `< 1.5 MiB`, hard cap `4 MiB`, no WebM/GIF), passing `sync-visual-board.mjs --check-file`.
+  6. **Bandwidth-Friendly Format & Size Compliance**: WebP (`q=82–85`, target `< 300 KB`, hard cap `1 MiB`, no PNG on boards) or high-compression H.264 MP4 (`libx264`, `yuv420p`, `CRF 28`, `15–20fps`, `+faststart`, `<= 20s`, target `< 1.5 MiB` silent / `< 2 MiB` with audio, hard cap `4 MiB`, no WebM/GIF), passing `sync-visual-board.mjs --check-file` (plus `--require-audio` for `audio = true` flows).
 - **Automatic Defect Triage**:
   - **Capture script or runner environment defect**: Fix the script or environment on the spot and re-capture until all 6 gates pass.
   - **Real product rendering or UI bug**: **Strictly forbidden** to upload a defective capture to a visual board as filler; leave the slot marked `_Pending capture after fix_` and aggregate the confirmed bug into the single `Backlog` draft `spec` Issue per Section 2.
@@ -175,7 +177,7 @@ Treat every screenshot and recording capture as a quality gate—**never blind-u
 - **按 `.github/visual-manifest.toml` `ui_paths` 触发与统一媒体口径**：
   - 仅当 PR 改动命中 `ui_paths` 时，通过 **`gh >= v2.107.0 --attach`** 上传 **1–3 个精选成品视觉文件**至目标仓 GitHub 原生 `user-attachments`（**彻底废弃**草稿 Release `untagged-*` 链接与孤儿分支方案）。
   - **静态图（对比图与诊断图）**：统一使用 **WebP（`q=82–85`）**，单张目标 **`< 300 KB`**、硬上限 **`1 MiB`**（含 Before/After 拼图及热区/焦点/拖拽/避让双帧诊断图）。画廊端 `sync-visual-board.mjs --check-file` **硬拦截 PNG**；PR 诊断图仅在明确要求无损像素级比对时可特例附 PNG。
-  - **短视频（动态交互/拖拽/缩放/动画/3D 旋转）**：统一使用**高压缩 H.264 MP4**（`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart`，无声加 `-an`），时长 **`<= 20s`**、目标 **`< 1.5 MiB`**、硬上限 **`4 MiB`**，裸链接独占一行（严禁 `#alt`、严禁进 Markdown 表格）；**硬拦截 WebM 与 GIF**。
+  - **短视频（动态交互/拖拽/缩放/动画/3D 旋转/音频回放）**：统一使用**高压缩 H.264 MP4**（`libx264` + `yuv420p` + `CRF 28` + `15–20fps` + `-movflags +faststart`，无声加 `-an`，`flows` 声明 `audio = true` 时保留真 **`aac` 音轨**），时长 **`<= 20s`**、目标无声 **`< 1.5 MiB`** / 带声 **`< 2 MiB`**、硬上限 **`4 MiB`**，裸链接独占一行（严禁 `#alt`、严禁进 Markdown 表格）；**硬拦截 WebM 与 GIF**。
   - 纯重构等无视觉变化改动须在 PR 正文或评论中显式声明 `[skip-visual: <理由>]` 豁免；未命中 `ui_paths` 的纯后端/CI/文档 PR 自动放行。
 - **采集前脱敏门禁与私有仓零泄漏红线**：
   - 截录前强制清屏且仅保留目标应用窗口，**严禁** PAT、密钥、环境变量或非目标窗口入镜。
@@ -189,6 +191,8 @@ Treat every screenshot and recording capture as a quality gate—**never blind-u
   3. **Lavapipe 软光栅收敛等待**：在 Lavapipe 软光栅下启动程序或缩放窗口后，预留 3–6 秒（或配合 `wait_stable` / `burst-shot` 观察 `changed_from_prev`）再抓成品图，避免截到未绘制完的过渡帧。
   4. **`shutdown` 幂等容忍 `404`**：若会话已因空闲超时自动退出并清理握手文件，`shutdown` 返回 `404` 视为已安全关闭，不判失败。
   5. **冷状态直点跨页与 3D 视口严苛断言**：云端 `live-desktop` 实机验收必须在**未预先触发截屏/回读同步管线**的冷状态下，直接用真实输入连续多轮点击跨页导航，以稳定捕获帧内 GPU 同步/缓冲竞争崩溃（`SIGSEGV`）；同时结合像素采样验证全出血标题栏真透明融合（与视口天空 RGB 一致，切回设置页恢复不透明底色）、边界框几何断言验证零叠压/零遮挡（更新横幅→工具条、抽屉→Gizmo/比例尺净空）及 A11y 树多语种同步（零内部代号）。涉及 3D 视口时，须实测验证 Vulkan 坐标系 Y 翻转朝向正确、垂直轨道拖拽符合直觉且与方向 Gizmo 同步、CSM 阴影分辨率按档位（如 `1024/2048/4096px`）真实生效无 `0px` 退化。
+  6. **Mesa 25.2.8 Lavapipe 视口宽度避坑**：在 Linux 软件 Vulkan（Mesa 25.2.8 Lavapipe）下，桌面应用视口宽度 `<= 1500px` 触发复杂音频/混音面板（如 `mastering_rack`、`drum_pad_16`）可能触发上游 LLVMpipe JIT `SIGSEGV`；云端 `live-desktop.yml` Linux 实机验收应统一采用标准桌面分辨率 `1600×900` 或 `1920×1080`。
+  7. **音频/多媒体桌面应用双模实机验收范式**：对于含音频输出或回放的桌面应用，`live-desktop.yml` 应产出带真 `AAC` 音轨的 H.264 MP4（在 `.github/visual-manifest.toml` `flows` 中配置 `audio = true`、`audio_min_peak_db`、`ui_trigger`，严禁静默降级为无声 `-an`），并通过 `sync-visual-board.mjs --require-audio` 自动校验非静音与视觉留档同步。
 
 ## 8. 采图即 QA 6 项一票否决门禁、自动缺陷分流与 `visual-boards` 画廊委派
 
@@ -200,7 +204,7 @@ Treat every screenshot and recording capture as a quality gate—**never blind-u
   3. **页面 100% 对号入座**：画面严格匹配声明的场景、状态与焦点/选中目标，无错页、空占位或未绘制完的过渡帧。
   4. **零异常环境污染**：画面内无意外报错条、崩溃弹窗、非诊断帧的调试 HUD 残留，以及非目标窗口或敏感凭据。
   5. **平台标签真实一致**：平台标注（`Windows` / `Linux` 或自定义平台对）与实际产图环境 100% 一致，严禁拿单平台截图冒充另一平台。
-  6. **省流量格式与体积达标**：静态图为 WebP（`q=82–85`，目标 `< 300 KB`、硬上限 `1 MiB`，画廊禁 PNG），短视频为高压缩 H.264 MP4（`libx264`、`yuv420p`、`CRF 28`、`15–20fps`、`+faststart`、`<= 20s`，目标 `< 1.5 MiB`、硬上限 `4 MiB`，禁 WebM/GIF），并通过 `sync-visual-board.mjs --check-file` 预检。
+  6. **省流量格式与体积达标**：静态图为 WebP（`q=82–85`，目标 `< 300 KB`、硬上限 `1 MiB`，画廊禁 PNG），短视频为高压缩 H.264 MP4（`libx264`、`yuv420p`、`CRF 28`、`15–20fps`、`+faststart`、`<= 20s`，目标无声 `< 1.5 MiB` / 带声 `< 2 MiB`、硬上限 `4 MiB`，禁 WebM/GIF），并通过 `sync-visual-board.mjs --check-file` 预检（带声流须追加 `--require-audio`）。
 - **自动缺陷分流**：
   - **采图脚本或热机环境问题**：当场自修脚本或环境并重采，直至 6 项门禁全部通过。
   - **产品真实渲染或 UI 缺陷**：**严禁将残次图硬塞画廊充数**；保持对应槽位为 `_待修复后补采_`，并按本技能第 2 节规则归集进唯一 `Backlog` 草稿 `spec` Issue。
