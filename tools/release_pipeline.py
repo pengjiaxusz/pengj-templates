@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import tomllib
 import zipfile
 from pathlib import Path
@@ -165,6 +166,7 @@ def resolve_config(manifest: dict[str, Any], inputs: dict[str, Any]) -> dict[str
     notes = _subtable("notes", "release_notes")
     delta = _subtable("delta")
     library = _subtable("library")
+    installer = _subtable("installer")
 
     def pick_str(input_key: str, *manifest_candidates: Any, default: str = "") -> str:
         in_val = _as_str(inputs.get(input_key))
@@ -401,6 +403,100 @@ def resolve_config(manifest: dict[str, Any], inputs: dict[str, Any]) -> dict[str
         manifest.get("library_crates"),
     )
 
+    default_installer_enabled = (
+        mode == "desktop" and not package_cmd and not parallel_list
+    )
+    in_installer_enabled = _as_str(inputs.get("installer_enabled"))
+    if in_installer_enabled:
+        installer_enabled = _parse_bool(in_installer_enabled, default_installer_enabled)
+    elif "enabled" in installer:
+        installer_enabled = _parse_bool(installer.get("enabled"), default_installer_enabled)
+    else:
+        installer_enabled = default_installer_enabled
+
+    default_app_name = (
+        " ".join(part.capitalize() for part in re.split(r"[-_\s]+", archive_prefix) if part)
+        or "App"
+    )
+    safe_id_suffix = re.sub(r"[^a-z0-9.-]+", "-", archive_prefix.lower()).strip("-") or "app"
+    default_app_id = f"dev.unbound.{safe_id_suffix}"
+
+    installer_app_id = pick_str(
+        "installer_app_id",
+        installer.get("app_id"),
+        default=default_app_id,
+    )
+    installer_app_name = pick_str(
+        "installer_app_name",
+        installer.get("app_name"),
+        default=default_app_name,
+    )
+    installer_publisher = pick_str(
+        "installer_publisher",
+        installer.get("publisher"),
+        default="Unbound UI",
+    )
+    installer_description = pick_str(
+        "installer_description",
+        installer.get("description"),
+        default=f"{installer_app_name} desktop application",
+    )
+    installer_homepage = pick_str(
+        "installer_homepage",
+        installer.get("homepage"),
+        default="",
+    )
+    installer_windows_enabled = (
+        _parse_bool(installer.get("windows_enabled"), installer_enabled)
+        if "windows_enabled" in installer
+        else installer_enabled
+    )
+    installer_windows_manifest = pick_str(
+        "installer_windows_manifest",
+        installer.get("windows_manifest"),
+        installer.get("manifest"),
+    )
+    installer_windows_icon = pick_str(
+        "installer_windows_icon",
+        installer.get("windows_icon"),
+        installer.get("icon"),
+    )
+    installer_windows_tag = pick_str(
+        "installer_windows_tag",
+        installer.get("windows_tag"),
+        installer.get("unbound_installer_tag"),
+        default="v0.6.4",
+    )
+    installer_windows_silent_e2e = (
+        _parse_bool(installer.get("windows_silent_e2e"), True)
+        if "windows_silent_e2e" in installer
+        else True
+    )
+    installer_linux_deb_enabled = (
+        _parse_bool(installer.get("linux_deb_enabled"), installer_enabled)
+        if "linux_deb_enabled" in installer
+        else installer_enabled
+    )
+    installer_linux_deb_depends = pick_str(
+        "installer_linux_deb_depends",
+        installer.get("linux_deb_depends"),
+        default="libc6, libvulkan1",
+    )
+    installer_linux_deb_section = pick_str(
+        "installer_linux_deb_section",
+        installer.get("linux_deb_section"),
+        default="utils",
+    )
+    installer_linux_deb_categories = pick_str(
+        "installer_linux_deb_categories",
+        installer.get("linux_deb_categories"),
+        default="Utility;",
+    )
+    installer_linux_deb_icon = pick_str(
+        "installer_linux_deb_icon",
+        installer.get("linux_deb_icon"),
+    )
+
     manifest_targets = (
         manifest.get("targets")
         or manifest.get("target")
@@ -471,6 +567,22 @@ def resolve_config(manifest: dict[str, Any], inputs: dict[str, Any]) -> dict[str
         "library_publish_crates": "true" if library_publish_crates else "false",
         "library_publish_cmd": library_publish_cmd,
         "library_crates": library_crates,
+        "installer_enabled": "true" if installer_enabled else "false",
+        "installer_app_id": installer_app_id,
+        "installer_app_name": installer_app_name,
+        "installer_publisher": installer_publisher,
+        "installer_description": installer_description,
+        "installer_homepage": installer_homepage,
+        "installer_windows_enabled": "true" if installer_windows_enabled else "false",
+        "installer_windows_manifest": installer_windows_manifest,
+        "installer_windows_icon": installer_windows_icon,
+        "installer_windows_tag": installer_windows_tag,
+        "installer_windows_silent_e2e": "true" if installer_windows_silent_e2e else "false",
+        "installer_linux_deb_enabled": "true" if installer_linux_deb_enabled else "false",
+        "installer_linux_deb_depends": installer_linux_deb_depends,
+        "installer_linux_deb_section": installer_linux_deb_section,
+        "installer_linux_deb_categories": installer_linux_deb_categories,
+        "installer_linux_deb_icon": installer_linux_deb_icon,
         "matrix_json": chosen_matrix_json,
     }
 
@@ -785,6 +897,382 @@ def run_parallel_commands(
     return results
 
 
+def _toml_str(val: str) -> str:
+    return json.dumps(val, ensure_ascii=False)
+
+
+def render_windows_installer_manifest(
+    *,
+    app_id: str,
+    app_name: str,
+    version: str,
+    publisher: str,
+    description: str,
+    homepage: str,
+    binary_name: str,
+    extra_binaries: list[str] | None = None,
+    icon_path: str = "",
+) -> str:
+    exe_name = binary_name if binary_name.lower().endswith(".exe") else f"{binary_name}.exe"
+    procs = [exe_name]
+    for extra in extra_binaries or []:
+        name = extra.strip()
+        if not name:
+            continue
+        extra_exe = name if name.lower().endswith(".exe") else f"{name}.exe"
+        if extra_exe not in procs:
+            procs.append(extra_exe)
+    procs_toml = "[" + ", ".join(_toml_str(p) for p in procs) + "]"
+    safe_dir_name = re.sub(r'[<>:"/\\|?*]+', "", app_name).strip() or binary_name
+    shortcut_icon = icon_path.strip() if icon_path.strip() else exe_name
+
+    lines = [
+        "schema_version = 2",
+        "",
+        "[app]",
+        f"id = {_toml_str(app_id)}",
+        f"name = {_toml_str(app_name)}",
+        f"version = {_toml_str(version)}",
+        f"publisher = {_toml_str(publisher)}",
+        f"description = {_toml_str(description)}",
+    ]
+    if homepage.strip():
+        lines.append(f"homepage = {_toml_str(homepage.strip())}")
+    lines.append(f"executable = {_toml_str(exe_name)}")
+    if icon_path.strip():
+        lines.append(f"icon = {_toml_str(icon_path.strip())}")
+
+    lines.extend(
+        [
+            "",
+            "[install]",
+            'scope = "user_choice"',
+            'default_scope = "per_user"',
+            f"default_dir_user = {_toml_str(f'%LOCALAPPDATA%\\\\Programs\\\\{safe_dir_name}')}",
+            f"default_dir_machine = {_toml_str(f'%PROGRAMFILES%\\\\{safe_dir_name}')}",
+            "allow_dir_change = true",
+            "allow_scope_change = true",
+            "register_uninstaller = true",
+            f"running_processes = {procs_toml}",
+            'install_dir_cleanup_globs = ["*.old", "*.bak", "*.new", "*.tmp"]',
+            "",
+            "[[components]]",
+            'id = "core"',
+            f"name = {_toml_str(app_name)}",
+            f"description = {_toml_str(f'{app_name} application executable and runtime assets')}",
+            "required = true",
+            "default_selected = true",
+            'payload_prefix = ""',
+            "",
+            "[[shortcuts]]",
+            f"name = {_toml_str(app_name)}",
+            f"target = {_toml_str(exe_name)}",
+            f"description = {_toml_str(f'Launch {app_name}')}",
+            f"icon = {_toml_str(shortcut_icon)}",
+            'working_dir = "{install_dir}"',
+            'location = "start_menu_program_folder"',
+            'component = "core"',
+            "default_enabled = true",
+            "optional = true",
+            "",
+            "[[shortcuts]]",
+            f"name = {_toml_str(app_name)}",
+            f"target = {_toml_str(exe_name)}",
+            f"description = {_toml_str(f'Launch {app_name}')}",
+            f"icon = {_toml_str(shortcut_icon)}",
+            'working_dir = "{install_dir}"',
+            'location = "desktop"',
+            'component = "core"',
+            "default_enabled = true",
+            "optional = true",
+            "",
+            "[theme]",
+            'mode = "system"',
+            "use_mica = true",
+            f"welcome_title = {_toml_str(app_name)}",
+            f"welcome_subtitle = {_toml_str(description)}",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def build_windows_installer(
+    *,
+    cli_path: Path,
+    stub_path: Path,
+    stage_dir: Path,
+    out_file: Path,
+    version: str,
+    app_id: str,
+    app_name: str,
+    publisher: str,
+    description: str,
+    homepage: str,
+    binary_name: str,
+    extra_binaries: list[str] | None = None,
+    manifest_template: Path | None = None,
+    icon_path: str = "",
+) -> Path:
+    if not stage_dir.is_dir():
+        raise FileNotFoundError(f"Stage directory not found: {stage_dir}")
+    if not cli_path.is_file():
+        raise FileNotFoundError(f"unbound-installer CLI not found: {cli_path}")
+    if not stub_path.is_file():
+        raise FileNotFoundError(f"unbound-installer stub not found: {stub_path}")
+
+    clean_version = version.lstrip("v").strip()
+    if not clean_version:
+        raise ValueError("Installer version must not be empty")
+
+    if manifest_template is not None and manifest_template.is_file():
+        raw = manifest_template.read_text(encoding="utf-8")
+        manifest_text = re.sub(
+            r'^version\s*=\s*"[^"]*"',
+            f"version = {_toml_str(clean_version)}",
+            raw,
+            count=1,
+            flags=re.MULTILINE,
+        )
+    else:
+        manifest_text = render_windows_installer_manifest(
+            app_id=app_id,
+            app_name=app_name,
+            version=clean_version,
+            publisher=publisher,
+            description=description,
+            homepage=homepage,
+            binary_name=binary_name,
+            extra_binaries=extra_binaries,
+            icon_path=icon_path,
+        )
+
+    if re.search(r'default_dir_(?:user|machine)\s*=\s*"[^"]*\{[a-z_]+\}', manifest_text):
+        raise ValueError(
+            "Windows installer manifest default_dir_* must use %LOCALAPPDATA% / %PROGRAMFILES%, not {placeholder}"
+        )
+
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="unbound-installer-") as tmp_dir:
+        tmp_manifest = Path(tmp_dir) / "installer.release.toml"
+        tmp_manifest.write_text(manifest_text, encoding="utf-8")
+
+        subprocess.run([str(cli_path), "validate", str(tmp_manifest)], check=True)
+        subprocess.run(
+            [
+                str(cli_path),
+                "pack",
+                "--manifest",
+                str(tmp_manifest),
+                "--source",
+                str(stage_dir),
+                "--stub",
+                str(stub_path),
+                "--output",
+                str(out_file),
+            ],
+            check=True,
+        )
+    return out_file
+
+
+def _deb_arch(arch: str) -> str:
+    norm = arch.strip().lower()
+    if norm in ("x86_64", "amd64", "x64"):
+        return "amd64"
+    if norm in ("aarch64", "arm64"):
+        return "arm64"
+    return norm or "amd64"
+
+
+def build_linux_deb(
+    *,
+    stage_dir: Path,
+    out_file: Path,
+    package_name: str,
+    binary_name: str,
+    version: str,
+    arch: str,
+    app_name: str,
+    publisher: str,
+    description: str,
+    homepage: str,
+    depends: str = "libc6, libvulkan1",
+    section: str = "utils",
+    categories: str = "Utility;",
+    extra_binaries: list[str] | None = None,
+    icon_path: Path | None = None,
+    workspace_dir: Path | None = None,
+) -> Path:
+    if not stage_dir.is_dir():
+        raise FileNotFoundError(f"Stage directory not found: {stage_dir}")
+    if not shutil.which("dpkg-deb"):
+        raise RuntimeError("dpkg-deb is required to build Linux .deb packages")
+
+    clean_version = version.lstrip("v").strip()
+    if not clean_version:
+        raise ValueError("Package version must not be empty")
+    deb_version = clean_version.replace("-", "~")
+    deb_pkg = re.sub(r"[^a-z0-9+.-]+", "-", package_name.lower()).strip("-")
+    if not deb_pkg or not deb_pkg[0].isalnum():
+        deb_pkg = f"app-{deb_pkg or 'pkg'}"
+    deb_arch = _deb_arch(arch)
+
+    main_bin_src = stage_dir / binary_name
+    if not main_bin_src.is_file():
+        raise FileNotFoundError(f"Primary binary not found in stage dir: {main_bin_src}")
+
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="pengj-deb-") as tmp_dir:
+        pkg_root = Path(tmp_dir) / f"{deb_pkg}_{clean_version}_{deb_arch}"
+        debian_dir = pkg_root / "DEBIAN"
+        lib_dir = pkg_root / "usr" / "lib" / deb_pkg
+        bin_dir = pkg_root / "usr" / "bin"
+        apps_dir = pkg_root / "usr" / "share" / "applications"
+        doc_dir = pkg_root / "usr" / "share" / "doc" / deb_pkg
+
+        for d in (debian_dir, lib_dir, bin_dir, apps_dir, doc_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+        for entry in sorted(stage_dir.iterdir(), key=lambda p: p.name):
+            dst = lib_dir / entry.name
+            if entry.is_dir():
+                shutil.copytree(entry, dst, dirs_exist_ok=True)
+            else:
+                shutil.copy2(entry, dst)
+
+        installed_main = lib_dir / binary_name
+        installed_main.chmod(0o755)
+        os.symlink(f"/usr/lib/{deb_pkg}/{binary_name}", bin_dir / binary_name)
+
+        for extra in extra_binaries or []:
+            ename = extra.strip()
+            if ename and (lib_dir / ename).is_file():
+                (lib_dir / ename).chmod(0o755)
+                link_path = bin_dir / ename
+                if not link_path.exists() and not link_path.is_symlink():
+                    os.symlink(f"/usr/lib/{deb_pkg}/{ename}", link_path)
+
+        icon_entry = "application-x-executable"
+        if icon_path is not None and icon_path.is_file():
+            ext = icon_path.suffix.lower()
+            if ext == ".svg":
+                icon_dir = pkg_root / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps"
+                icon_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(icon_path, icon_dir / f"{deb_pkg}.svg")
+                icon_entry = deb_pkg
+            elif ext == ".png":
+                icon_dir = pkg_root / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps"
+                icon_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(icon_path, icon_dir / f"{deb_pkg}.png")
+                icon_entry = deb_pkg
+
+        if workspace_dir is not None:
+            notices = workspace_dir / "THIRD_PARTY_NOTICES.md"
+            if notices.is_file():
+                shutil.copy2(notices, doc_dir / "THIRD_PARTY_NOTICES.md")
+
+        cats = categories.strip() or "Utility;"
+        if not cats.endswith(";"):
+            cats += ";"
+        desktop_content = "\n".join(
+            [
+                "[Desktop Entry]",
+                "Type=Application",
+                f"Name={app_name}",
+                f"Comment={description}",
+                f"Exec=/usr/bin/{binary_name}",
+                f"Icon={icon_entry}",
+                "Terminal=false",
+                f"Categories={cats}",
+                "",
+            ]
+        )
+        desktop_file = apps_dir / f"{deb_pkg}.desktop"
+        desktop_file.write_text(desktop_content, encoding="utf-8")
+        desktop_file.chmod(0o644)
+
+        total_bytes = sum(
+            p.stat().st_size for p in (pkg_root / "usr").rglob("*") if p.is_file() and not p.is_symlink()
+        )
+        installed_size_kb = max(1, (total_bytes + 1023) // 1024)
+        short_desc = " ".join(description.splitlines()).strip() or f"{app_name} desktop application"
+        maintainer = f"{publisher} <maintainers@unbound-ui.dev>"
+        control_lines = [
+            f"Package: {deb_pkg}",
+            f"Version: {deb_version}",
+            f"Section: {section.strip() or 'utils'}",
+            "Priority: optional",
+            f"Architecture: {deb_arch}",
+            f"Installed-Size: {installed_size_kb}",
+            f"Depends: {depends.strip() or 'libc6'}",
+            f"Maintainer: {maintainer}",
+        ]
+        if homepage.strip():
+            control_lines.append(f"Homepage: {homepage.strip()}")
+        control_lines.append(f"Description: {short_desc}")
+        control_lines.append(f" {short_desc}")
+        control_lines.append("")
+        control_file = debian_dir / "control"
+        control_file.write_text("\n".join(control_lines), encoding="utf-8")
+        control_file.chmod(0o644)
+
+        subprocess.run(
+            ["dpkg-deb", "--build", "--root-owner-group", str(pkg_root), str(out_file)],
+            check=True,
+        )
+    return out_file
+
+
+def _cmd_build_windows_installer(args: argparse.Namespace) -> int:
+    extra_bins = [b for b in (args.extra_binaries or "").split() if b.strip()]
+    manifest_tpl = Path(args.manifest) if args.manifest else None
+    out = build_windows_installer(
+        cli_path=Path(args.cli),
+        stub_path=Path(args.stub),
+        stage_dir=Path(args.stage_dir),
+        out_file=Path(args.out_file),
+        version=args.version,
+        app_id=args.app_id,
+        app_name=args.app_name,
+        publisher=args.publisher,
+        description=args.description,
+        homepage=args.homepage,
+        binary_name=args.binary_name,
+        extra_binaries=extra_bins,
+        manifest_template=manifest_tpl,
+        icon_path=args.icon,
+    )
+    print(f"Built Windows installer: {out}")
+    return 0
+
+
+def _cmd_build_linux_deb(args: argparse.Namespace) -> int:
+    extra_bins = [b for b in (args.extra_binaries or "").split() if b.strip()]
+    icon_p = Path(args.icon) if args.icon else None
+    ws_p = Path(args.workspace) if args.workspace else None
+    out = build_linux_deb(
+        stage_dir=Path(args.stage_dir),
+        out_file=Path(args.out_file),
+        package_name=args.package_name,
+        binary_name=args.binary_name,
+        version=args.version,
+        arch=args.arch,
+        app_name=args.app_name,
+        publisher=args.publisher,
+        description=args.description,
+        homepage=args.homepage,
+        depends=args.depends,
+        section=args.section,
+        categories=args.categories,
+        extra_binaries=extra_bins,
+        icon_path=icon_p,
+        workspace_dir=ws_p,
+    )
+    print(f"Built Linux .deb package: {out}")
+    return 0
+
+
 def _cmd_resolve_config(args: argparse.Namespace) -> int:
     manifest = load_manifest(args.manifest)
     inputs = {
@@ -820,6 +1308,7 @@ def _cmd_resolve_config(args: argparse.Namespace) -> int:
         "library_publish_crates": os.environ.get("INPUT_LIBRARY_PUBLISH_CRATES", ""),
         "library_publish_cmd": os.environ.get("INPUT_LIBRARY_PUBLISH_CMD", ""),
         "library_crates": os.environ.get("INPUT_LIBRARY_CRATES", ""),
+        "installer_enabled": os.environ.get("INPUT_INSTALLER_ENABLED", ""),
         "matrix_json": os.environ.get("INPUT_MATRIX_JSON", ""),
     }
     resolved = resolve_config(manifest, inputs)
@@ -966,6 +1455,42 @@ def build_parser() -> argparse.ArgumentParser:
     p_par.add_argument("--os", default="")
     p_par.add_argument("--max-workers", type=int, default=4)
     p_par.set_defaults(func=_cmd_run_parallel)
+
+    p_win = sub.add_parser("build-windows-installer", help="Build Windows Setup .exe via unbound-installer")
+    p_win.add_argument("--cli", required=True)
+    p_win.add_argument("--stub", required=True)
+    p_win.add_argument("--stage-dir", required=True)
+    p_win.add_argument("--out-file", required=True)
+    p_win.add_argument("--version", required=True)
+    p_win.add_argument("--app-id", required=True)
+    p_win.add_argument("--app-name", required=True)
+    p_win.add_argument("--publisher", default="Unbound UI")
+    p_win.add_argument("--description", default="")
+    p_win.add_argument("--homepage", default="")
+    p_win.add_argument("--binary-name", required=True)
+    p_win.add_argument("--extra-binaries", default="")
+    p_win.add_argument("--manifest", default="")
+    p_win.add_argument("--icon", default="")
+    p_win.set_defaults(func=_cmd_build_windows_installer)
+
+    p_deb = sub.add_parser("build-linux-deb", help="Build FHS-compliant Linux .deb package")
+    p_deb.add_argument("--stage-dir", required=True)
+    p_deb.add_argument("--out-file", required=True)
+    p_deb.add_argument("--package-name", required=True)
+    p_deb.add_argument("--binary-name", required=True)
+    p_deb.add_argument("--version", required=True)
+    p_deb.add_argument("--arch", default="x86_64")
+    p_deb.add_argument("--app-name", required=True)
+    p_deb.add_argument("--publisher", default="Unbound UI")
+    p_deb.add_argument("--description", default="")
+    p_deb.add_argument("--homepage", default="")
+    p_deb.add_argument("--depends", default="libc6, libvulkan1")
+    p_deb.add_argument("--section", default="utils")
+    p_deb.add_argument("--categories", default="Utility;")
+    p_deb.add_argument("--extra-binaries", default="")
+    p_deb.add_argument("--icon", default="")
+    p_deb.add_argument("--workspace", default="")
+    p_deb.set_defaults(func=_cmd_build_linux_deb)
 
     return parser
 

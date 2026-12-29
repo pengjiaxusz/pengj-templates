@@ -399,5 +399,107 @@ class TestParallelPackaging(unittest.TestCase):
         self.assertEqual(codes["fail"], 2)
 
 
+class TestInstallerPackaging(unittest.TestCase):
+    def test_desktop_mode_enables_installer_by_default(self) -> None:
+        manifest = {
+            "version": 1,
+            "mode": "desktop",
+            "release": {
+                "package_name": "unbound-daw",
+                "binary_name": "unbound-daw",
+                "archive_prefix": "unbound-daw",
+            },
+        }
+        resolved = rp.resolve_config(manifest, {})
+        self.assertEqual(resolved["installer_enabled"], "true")
+        self.assertEqual(resolved["installer_windows_enabled"], "true")
+        self.assertEqual(resolved["installer_linux_deb_enabled"], "true")
+        self.assertEqual(resolved["installer_app_id"], "dev.unbound.unbound-daw")
+        self.assertEqual(resolved["installer_app_name"], "Unbound Daw")
+
+    def test_desktop_mode_skips_builtin_installer_when_package_cmd_set(self) -> None:
+        manifest = {
+            "version": 1,
+            "mode": "desktop",
+            "release": {
+                "package_name": "custom-app",
+                "binary_name": "custom-app",
+                "package_cmd": "bash packaging/build.sh",
+            },
+        }
+        resolved = rp.resolve_config(manifest, {})
+        self.assertEqual(resolved["installer_enabled"], "false")
+
+    def test_cli_mode_disables_installer_by_default(self) -> None:
+        manifest = {
+            "version": 1,
+            "mode": "cli",
+            "release": {
+                "package_name": "my-cli",
+                "binary_name": "my-cli",
+            },
+        }
+        resolved = rp.resolve_config(manifest, {})
+        self.assertEqual(resolved["installer_enabled"], "false")
+
+    def test_render_windows_installer_manifest_valid_toml(self) -> None:
+        import tomllib
+
+        text = rp.render_windows_installer_manifest(
+            app_id="dev.unbound.daw",
+            app_name="Unbound DAW",
+            version="0.1.4",
+            publisher="Unbound UI",
+            description="Digital audio workstation built with Unbound UI",
+            homepage="https://github.com/unbound-ui/unbound-daw",
+            binary_name="unbound-daw",
+            extra_binaries=["unbound-daw-helper"],
+        )
+        parsed = tomllib.loads(text)
+        self.assertEqual(parsed["schema_version"], 2)
+        self.assertEqual(parsed["app"]["id"], "dev.unbound.daw")
+        self.assertEqual(parsed["app"]["version"], "0.1.4")
+        self.assertEqual(parsed["app"]["executable"], "unbound-daw.exe")
+        self.assertEqual(
+            parsed["install"]["running_processes"],
+            ["unbound-daw.exe", "unbound-daw-helper.exe"],
+        )
+        self.assertIn("%LOCALAPPDATA%", parsed["install"]["default_dir_user"])
+        self.assertEqual(parsed["components"][0]["payload_prefix"], "")
+
+    def test_build_linux_deb_produces_valid_package(self) -> None:
+        import shutil
+        import subprocess
+
+        if not shutil.which("dpkg-deb"):
+            self.skipTest("dpkg-deb not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stage = root / "stage"
+            stage.mkdir()
+            bin_path = stage / "unbound-daw"
+            bin_path.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+            bin_path.chmod(0o755)
+            out_deb = root / "out" / "unbound-daw_0.1.4_amd64.deb"
+            built = rp.build_linux_deb(
+                stage_dir=stage,
+                out_file=out_deb,
+                package_name="unbound-daw",
+                binary_name="unbound-daw",
+                version="v0.1.4",
+                arch="x86_64",
+                app_name="Unbound DAW",
+                publisher="Unbound UI",
+                description="Unbound DAW desktop app",
+                homepage="https://github.com/unbound-ui/unbound-daw",
+                categories="AudioVideo;Audio;",
+            )
+            self.assertTrue(built.is_file())
+            contents = subprocess.check_output(["dpkg-deb", "--contents", str(built)], text=True)
+            self.assertIn("./usr/lib/unbound-daw/unbound-daw", contents)
+            self.assertIn("./usr/bin/unbound-daw -> /usr/lib/unbound-daw/unbound-daw", contents)
+            self.assertIn("./usr/share/applications/unbound-daw.desktop", contents)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -83,6 +83,7 @@ Check whether the target project has `.pengj-templates/manifest.json`:
      - **Public Rust repos**: verify `.pengj-templates/manifest.json` includes `rust-ci`, `release`, and `auto-release` (providing 30-min `scheduled-full-sweep.yml`, `cache-warmer.yml`, `release.yml`, and `scheduled-auto-release.yml`). If any is missing, run `pengj-templates-cli add-layer --dir <project-dir> --layers <missing-layers>` (repositories not yet publishing can keep the scaffold and set `enabled = false` in `.pengj-templates/auto-release.toml`).
      - **Private Rust repos**: verify `ci-worker` and `auto-release` are configured and `<owner>/<repo>` is registered in `<owner>/ci-worker` variable `TARGET_REPOS` so scheduled full sweep and auto-release run via the org proxy without burning private Actions minutes.
      - **Submodule check**: if `.gitmodules` exists, ensure `cache-warmer.yml` uses `submodules: "recursive"` and `scheduled-full-sweep.yml` uses `submodules: true` alongside any required `extra_apt_packages`.
+     - **Desktop installer check**: for every desktop application (`archetype == "rust-desktop-app"` or `release.toml` `mode = "desktop"`), verify `.pengj-templates/release.toml` declares `[release.installer]` (`enabled = true`, `app_id`, `app_name`, `publisher`, `description`) or custom `packaging/` scripts so every release ships native Windows Setup `.exe` and Linux `.deb` installers alongside portable archives.
 
 ### 2B. Adopt Mode (Adoption & Recommendation for New/Existing Projects)
 
@@ -250,6 +251,7 @@ cargo run -p pengj-templates-cli -- adopt --dir <目标项目目录> --layers <�
      - **公开 Rust 仓**：核查 `.pengj-templates/manifest.json` 是否包含 `rust-ci`、`release`、`auto-release`（确保具备每 30 分钟轮询的 `scheduled-full-sweep.yml`、`cache-warmer.yml`、`release.yml` 与 `scheduled-auto-release.yml`）。若缺失，立即执行 `pengj-templates-cli add-layer --dir <目标项目目录> --layers <缺失层>` 补齐（暂不自动发版的库仓保留骨架并在 `.pengj-templates/auto-release.toml` 将 `enabled = false` 即可）。
      - **私有 Rust 仓**：核查是否包含 `ci-worker` 与 `auto-release` 配置且已在 `<owner>/ci-worker` 的 `TARGET_REPOS` 中登记，由同组织公开代理仓承接定时全量巡检与自动发版。
      - **子模块核查**：若仓库存在 `.gitmodules`，确保 `cache-warmer.yml` 使用 `submodules: "recursive"`、`scheduled-full-sweep.yml` 使用 `submodules: true`，并按需对齐 `extra_apt_packages`。
+     - **桌面安装包核查**：凡桌面应用仓（`archetype == "rust-desktop-app"` 或 `release.toml` 中 `mode = "desktop"`），必须核查 `.pengj-templates/release.toml` 已配置 `[release.installer]`（`enabled = true` 及应用元数据）或自定义 `packaging/` 脚本，确保每次发版除便携包外稳定产出 Windows Setup `.exe` 与 Linux `.deb` 安装包。
 
 ### 2B. Adopt 模式（存量/新项目纳管与推荐）
 

@@ -361,6 +361,22 @@ jobs:
       library_publish_crates: ${{ steps.config.outputs.library_publish_crates }}
       library_publish_cmd: ${{ steps.config.outputs.library_publish_cmd }}
       library_crates: ${{ steps.config.outputs.library_crates }}
+      installer_enabled: ${{ steps.config.outputs.installer_enabled }}
+      installer_app_id: ${{ steps.config.outputs.installer_app_id }}
+      installer_app_name: ${{ steps.config.outputs.installer_app_name }}
+      installer_publisher: ${{ steps.config.outputs.installer_publisher }}
+      installer_description: ${{ steps.config.outputs.installer_description }}
+      installer_homepage: ${{ steps.config.outputs.installer_homepage }}
+      installer_windows_enabled: ${{ steps.config.outputs.installer_windows_enabled }}
+      installer_windows_manifest: ${{ steps.config.outputs.installer_windows_manifest }}
+      installer_windows_icon: ${{ steps.config.outputs.installer_windows_icon }}
+      installer_windows_tag: ${{ steps.config.outputs.installer_windows_tag }}
+      installer_windows_silent_e2e: ${{ steps.config.outputs.installer_windows_silent_e2e }}
+      installer_linux_deb_enabled: ${{ steps.config.outputs.installer_linux_deb_enabled }}
+      installer_linux_deb_depends: ${{ steps.config.outputs.installer_linux_deb_depends }}
+      installer_linux_deb_section: ${{ steps.config.outputs.installer_linux_deb_section }}
+      installer_linux_deb_categories: ${{ steps.config.outputs.installer_linux_deb_categories }}
+      installer_linux_deb_icon: ${{ steps.config.outputs.installer_linux_deb_icon }}
       matrix_json: ${{ steps.config.outputs.matrix_json }}
     steps:
       - name: 检出目标发版仓库
@@ -940,6 +956,812 @@ jobs:
           done
           tar -czf "$OUT_DIR/${PREFIX}-${{ matrix.os }}-${{ matrix.arch }}.tar.gz" -C "$STAGE" "$STAGE_NAME"
           tar -czf "$OUT_DIR/${PREFIX}_${VER}_${{ matrix.os }}-${{ matrix.arch }}_portable.tar.gz" -C "$STAGE" "$STAGE_NAME"
+      - name: 缓存 unbound-installer 工具链（Windows 安装包）
+        id: installer-tool-cache
+        if: ${{ matrix.os == 'windows' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_windows_enabled == 'true' }}
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/unbound-installer-tools
+          key: unbound-installer-${{ needs.prepare-release.outputs.installer_windows_tag }}-windows-x64
+      - name: 构建 Windows 安装包（unbound-installer）
+        if: ${{ matrix.os == 'windows' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_windows_enabled == 'true' }}
+        shell: bash
+        env:
+          INSTALLER_TAG: ${{ needs.prepare-release.outputs.installer_windows_tag }}
+          TOOL_DIR: ${{ runner.temp }}/unbound-installer-tools
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_ARCHIVE_PREFIX: ${{ needs.prepare-release.outputs.archive_prefix }}
+          RELEASE_STAGE_DIR: ${{ github.workspace }}/.release-stage/${{ matrix.id }}/${{ needs.prepare-release.outputs.stage_dir_name }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+          BIN_NAME: ${{ needs.prepare-release.outputs.binary_name }}
+          EXTRA_BINS: ${{ needs.prepare-release.outputs.extra_binaries }}
+          APP_ID: ${{ needs.prepare-release.outputs.installer_app_id }}
+          APP_NAME: ${{ needs.prepare-release.outputs.installer_app_name }}
+          PUBLISHER: ${{ needs.prepare-release.outputs.installer_publisher }}
+          DESCRIPTION: ${{ needs.prepare-release.outputs.installer_description }}
+          HOMEPAGE: ${{ needs.prepare-release.outputs.installer_homepage }}
+          MANIFEST_PATH: ${{ needs.prepare-release.outputs.installer_windows_manifest }}
+          ICON_PATH: ${{ needs.prepare-release.outputs.installer_windows_icon }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$TOOL_DIR"
+          CLI_BIN="${TOOL_DIR}/unbound-installer-cli.exe"
+          STUB_BIN="${TOOL_DIR}/unbound-installer.exe"
+          if [ ! -f "$CLI_BIN" ] || [ ! -f "$STUB_BIN" ]; then
+            BASE_URL="https://github.com/unbound-ui/unbound-installer/releases/download/${INSTALLER_TAG}"
+            curl -fsSL "${BASE_URL}/unbound-installer-cli.exe" -o "$CLI_BIN"
+            curl -fsSL "${BASE_URL}/unbound-installer.exe" -o "$STUB_BIN"
+            if curl -fsSL "${BASE_URL}/SHA256SUMS.txt" -o "${TOOL_DIR}/SHA256SUMS.txt"; then
+              (cd "$TOOL_DIR" && grep -E '  unbound-installer(-cli)?\.exe
+        if: ${{ (matrix.package_cmd || inputs.package_cmd || needs.prepare-release.outputs.package_cmd) != '' }}
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          RELEASE_MODE: ${{ needs.prepare-release.outputs.release_mode }}
+          RELEASE_PROFILE: ${{ needs.prepare-release.outputs.profile }}
+          RELEASE_TARGET_SUBDIR: ${{ needs.prepare-release.outputs.target_subdir }}
+          RELEASE_TARGET_ID: ${{ matrix.id }}
+          RELEASE_OS: ${{ matrix.os }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+          RELEASE_ARCHIVE_PREFIX: ${{ needs.prepare-release.outputs.archive_prefix }}
+          RELEASE_STAGE_NAME: ${{ needs.prepare-release.outputs.stage_dir_name }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_STAGE_DIR: ${{ github.workspace }}/.release-stage/${{ matrix.id }}/${{ needs.prepare-release.outputs.stage_dir_name }}
+          IS_DRY_RUN: ${{ needs.prepare-release.outputs.is_dry_run }}
+          IS_DRAFT: ${{ needs.prepare-release.outputs.is_draft }}
+          IS_PRERELEASE: ${{ needs.prepare-release.outputs.is_prerelease }}
+        run: ${{ matrix.package_cmd || inputs.package_cmd || needs.prepare-release.outputs.package_cmd }}
+      - name: 并行执行多模式打包任务
+        if: ${{ needs.prepare-release.outputs.parallel_commands_json != '' && needs.prepare-release.outputs.parallel_commands_json != '[]' }}
+        shell: bash
+        env:
+          PARALLEL_COMMANDS_JSON: ${{ needs.prepare-release.outputs.parallel_commands_json }}
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          RELEASE_MODE: ${{ needs.prepare-release.outputs.release_mode }}
+          RELEASE_PROFILE: ${{ needs.prepare-release.outputs.profile }}
+          RELEASE_TARGET_SUBDIR: ${{ needs.prepare-release.outputs.target_subdir }}
+          RELEASE_TARGET_ID: ${{ matrix.id }}
+          RELEASE_OS: ${{ matrix.os }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+          RELEASE_ARCHIVE_PREFIX: ${{ needs.prepare-release.outputs.archive_prefix }}
+          RELEASE_STAGE_NAME: ${{ needs.prepare-release.outputs.stage_dir_name }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_STAGE_DIR: ${{ github.workspace }}/.release-stage/${{ matrix.id }}/${{ needs.prepare-release.outputs.stage_dir_name }}
+          IS_DRY_RUN: ${{ needs.prepare-release.outputs.is_dry_run }}
+          IS_DRAFT: ${{ needs.prepare-release.outputs.is_draft }}
+          IS_PRERELEASE: ${{ needs.prepare-release.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          PIPELINE_SCRIPT="tools/release_pipeline.py"
+          if [ -f ".pengj-release-tools/tools/release_pipeline.py" ]; then
+            PIPELINE_SCRIPT=".pengj-release-tools/tools/release_pipeline.py"
+          fi
+          "$PY" "$PIPELINE_SCRIPT" run-parallel --commands-json "$PARALLEL_COMMANDS_JSON" --os "${{ matrix.os }}"
+      - name: 收集可选额外分发资产
+        if: ${{ (matrix.extra_asset_globs || inputs.extra_asset_globs || needs.prepare-release.outputs.extra_asset_globs) != '' }}
+        shell: bash
+        env:
+          EXTRA_ASSET_GLOBS: ${{ matrix.extra_asset_globs || inputs.extra_asset_globs || needs.prepare-release.outputs.extra_asset_globs }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          "$PY" - << 'EOF'
+          import glob, os, shutil, sys
+
+          out_dir = os.path.abspath(os.environ["RELEASE_OUT_DIR"])
+          os.makedirs(out_dir, exist_ok=True)
+          globs_raw = os.environ.get("EXTRA_ASSET_GLOBS", "").strip()
+          patterns = [p for p in globs_raw.split() if p.strip()]
+          collected = []
+
+          for pattern in patterns:
+              matches = sorted(p for p in glob.glob(pattern, recursive=True) if os.path.isfile(p))
+              if not matches:
+                  print(f"::error::extra_asset_globs pattern matched no files: {pattern}", file=sys.stderr)
+                  sys.exit(1)
+              for src in matches:
+                  src_abs = os.path.abspath(src)
+                  dst = os.path.join(out_dir, os.path.basename(src_abs))
+                  if os.path.abspath(dst) == src_abs:
+                      collected.append(os.path.basename(dst))
+                      continue
+                  if os.path.exists(dst):
+                      print(f"::error::Asset filename collision in RELEASE_OUT_DIR: {os.path.basename(dst)}", file=sys.stderr)
+                      sys.exit(1)
+                  shutil.copy2(src_abs, dst)
+                  collected.append(os.path.basename(dst))
+
+          print(f"Collected {len(collected)} extra asset(s): {', '.join(collected)}")
+          EOF
+      - name: 调试符号隔离校验与独立归档
+        if: ${{ needs.prepare-release.outputs.symbols_enabled == 'true' }}
+        shell: bash
+        env:
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_STAGE_DIR: ${{ github.workspace }}/.release-stage/${{ matrix.id }}
+          RELEASE_SYMBOLS_DIR: ${{ github.workspace }}/.release-symbols/${{ matrix.id }}
+          TARGET_SUBDIR: ${{ needs.prepare-release.outputs.target_subdir }}
+          SYMBOLS_GLOBS: ${{ needs.prepare-release.outputs.symbols_globs }}
+          PREFIX: ${{ needs.prepare-release.outputs.archive_prefix }}
+          VER: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_OS: ${{ matrix.os }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          PIPELINE_SCRIPT="tools/release_pipeline.py"
+          if [ -f ".pengj-release-tools/tools/release_pipeline.py" ]; then
+            PIPELINE_SCRIPT=".pengj-release-tools/tools/release_pipeline.py"
+          fi
+          "$PY" "$PIPELINE_SCRIPT" verify-no-symbol-leak \
+            --out-dir "$RELEASE_OUT_DIR" \
+            --stage-dir "$RELEASE_STAGE_DIR"
+          SUB="${TARGET_SUBDIR:-release}"
+          SYM_EXT="tar.gz"
+          if [ "$RELEASE_OS" = "windows" ]; then
+            SYM_EXT="zip"
+          fi
+          SYM_NAME="${PREFIX}_${VER}_${RELEASE_OS}-${RELEASE_ARCH}_symbols.${SYM_EXT}"
+          TARGET_ARGS=(--target-dir "$GITHUB_WORKSPACE/target/$RUST_TARGET/$SUB")
+          if [ "$GUI_TARGET" != "$RUST_TARGET" ]; then
+            TARGET_ARGS+=(--target-dir "$GITHUB_WORKSPACE/target/$GUI_TARGET/$SUB")
+          fi
+          "$PY" "$PIPELINE_SCRIPT" archive-symbols \
+            "${TARGET_ARGS[@]}" \
+            --globs "$SYMBOLS_GLOBS" \
+            --out-dir "$RELEASE_SYMBOLS_DIR" \
+            --archive-name "$SYM_NAME"
+      - name: 校验并记录主构建产物 SHA-256（即时上传前）
+        shell: bash
+        env:
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_SYMBOLS_DIR: ${{ github.workspace }}/.release-symbols/${{ matrix.id }}
+          RELEASE_META_DIR: ${{ github.workspace }}/.release-meta
+          TARGET_ID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          FILES=("$RELEASE_OUT_DIR"/*)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "::error::未找到待上传的主构建产物（${{ matrix.id }}）。"
+            exit 1
+          fi
+          ls -lh "$RELEASE_OUT_DIR"
+          mkdir -p "$RELEASE_META_DIR"
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          "$PY" - << 'PY'
+          import hashlib, os
+
+          out_dir = os.environ["RELEASE_OUT_DIR"]
+          sym_dir = os.environ.get("RELEASE_SYMBOLS_DIR", "")
+          meta_dir = os.environ["RELEASE_META_DIR"]
+          target_id = os.environ["TARGET_ID"]
+          sha_path = os.path.join(meta_dir, f"sha256-{target_id}.txt")
+          list_path = os.path.join(meta_dir, f"primary-files-{target_id}.txt")
+
+          entries = []
+          for base_dir in (out_dir, sym_dir):
+              if not base_dir or not os.path.isdir(base_dir):
+                  continue
+              for name in sorted(os.listdir(base_dir)):
+                  full = os.path.join(base_dir, name)
+                  if (
+                      os.path.isfile(full)
+                      and name not in ("SHA256SUMS.txt", "install.ps1", "install.sh")
+                      and not name.startswith(".")
+                  ):
+                      entries.append((name, full))
+          entries.sort(key=lambda item: item[0])
+          with open(sha_path, "w", encoding="utf-8", newline="\n") as sf, open(list_path, "w", encoding="utf-8", newline="\n") as lf:
+              for name, full in entries:
+                  h = hashlib.sha256()
+                  with open(full, "rb") as f:
+                      for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                          h.update(chunk)
+                  sf.write(f"{h.hexdigest()}  {name}\n")
+                  lf.write(f"{name}\n")
+          print(f"Recorded SHA-256 for {len(entries)} primary asset(s): {', '.join(n for n, _ in entries)}")
+          PY
+      - name: 即时上传主构建产物到 GitHub Release（delta 与缓存前）
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_SYMBOLS_DIR: ${{ github.workspace }}/.release-symbols/${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          FILES=("$RELEASE_OUT_DIR"/*)
+          if [ -d "$RELEASE_SYMBOLS_DIR" ]; then
+            SYM_FILES=("$RELEASE_SYMBOLS_DIR"/*)
+            if [ ${#SYM_FILES[@]} -gt 0 ]; then
+              FILES+=("${SYM_FILES[@]}")
+            fi
+          fi
+          gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+      - name: 缓存 pengj-updater CLI
+        if: ${{ needs.prepare-release.outputs.delta_enabled == 'true' }}
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/pengj-updater-bin
+          key: pengj-updater-${{ runner.os }}-${{ runner.arch }}-${{ inputs.delta_updater_rev }}
+      - name: 安装 pengj-updater CLI
+        if: ${{ needs.prepare-release.outputs.delta_enabled == 'true' }}
+        shell: bash
+        env:
+          DELTA_UPDATER_REPO: ${{ inputs.delta_updater_repo }}
+          DELTA_UPDATER_REV: ${{ inputs.delta_updater_rev }}
+          RELEASE_ED25519_PRIVATE_KEY_HEX: ${{ secrets.RELEASE_ED25519_PRIVATE_KEY_HEX }}
+          DELTA_UPDATER_INSTALL_ROOT: ${{ runner.temp }}/pengj-updater-bin
+        run: |
+          set -euo pipefail
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          DELTA_SCRIPT="tools/release_delta.py"
+          if [ -f ".pengj-release-tools/tools/release_delta.py" ]; then
+            DELTA_SCRIPT=".pengj-release-tools/tools/release_delta.py"
+          fi
+          "$PY" "$DELTA_SCRIPT" --install-only
+      - name: 生成并校验增量更新清单与滑动窗口差分补丁
+        if: ${{ needs.prepare-release.outputs.delta_enabled == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TARGET_ID: ${{ matrix.id }}
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          IS_PRERELEASE: ${{ needs.prepare-release.outputs.is_prerelease }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_STAGE_DIR: ${{ github.workspace }}/.release-stage/${{ matrix.id }}/${{ needs.prepare-release.outputs.stage_dir_name }}
+          MATRIX_DELTA_ROOT: ${{ matrix.delta_root || '' }}
+          INPUT_DELTA_ROOT: ${{ needs.prepare-release.outputs.delta_root }}
+          DELTA_PLATFORM: ${{ matrix.delta_platform || matrix.id }}
+          DELTA_FULL_PACKAGE_ASSET: ${{ matrix.full_package_asset || '' }}
+          DELTA_WINDOW: ${{ inputs.delta_window }}
+          RESOLVED_DELTA_WINDOW: ${{ needs.prepare-release.outputs.delta_window }}
+          DELTA_PATCH_THRESHOLD: ${{ needs.prepare-release.outputs.delta_patch_threshold }}
+          DELTA_COMPRESSION: ${{ needs.prepare-release.outputs.delta_compression }}
+          DELTA_MANIFEST_PREFIX: ${{ needs.prepare-release.outputs.delta_manifest_prefix }}
+          DELTA_CHANNEL: ${{ needs.prepare-release.outputs.delta_channel }}
+          DELTA_IMMUTABLE_COMPONENTS: ${{ needs.prepare-release.outputs.delta_immutable_components }}
+          DELTA_TARGETS: ${{ needs.prepare-release.outputs.delta_targets }}
+          DELTA_UPDATER_REPO: ${{ inputs.delta_updater_repo }}
+          DELTA_UPDATER_REV: ${{ inputs.delta_updater_rev }}
+          DELTA_UPDATER_INSTALL_ROOT: ${{ runner.temp }}/pengj-updater-bin
+        run: |
+          set -euo pipefail
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          DELTA_SCRIPT="tools/release_delta.py"
+          if [ -f ".pengj-release-tools/tools/release_delta.py" ]; then
+            DELTA_SCRIPT=".pengj-release-tools/tools/release_delta.py"
+          fi
+          export DELTA_WINDOW="${RESOLVED_DELTA_WINDOW:-$DELTA_WINDOW}"
+          RAW_DELTA_ROOT="${MATRIX_DELTA_ROOT:-${INPUT_DELTA_ROOT:-$RELEASE_STAGE_DIR}}"
+          export DELTA_ROOT="$RAW_DELTA_ROOT"
+          "$PY" "$DELTA_SCRIPT" pack
+      - name: 记录并即时上传增量更新产物到 GitHub Release（缓存前）
+        if: ${{ needs.prepare-release.outputs.delta_enabled == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          IS_DRY_RUN: ${{ needs.prepare-release.outputs.is_dry_run }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_META_DIR: ${{ github.workspace }}/.release-meta
+          TARGET_ID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          DELTA_LIST="$RELEASE_META_DIR/delta-files-${TARGET_ID}.txt"
+          "$PY" - << 'PY'
+          import hashlib, os
+
+          out_dir = os.environ["RELEASE_OUT_DIR"]
+          meta_dir = os.environ["RELEASE_META_DIR"]
+          target_id = os.environ["TARGET_ID"]
+          sha_path = os.path.join(meta_dir, f"sha256-{target_id}.txt")
+          primary_path = os.path.join(meta_dir, f"primary-files-{target_id}.txt")
+          delta_path = os.path.join(meta_dir, f"delta-files-{target_id}.txt")
+
+          primary = set()
+          if os.path.isfile(primary_path):
+              with open(primary_path, "r", encoding="utf-8") as f:
+                  primary = {line.strip() for line in f if line.strip()}
+
+          new_names = sorted(
+              n for n in os.listdir(out_dir)
+              if os.path.isfile(os.path.join(out_dir, n))
+              and n not in primary
+              and n not in ("SHA256SUMS.txt", "install.ps1", "install.sh")
+              and not n.startswith(".")
+          )
+          with open(sha_path, "a", encoding="utf-8", newline="\n") as sf, open(delta_path, "w", encoding="utf-8", newline="\n") as df:
+              for name in new_names:
+                  h = hashlib.sha256()
+                  with open(os.path.join(out_dir, name), "rb") as f:
+                      for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                          h.update(chunk)
+                  sf.write(f"{h.hexdigest()}  {name}\n")
+                  df.write(f"{os.path.join(out_dir, name)}\n")
+          print(f"Recorded SHA-256 for {len(new_names)} delta asset(s): {', '.join(new_names)}")
+          PY
+          if [ "$IS_DRY_RUN" != "true" ] && [ -s "$DELTA_LIST" ]; then
+            DELTA_FILES=()
+            while IFS= read -r line; do
+              [ -n "$line" ] && DELTA_FILES+=("$line")
+            done < "$DELTA_LIST"
+            if [ ${#DELTA_FILES[@]} -gt 0 ]; then
+              gh release upload "$TAG" "${DELTA_FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            fi
+          fi
+      - name: 资产就绪后将草稿切换为 Preview（Prerelease）通道
+        if: ${{ !inputs.dry_run && !inputs.draft }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+      - name: 上传当前目标轻量 SHA-256 清单
+        if: ${{ !inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-sha256-${{ matrix.id }}
+          path: .release-meta/sha256-${{ matrix.id }}.txt
+          retention-days: 7
+          if-no-files-found: error
+      - name: 上传试运行目标产物归档
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: dry-run-assets-${{ matrix.id }}
+          path: |
+            .release-out/${{ matrix.id }}/*
+            .release-symbols/${{ matrix.id }}/*
+          retention-days: 7
+          if-no-files-found: error
+      - name: 清理暂存目录
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/.release-stage/${{ matrix.id }}" "$GITHUB_WORKSPACE/.release-symbols/${{ matrix.id }}" "$GITHUB_WORKSPACE/.release-meta" "$GITHUB_WORKSPACE/.pengj-release-tools"
+
+  # 阶段 2B：纯库模式轻量 SemVer 标签发布与可选包注册表发布钩子
+  publish-library:
+    name: publish-library
+    needs: prepare-release
+    if: ${{ needs.prepare-release.outputs.should_release == 'true' && needs.prepare-release.outputs.release_mode == 'library' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: 检出纯库发版代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare-release.outputs.checkout_ref }}
+          submodules: ${{ inputs.submodules }}
+      - name: 解析纯库目标 Rust 工具链通道
+        id: resolve_lib_toolchain
+        if: ${{ needs.prepare-release.outputs.library_publish_crates == 'true' || needs.prepare-release.outputs.library_publish_cmd != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CHANNEL="stable"
+          if [ -f rust-toolchain.toml ]; then
+            PARSED="$(sed -nE 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' rust-toolchain.toml | head -n 1)"
+            if [ -n "$PARSED" ]; then
+              CHANNEL="$PARSED"
+            fi
+          elif [ -f rust-toolchain ]; then
+            PARSED="$(head -n 1 rust-toolchain | tr -d '[:space:]')"
+            if [ -n "$PARSED" ]; then
+              CHANNEL="$PARSED"
+            fi
+          fi
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+      - name: 安装纯库发布 Rust 工具链
+        if: ${{ needs.prepare-release.outputs.library_publish_crates == 'true' || needs.prepare-release.outputs.library_publish_cmd != '' }}
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.resolve_lib_toolchain.outputs.channel }}
+      - name: 执行纯库包注册表发布钩子
+        if: ${{ needs.prepare-release.outputs.library_publish_crates == 'true' || needs.prepare-release.outputs.library_publish_cmd != '' }}
+        shell: bash
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          IS_DRY_RUN: ${{ needs.prepare-release.outputs.is_dry_run }}
+          LIBRARY_PUBLISH_CRATES: ${{ needs.prepare-release.outputs.library_publish_crates }}
+          LIBRARY_PUBLISH_CMD: ${{ needs.prepare-release.outputs.library_publish_cmd }}
+          LIBRARY_CRATES: ${{ needs.prepare-release.outputs.library_crates }}
+        run: |
+          set -euo pipefail
+          if [ -n "$LIBRARY_PUBLISH_CMD" ]; then
+            bash -e -o pipefail -c "$LIBRARY_PUBLISH_CMD"
+          elif [ "$LIBRARY_PUBLISH_CRATES" = "true" ]; then
+            PUBLISH_FLAGS=()
+            if [ "$IS_DRY_RUN" = "true" ]; then
+              PUBLISH_FLAGS+=(--dry-run)
+            elif [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+              echo "::error::library_publish_crates=true 但未配置 CARGO_REGISTRY_TOKEN。"
+              exit 1
+            fi
+            if [ -n "$LIBRARY_CRATES" ]; then
+              for crate in $LIBRARY_CRATES; do
+                cargo publish -p "$crate" "${PUBLISH_FLAGS[@]}"
+              done
+            else
+              cargo publish "${PUBLISH_FLAGS[@]}"
+            fi
+          fi
+      - name: 纯库发版转正 GitHub Release
+        if: ${{ !inputs.dry_run && !inputs.draft }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          IS_PRE: ${{ needs.prepare-release.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          if [ "$IS_PRE" = "true" ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+          else
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
+          fi
+      - name: 输出纯库发版摘要
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          IS_DRY_RUN: ${{ needs.prepare-release.outputs.is_dry_run }}
+          LIBRARY_PUBLISH_CRATES: ${{ needs.prepare-release.outputs.library_publish_crates }}
+          LIBRARY_PUBLISH_CMD: ${{ needs.prepare-release.outputs.library_publish_cmd }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Library Release Summary (\`${TAG}\`)"
+            echo ""
+            echo "- 模式: \`library\`（轻量 SemVer 标签发布，已跳过二进制构建矩阵）"
+            echo "- 试运行: \`${IS_DRY_RUN}\`"
+            echo "- 包注册表发布钩子: \`publish_crates=${LIBRARY_PUBLISH_CRATES}\` / \`custom_cmd=$([ -n "$LIBRARY_PUBLISH_CMD" ] && echo true || echo false)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # 阶段 3：汇总全架构发版产物生成 SHA256SUMS.txt，并上传一键安装脚本（或 dry_run 归档）
+  finalize-release:
+    name: finalize-release
+    needs: [prepare-release, build-release]
+    if: ${{ needs.prepare-release.outputs.should_release == 'true' && needs.prepare-release.outputs.release_mode != 'library' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare-release.outputs.checkout_ref }}
+      - name: 汇聚各平台轻量 SHA-256 清单
+        if: ${{ !inputs.dry_run }}
+        uses: actions/download-artifact@v7
+        with:
+          pattern: release-sha256-*
+          merge-multiple: true
+          path: release-sha256
+      - name: 合并轻量清单生成 SHA256SUMS.txt（免全量回下）
+        if: ${{ !inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          cat release-sha256/sha256-*.txt | LC_ALL=C sort -u -k2,2 > "$GITHUB_WORKSPACE/SHA256SUMS.txt"
+          if [ ! -s "$GITHUB_WORKSPACE/SHA256SUMS.txt" ]; then
+            echo "::error::未收集到任何平台 SHA-256 清单，无法生成 SHA256SUMS.txt。"
+            exit 1
+          fi
+          cat "$GITHUB_WORKSPACE/SHA256SUMS.txt"
+      - name: 汇聚试运行构建产物
+        if: ${{ inputs.dry_run }}
+        uses: actions/download-artifact@v7
+        with:
+          pattern: dry-run-assets-*
+          merge-multiple: true
+          path: release-assets
+      - name: 汇总试运行全架构产物并生成 SHA256SUMS.txt
+        if: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          (
+            cd release-assets
+            find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' ! -name 'install.ps1' ! -name 'install.sh' -printf '%f\n' \
+              | LC_ALL=C sort \
+              | xargs -r sha256sum > "$GITHUB_WORKSPACE/SHA256SUMS.txt"
+          )
+          if [ ! -s "$GITHUB_WORKSPACE/SHA256SUMS.txt" ]; then
+            echo "::error::未收集到任何分发产物，无法生成 SHA256SUMS.txt。"
+            exit 1
+          fi
+          cat "$GITHUB_WORKSPACE/SHA256SUMS.txt"
+      - name: 上传校验清单与一键安装脚本至 GitHub Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          UPLOAD_INSTALLERS: ${{ inputs.upload_installers }}
+        run: |
+          set -euo pipefail
+          FILES=("SHA256SUMS.txt")
+          if [ "$UPLOAD_INSTALLERS" = "true" ]; then
+            if [ -f "tools/install.ps1" ]; then
+              FILES+=("tools/install.ps1")
+            fi
+            if [ -f "tools/install.sh" ]; then
+              FILES+=("tools/install.sh")
+            fi
+          fi
+          gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+      - name: 全平台与校验清单就绪后正式转正为 Latest Release
+        if: ${{ !inputs.dry_run && !inputs.draft && !inputs.prerelease && needs.prepare-release.outputs.is_prerelease != 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
+      - name: 汇总 Ed25519 更新清单签名状态
+        if: ${{ needs.prepare-release.outputs.delta_enabled == 'true' }}
+        env:
+          RELEASE_ED25519_PRIVATE_KEY_HEX: ${{ secrets.RELEASE_ED25519_PRIVATE_KEY_HEX }}
+        run: |
+          set -euo pipefail
+          if [ -n "$RELEASE_ED25519_PRIVATE_KEY_HEX" ]; then
+            {
+              echo "## Ed25519 Release Signing"
+              echo ""
+              echo "✅ 已启用 Ed25519 清单签名（已为 \`update-manifest-*.json\` 签发 \`signature_ed25519_hex\` 并注入编译期公钥 \`UNBOUND_RELEASE_ED25519_PUBLIC_KEY_HEX\`）。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::当前仓库开启了 delta_enabled=true 但未配置 RELEASE_ED25519_PRIVATE_KEY_HEX，本次发版以无签名模式平滑降级。"
+            {
+              echo "## ⚠️ 未启用 Ed25519 更新清单签名（平滑降级）"
+              echo ""
+              echo "当前发版开启了 \`delta_enabled: true\`，但未检测到 Actions Secret \`RELEASE_ED25519_PRIVATE_KEY_HEX\`。本次发版已按无签名模式完成，如需为后续版本开启强制验签，请在本地执行："
+              echo ""
+              echo '```bash'
+              echo "python3 -c 'import secrets; print(secrets.token_hex(32))' | gh secret set RELEASE_ED25519_PRIVATE_KEY_HEX --repo ${GITHUB_REPOSITORY}"
+              echo '```'
+              echo ""
+              echo "同时请确认本仓库 \`.github/workflows/release.yml\` 已配置 \`secrets: inherit\`。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: 打包试运行完整发版校验归档
+        if: ${{ inputs.dry_run }}
+        env:
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          UPLOAD_INSTALLERS: ${{ inputs.upload_installers }}
+        run: |
+          set -euo pipefail
+          cp "$GITHUB_WORKSPACE/SHA256SUMS.txt" release-assets/SHA256SUMS.txt
+          if [ "$UPLOAD_INSTALLERS" = "true" ]; then
+            if [ -f "tools/install.ps1" ]; then
+              cp "tools/install.ps1" release-assets/install.ps1
+            fi
+            if [ -f "tools/install.sh" ]; then
+              cp "tools/install.sh" release-assets/install.sh
+            fi
+          fi
+          {
+            echo "## Dry-Run Release Summary (\`${TAG}\`)"
+            echo ""
+            echo "未创建远端 Tag 与 GitHub Release；以下为本次试运行汇总校验清单："
+            echo ""
+            echo '```text'
+            cat "$GITHUB_WORKSPACE/SHA256SUMS.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: 上传试运行汇总归档
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dry-run-${{ needs.prepare-release.outputs.tag_name }}
+          path: release-assets/*
+          retention-days: 7
+          if-no-files-found: error
+ SHA256SUMS.txt | sha256sum -c -)
+            fi
+          fi
+          PY=""
+          for cand in python python3; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          PIPELINE_SCRIPT="tools/release_pipeline.py"
+          if [ -f ".pengj-release-tools/tools/release_pipeline.py" ]; then
+            PIPELINE_SCRIPT=".pengj-release-tools/tools/release_pipeline.py"
+          fi
+          RESOLVED_HOMEPAGE="${HOMEPAGE:-https://github.com/${GITHUB_REPOSITORY}}"
+          SETUP_OUT="${RELEASE_OUT_DIR}/${RELEASE_ARCHIVE_PREFIX}_${RELEASE_VERSION}_windows-${RELEASE_ARCH}_setup.exe"
+          "$PY" "$PIPELINE_SCRIPT" build-windows-installer \
+            --cli "$CLI_BIN" \
+            --stub "$STUB_BIN" \
+            --stage-dir "$RELEASE_STAGE_DIR" \
+            --out-file "$SETUP_OUT" \
+            --version "$RELEASE_VERSION" \
+            --app-id "$APP_ID" \
+            --app-name "$APP_NAME" \
+            --publisher "$PUBLISHER" \
+            --description "$DESCRIPTION" \
+            --homepage "$RESOLVED_HOMEPAGE" \
+            --binary-name "$BIN_NAME" \
+            --extra-binaries "$EXTRA_BINS" \
+            --manifest "$MANIFEST_PATH" \
+            --icon "$ICON_PATH"
+      - name: Windows 安装包静默安装与卸载 E2E 校验
+        if: ${{ matrix.os == 'windows' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_windows_enabled == 'true' && needs.prepare-release.outputs.installer_windows_silent_e2e == 'true' }}
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_ARCHIVE_PREFIX: ${{ needs.prepare-release.outputs.archive_prefix }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+          BIN_NAME: ${{ needs.prepare-release.outputs.binary_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Join-Path $env:RELEASE_OUT_DIR "$($env:RELEASE_ARCHIVE_PREFIX)_$($env:RELEASE_VERSION)_windows-$($env:RELEASE_ARCH)_setup.exe"
+          if (-not (Test-Path $setup)) { throw "未找到 Windows 安装包：$setup" }
+          $installDir = Join-Path $env:RUNNER_TEMP "pengj-installer-e2e-$($env:RELEASE_ARCHIVE_PREFIX)"
+          if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
+          $installProc = Start-Process -FilePath $setup -ArgumentList @('--silent', '--dir', $installDir, '--no-desktop-shortcut') -Wait -PassThru
+          if ($installProc.ExitCode -ne 0) { throw "Windows 安装包静默安装失败，退出码：$($installProc.ExitCode)" }
+          $exePath = Join-Path $installDir "$($env:BIN_NAME).exe"
+          if (-not (Test-Path $exePath)) { throw "静默安装后未找到主程序：$exePath" }
+          $uninstaller = Join-Path $installDir 'uninstall.exe'
+          if (Test-Path $uninstaller) {
+            $uninstProc = Start-Process -FilePath $uninstaller -ArgumentList @('--uninstall', '--dir', $installDir, '--silent') -Wait -PassThru
+            if ($uninstProc.ExitCode -ne 0) { throw "Windows 安装包静默卸载失败，退出码：$($uninstProc.ExitCode)" }
+          }
+          Write-Host "Windows installer silent E2E passed: $setup"
+      - name: 构建 Linux 安装包（.deb）
+        if: ${{ matrix.os == 'linux' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_linux_deb_enabled == 'true' }}
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          RELEASE_ARCHIVE_PREFIX: ${{ needs.prepare-release.outputs.archive_prefix }}
+          RELEASE_STAGE_DIR: ${{ github.workspace }}/.release-stage/${{ matrix.id }}/${{ needs.prepare-release.outputs.stage_dir_name }}
+          RELEASE_OUT_DIR: ${{ github.workspace }}/.release-out/${{ matrix.id }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+          BIN_NAME: ${{ needs.prepare-release.outputs.binary_name }}
+          EXTRA_BINS: ${{ needs.prepare-release.outputs.extra_binaries }}
+          APP_NAME: ${{ needs.prepare-release.outputs.installer_app_name }}
+          PUBLISHER: ${{ needs.prepare-release.outputs.installer_publisher }}
+          DESCRIPTION: ${{ needs.prepare-release.outputs.installer_description }}
+          HOMEPAGE: ${{ needs.prepare-release.outputs.installer_homepage }}
+          DEB_DEPENDS: ${{ needs.prepare-release.outputs.installer_linux_deb_depends }}
+          DEB_SECTION: ${{ needs.prepare-release.outputs.installer_linux_deb_section }}
+          DEB_CATEGORIES: ${{ needs.prepare-release.outputs.installer_linux_deb_categories }}
+          DEB_ICON: ${{ needs.prepare-release.outputs.installer_linux_deb_icon }}
+        run: |
+          set -euo pipefail
+          PY=""
+          for cand in python3 python; do
+            if "$cand" --version >/dev/null 2>&1 && "$cand" --version 2>&1 | grep -q "Python 3"; then
+              PY="$cand"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::未找到可执行的 Python 3 解释器。"
+            exit 1
+          fi
+          PIPELINE_SCRIPT="tools/release_pipeline.py"
+          if [ -f ".pengj-release-tools/tools/release_pipeline.py" ]; then
+            PIPELINE_SCRIPT=".pengj-release-tools/tools/release_pipeline.py"
+          fi
+          DEB_ARCH="amd64"
+          if [ "$RELEASE_ARCH" = "arm64" ] || [ "$RELEASE_ARCH" = "aarch64" ]; then
+            DEB_ARCH="arm64"
+          fi
+          RESOLVED_HOMEPAGE="${HOMEPAGE:-https://github.com/${GITHUB_REPOSITORY}}"
+          DEB_OUT="${RELEASE_OUT_DIR}/${RELEASE_ARCHIVE_PREFIX}_${RELEASE_VERSION}_${DEB_ARCH}.deb"
+          "$PY" "$PIPELINE_SCRIPT" build-linux-deb \
+            --stage-dir "$RELEASE_STAGE_DIR" \
+            --out-file "$DEB_OUT" \
+            --package-name "$RELEASE_ARCHIVE_PREFIX" \
+            --binary-name "$BIN_NAME" \
+            --version "$RELEASE_VERSION" \
+            --arch "$RELEASE_ARCH" \
+            --app-name "$APP_NAME" \
+            --publisher "$PUBLISHER" \
+            --description "$DESCRIPTION" \
+            --homepage "$RESOLVED_HOMEPAGE" \
+            --depends "$DEB_DEPENDS" \
+            --section "$DEB_SECTION" \
+            --categories "$DEB_CATEGORIES" \
+            --extra-binaries "$EXTRA_BINS" \
+            --icon "$DEB_ICON" \
+            --workspace "$GITHUB_WORKSPACE"
+          dpkg-deb --info "$DEB_OUT"
+          dpkg-deb --contents "$DEB_OUT"
       - name: 执行可选自定义打包脚本
         if: ${{ (matrix.package_cmd || inputs.package_cmd || needs.prepare-release.outputs.package_cmd) != '' }}
         shell: bash

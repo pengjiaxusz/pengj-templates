@@ -102,6 +102,7 @@ Key flags:
 1. Run local checks: `just doctor --fix` (or `pengj-templates-cli doctor --dir . --fix`), `cargo fmt --check`, `pengj-templates-cli gate check`, `pengj-templates-cli gate check-ci-lang`, `pengj-templates-cli check-lang --dir .`, and `cargo nextest run` (when local compilation is permitted).
 2. Confirm remote checks: verify `gate` passes on `main`, and on public Rust repositories confirm `release.yml`, `cache-warmer.yml`, `scheduled-full-sweep.yml`, and `live-desktop.yml` are intact (`ci.yml` is `workflow_dispatch`-only by default).
 3. Confirm repository settings & workspace tooling: verify GitHub Issues and `delete_branch_on_merge = true` are enabled and managed labels exist; for `rust-lib-workspace` / `rust-desktop-app`, configure `.config/hakari.toml` (`just hakari`) and split `[[partition]]` in `.pengj-templates/test-partitions.toml` as crate count grows.
+4. Confirm desktop installer & auto-release baseline: for `rust-desktop-app` (`release_mode = "desktop"`), verify `.pengj-templates/release.toml` declares `[release.installer]` (`enabled = true`, `app_id`, `app_name`, `publisher`, `description`) so every release automatically produces Windows Setup `.exe` (via `unbound-installer` + silent install/uninstall E2E) and Linux `.deb` alongside portable archives, and verify `auto-release` is enabled (or `enabled = false` explicitly if not yet ready to publish).
 {% else %}
 # 新建仓库与初始化引导（`repo-create`）
 
@@ -193,5 +194,6 @@ python3 .agents/skills/repo-create/scripts/create-repo.py \
 1. 本地核验：`just doctor --fix`（或 `pengj-templates-cli doctor --dir . --fix`，完成钩子激活、工作区链接、共享编译目录及原型/编译基线体检）、`cargo fmt --check`、`pengj-templates-cli gate check`、`pengj-templates-cli gate check-ci-lang`、`pengj-templates-cli check-lang --dir .`，在允许本地编译的环境下跑 `cargo nextest run`。
 2. 远端核验：确认 `main` 分支上的 `gate` 变绿；开源 Rust 仓确认 `release.yml`、`cache-warmer.yml`、`scheduled-full-sweep.yml` 与 `live-desktop.yml` 完整保留（`ci.yml` 默认仅 `workflow_dispatch` 按需兜底）。
 3. 仓库设置与工作区提速核验：确认 GitHub Issues 与合并后自动删除分支已开启、受管标签已创建；`rust-lib-workspace` / `rust-desktop-app` 原型按需完善 `.config/hakari.toml`（`just hakari`）并在 crate 增多时拆分 `.pengj-templates/test-partitions.toml` 的 `[[partition]]`。
+4. 桌面应用安装包与自动发版核验：`rust-desktop-app`（`release_mode = "desktop"`）必须确保 `.pengj-templates/release.toml` 已配置 `[release.installer]`（`enabled = true` 及 `app_id`、`app_name`、`publisher`、`description`），保证每次发版除便携包外自动产出 Windows 安装包（`unbound-installer` Setup `.exe` + 静默安装卸载 E2E）与 Linux `.deb` 安装包，并核对 `auto-release` 已装配。
 {% endif %}
 <!-- PENGJ_TEMPLATE_END -->

@@ -102,6 +102,14 @@ pub fn run_doctor(project_dir: &Path, opts: &DoctorOptions) -> Result<DoctorRepo
         items.push(item);
     }
 
+    if let Some(item) = check_auto_release_layer(&manifest, lang) {
+        items.push(item);
+    }
+
+    if let Some(item) = check_desktop_installer(&root, &manifest, lang) {
+        items.push(item);
+    }
+
     if has_layer(&manifest, "just") {
         items.push(check_just_tool(lang));
         #[cfg(windows)]
@@ -2545,6 +2553,183 @@ fn check_archetype_layers(manifest: &ProjectManifest, lang: Lang) -> Option<Doct
     })
 }
 
+fn check_auto_release_layer(manifest: &ProjectManifest, lang: Lang) -> Option<DoctorItem> {
+    if manifest.archetype.is_some() {
+        return None;
+    }
+    let has_release_track = has_layer(manifest, "release")
+        || (has_layer(manifest, "ci-worker")
+            && (has_layer(manifest, "rust") || has_layer(manifest, "rust-workspace")));
+    if !has_release_track {
+        return None;
+    }
+    if has_layer(manifest, "auto-release") {
+        return None;
+    }
+    let add_cmd = "pengj-templates-cli add-layer --layers auto-release".to_string();
+    Some(DoctorItem {
+        id: "auto-release-layer".to_string(),
+        category: "release".to_string(),
+        level: DoctorLevel::Warn,
+        summary: match lang {
+            Lang::Zh => {
+                format!("仓库已接入发版/CI 轨道但缺少 auto-release 层；一键补层：{add_cmd}")
+            }
+            Lang::En => format!(
+                "repository has release/CI track but is missing the auto-release layer; run: {add_cmd}"
+            ),
+        },
+        details: vec![DoctorDetail {
+            level: DoctorLevel::Warn,
+            name: "auto-release".to_string(),
+            message: match lang {
+                Lang::Zh => "缺少 auto-release 层（定时自动发版配置）".to_string(),
+                Lang::En => {
+                    "missing auto-release layer (scheduled auto-release config)".to_string()
+                }
+            },
+            remedy: Some(add_cmd),
+        }],
+        output: None,
+    })
+}
+
+fn check_desktop_installer(
+    root: &Path,
+    manifest: &ProjectManifest,
+    lang: Lang,
+) -> Option<DoctorItem> {
+    let release_toml_path = root.join(".pengj-templates").join("release.toml");
+    let parsed_release: Option<toml::Value> = std::fs::read_to_string(&release_toml_path)
+        .ok()
+        .and_then(|raw| toml::from_str(&raw).ok());
+
+    let mode_is_desktop = parsed_release
+        .as_ref()
+        .and_then(|doc| doc.get("mode").and_then(|v| v.as_str()))
+        .is_some_and(|m| m.eq_ignore_ascii_case("desktop"));
+
+    let option_is_desktop = manifest
+        .options
+        .get("release_mode")
+        .and_then(|v| v.as_str())
+        .is_some_and(|m| m.eq_ignore_ascii_case("desktop"))
+        || manifest
+            .options
+            .get("desktop_app")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+
+    let is_desktop = matches!(manifest.archetype_preset(), Some(Archetype::RustDesktopApp))
+        || mode_is_desktop
+        || option_is_desktop;
+
+    if !is_desktop {
+        return None;
+    }
+
+    let has_packaging_dir = root.join("packaging").is_dir();
+
+    if let Some(doc) = parsed_release.as_ref() {
+        let release_tbl = doc.get("release").and_then(|v| v.as_table());
+        let has_package_cmd = release_tbl
+            .and_then(|t| t.get("package_cmd").and_then(|v| v.as_str()))
+            .is_some_and(|s| !s.trim().is_empty())
+            || release_tbl
+                .and_then(|t| t.get("parallel_commands").and_then(|v| v.as_array()))
+                .is_some_and(|a| !a.is_empty());
+
+        let installer_tbl = release_tbl.and_then(|t| t.get("installer").and_then(|v| v.as_table()));
+        let explicit_enabled =
+            installer_tbl.and_then(|t| t.get("enabled").and_then(|v| v.as_bool()));
+
+        if explicit_enabled == Some(false) && !has_package_cmd && !has_packaging_dir {
+            return Some(DoctorItem {
+                id: "desktop-installer".to_string(),
+                category: "release".to_string(),
+                level: DoctorLevel::Error,
+                summary: match lang {
+                    Lang::Zh => "桌面应用显式禁用了 [release.installer] 且未配置自定义 package_cmd 或 packaging/ 目录，发版将缺少安装包".to_string(),
+                    Lang::En => "desktop app explicitly disabled [release.installer] with no custom package_cmd or packaging/ directory; releases will lack installers".to_string(),
+                },
+                details: vec![DoctorDetail {
+                    level: DoctorLevel::Error,
+                    name: ".pengj-templates/release.toml".to_string(),
+                    message: match lang {
+                        Lang::Zh => "请启用 [release.installer].enabled = true 或配置自定义安装包打包脚本".to_string(),
+                        Lang::En => "set [release.installer].enabled = true or configure a custom installer packaging script".to_string(),
+                    },
+                    remedy: Some(match lang {
+                        Lang::Zh => "在 .pengj-templates/release.toml 中启用 [release.installer]".to_string(),
+                        Lang::En => "enable [release.installer] in .pengj-templates/release.toml".to_string(),
+                    }),
+                }],
+                output: None,
+            });
+        }
+
+        if explicit_enabled == Some(true) || has_package_cmd || has_packaging_dir {
+            return Some(DoctorItem {
+                id: "desktop-installer".to_string(),
+                category: "release".to_string(),
+                level: DoctorLevel::Ok,
+                summary: match lang {
+                    Lang::Zh => "桌面应用安装包构建已就绪（[release.installer] 或自定义打包脚本）".to_string(),
+                    Lang::En => "desktop app installer packaging is configured ([release.installer] or custom packaging)".to_string(),
+                },
+                details: Vec::new(),
+                output: None,
+            });
+        }
+
+        return Some(DoctorItem {
+            id: "desktop-installer".to_string(),
+            category: "release".to_string(),
+            level: DoctorLevel::Warn,
+            summary: match lang {
+                Lang::Zh => "桌面应用 .pengj-templates/release.toml 尚未显式声明 [release.installer] 元数据（将回退默认应用名与 ID）".to_string(),
+                Lang::En => "desktop app .pengj-templates/release.toml does not declare [release.installer] metadata (falling back to defaults)".to_string(),
+            },
+            details: vec![DoctorDetail {
+                level: DoctorLevel::Warn,
+                name: ".pengj-templates/release.toml".to_string(),
+                message: match lang {
+                    Lang::Zh => "建议补充 [release.installer] 段落（app_id、app_name、publisher、description）".to_string(),
+                    Lang::En => "add a [release.installer] section (app_id, app_name, publisher, description)".to_string(),
+                },
+                remedy: Some("pengj-templates-cli update --sync-skills".to_string()),
+            }],
+            output: None,
+        });
+    }
+
+    if has_packaging_dir {
+        return Some(DoctorItem {
+            id: "desktop-installer".to_string(),
+            category: "release".to_string(),
+            level: DoctorLevel::Ok,
+            summary: match lang {
+                Lang::Zh => "桌面应用已配置 packaging/ 安装包构建目录".to_string(),
+                Lang::En => "desktop app has packaging/ installer directory configured".to_string(),
+            },
+            details: Vec::new(),
+            output: None,
+        });
+    }
+
+    Some(DoctorItem {
+        id: "desktop-installer".to_string(),
+        category: "release".to_string(),
+        level: DoctorLevel::Warn,
+        summary: match lang {
+            Lang::Zh => "桌面应用缺少 .pengj-templates/release.toml 与 packaging/ 目录，无法确认安装包构建链路".to_string(),
+            Lang::En => "desktop app is missing .pengj-templates/release.toml and packaging/ directory; installer packaging unverified".to_string(),
+        },
+        details: Vec::new(),
+        output: None,
+    })
+}
+
 fn check_cargo_baseline(
     root: &Path,
     manifest: &ProjectManifest,
@@ -3824,6 +4009,69 @@ kind = "unknown"
         let after_second =
             std::fs::read_to_string(dir.join("Cargo.toml")).expect("二次读取 Cargo.toml");
         assert_eq!(after_first, after_second, "重复 fix 必须完全幂等");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn doctor_desktop_installer_checks_enabled_disabled_and_missing() {
+        let dir = temp_dir("desktop-installer");
+        let manifest = ProjectManifest {
+            tool: "pengj-templates".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            project_name: "demo-desktop".to_string(),
+            archetype: Some("rust-desktop-app".to_string()),
+            visibility: Some("public".to_string()),
+            layers: vec![
+                "common".to_string(),
+                "rust-workspace".to_string(),
+                "release".to_string(),
+                "auto-release".to_string(),
+            ],
+            options: BTreeMap::new(),
+            generated_at: "2026-01-01T00:00:00Z".to_string(),
+            files: BTreeMap::new(),
+        };
+        manifest.save(&dir).expect("写入 manifest 失败");
+
+        write_file(
+            &dir.join(".pengj-templates/release.toml"),
+            "version = 1\nmode = \"desktop\"\n\n[release]\npackage_name = \"demo\"\nbinary_name = \"demo\"\n\n[release.installer]\nenabled = false\n",
+        );
+        let report_disabled = run_doctor(
+            &dir,
+            &DoctorOptions {
+                fix: false,
+                lang: Some(Lang::En),
+            },
+        )
+        .expect("doctor 应成功");
+        let item_disabled = report_disabled
+            .items
+            .iter()
+            .find(|i| i.id == "desktop-installer")
+            .expect("应包含 desktop-installer 检查项");
+        assert_eq!(item_disabled.level, DoctorLevel::Error);
+        assert!(!contains_han(&item_disabled.summary));
+
+        write_file(
+            &dir.join(".pengj-templates/release.toml"),
+            "version = 1\nmode = \"desktop\"\n\n[release]\npackage_name = \"demo\"\nbinary_name = \"demo\"\n\n[release.installer]\nenabled = true\napp_name = \"Demo\"\n",
+        );
+        let report_ok = run_doctor(
+            &dir,
+            &DoctorOptions {
+                fix: false,
+                lang: Some(Lang::Zh),
+            },
+        )
+        .expect("doctor 应成功");
+        let item_ok = report_ok
+            .items
+            .iter()
+            .find(|i| i.id == "desktop-installer")
+            .expect("应包含 desktop-installer 检查项");
+        assert_eq!(item_ok.level, DoctorLevel::Ok);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

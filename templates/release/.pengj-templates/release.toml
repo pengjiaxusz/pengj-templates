@@ -62,6 +62,24 @@
 #   publish_crates_io — enable optional crates.io publish step (default: false)
 #   publish_cmd       — optional custom registry publish command
 #
+# `[release.installer]` (built-in desktop installer packaging; default true in "desktop" mode):
+#   enabled              — build native installers alongside portable archives (Windows Setup .exe + Linux .deb)
+#   app_id               — reverse-DNS application ID (e.g. "dev.unbound.my-app")
+#   app_name             — human-readable application display name
+#   publisher            — publisher/organization name shown in installer and package metadata
+#   description          — short single-line application description
+#   homepage             — optional project homepage URL (defaults to GitHub repo URL)
+#   windows_enabled      — build Windows Fluent Setup .exe via `unbound-installer` (default: follows `enabled`)
+#   windows_manifest     — optional custom schema v2 `installer.toml` path (auto-generated when empty)
+#   windows_icon         — optional `.ico` path relative to stage dir
+#   windows_tag          — pinned `unbound-installer` release tag (default: "v0.6.4")
+#   windows_silent_e2e   — run silent install & uninstall E2E gate on Windows runner (default: true)
+#   linux_deb_enabled    — build FHS-compliant Linux `.deb` package (default: follows `enabled`)
+#   linux_deb_depends    — Debian `Depends` field (default: "libc6, libvulkan1")
+#   linux_deb_section    — Debian `Section` field (default: "utils")
+#   linux_deb_categories — FreeDesktop `.desktop` `Categories` (default: "Utility;")
+#   linux_deb_icon       — optional `.svg` or `.png` icon path in repository
+#
 # `[[release.targets]]` (platform matrix for "cli" / "desktop"; omit or empty for "library"):
 #   id, runner, os, arch, rust_target, plus optional per-target `smoke_cmd`, `package_cmd`,
 #   `extra_asset_globs`, and `delta_root`.
@@ -125,6 +143,24 @@
 # `[release.library]`（纯库模式发布钩子）：
 #   publish_crates_io —— 是否开启可选 crates.io 发布步骤（默认 false）
 #   publish_cmd       —— 可选自定义包注册表发布命令
+#
+# `[release.installer]`（内置桌面安装包构建；`"desktop"` 模式默认开启）：
+#   enabled              —— 是否在便携包之外自动构建原生安装包（Windows Setup `.exe` + Linux `.deb`）
+#   app_id               —— 反向域名应用标识（如 `"dev.unbound.my-app"`）
+#   app_name             —— 面向用户的应用展示名称
+#   publisher            —— 发布者/组织名称
+#   description          —— 应用简短单行描述
+#   homepage             —— 可选项目主页 URL（留空默认取 GitHub 仓库地址）
+#   windows_enabled      —— 是否通过 `unbound-installer` 构建 Windows Fluent 安装包（默认跟随 `enabled`）
+#   windows_manifest     —— 可选自定义 schema v2 `installer.toml` 路径（留空则自动生成）
+#   windows_icon         —— 可选 `.ico` 图标相对路径
+#   windows_tag          —— 锁定的 `unbound-installer` 发布版本标签（默认 `"v0.6.4"`）
+#   windows_silent_e2e   —— 是否在 Windows Runner 上执行静默安装与卸载 E2E 硬门禁（默认 true）
+#   linux_deb_enabled    —— 是否构建符合 FHS 规范的 Linux `.deb` 安装包（默认跟随 `enabled`）
+#   linux_deb_depends    —— Debian `Depends` 依赖声明（默认 `"libc6, libvulkan1"`）
+#   linux_deb_section    —— Debian `Section` 分类（默认 `"utils"`）
+#   linux_deb_categories —— FreeDesktop `.desktop` 的 `Categories`（默认 `"Utility;"`）
+#   linux_deb_icon       —— 可选仓库内 `.svg` 或 `.png` 图标路径
 #
 # `[[release.targets]]`（`"cli"` / `"desktop"` 平台矩阵；`"library"` 模式留空）：
 #   id、runner、os、arch、rust_target，以及可选单目标覆写 `smoke_cmd`、`package_cmd`、
@@ -218,6 +254,24 @@ delta_root = ""
 publish_crates_io = false
 publish_cmd = ""
 {%- if release_mode == "desktop" %}
+
+[release.installer]
+enabled = true
+app_id = "dev.unbound.{{ project_slug }}"
+app_name = "{{ project_name }}"
+publisher = "Unbound UI"
+description = "{{ project_name }} desktop application"
+homepage = ""
+windows_enabled = true
+windows_manifest = ""
+windows_icon = ""
+windows_tag = "v0.6.4"
+windows_silent_e2e = true
+linux_deb_enabled = true
+linux_deb_depends = "libc6, libvulkan1"
+linux_deb_section = "utils"
+linux_deb_categories = "Utility;"
+linux_deb_icon = ""
 
 [[release.targets]]
 id = "windows-x64"
