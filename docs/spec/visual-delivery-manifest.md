@@ -12,7 +12,7 @@
 
 | 术语 | 定义 | 适用范围 |
 | :--- | :--- | :--- |
-| **主干实况视觉画廊（Live Visual Board）** | 由独立 CI 采集真实构建产物后如实覆盖上墙的常驻 Issue；异常画面原地加告警标记，不再被旧健康图遮蔽 | 默认分支持续可视化监控 |
+| **主干实况视觉画廊（Live Visual Board）** | 由独立 CI 采集真实构建产物后如实覆盖上墙的常驻 GitHub Discussion（兼容旧 `carrier = "issue"` 模式）；异常画面原地加告警标记，不再被旧健康图遮蔽 | 默认分支持续可视化监控 |
 | **免编译实况视觉采集 CI（Visual Capture CI）** | `visual-capture-reusable.yml` 通用可复用工作流，永不从零编译，直接消费预编译安装包/便携包按 `platform × board` 二维矩阵实拍 | Release/主干产物就绪、手动重采与水位线补跑 |
 | **界面覆盖对账（Surface Coverage Reconciliation）** | 通过 `[capture].coverage_check_cmd` 挂接项目级对账钩子，确保新增页面/模块均已登记到画廊与默认态 | `gate check-visual` 第 2 层防漏门禁 |
 | **采图即 QA（Capture-as-QA）** | PR 级或人工/Agent 肉眼验收环节，保留 `--qa-checked` 向后兼容 | PR 验收收敛，不阻塞主干实况画廊 |
@@ -64,14 +64,15 @@
 
 ---
 
-## 4. 隐藏锚点幂等自发现、异常告警与回归追踪
+## 4. GitHub Discussions 默认载体、隐藏锚点自发现、异常告警与回归追踪
 
-1. **零反向改仓自发现**：模块画廊正文顶部保留隐藏锚点 `<!-- visual-board-id: <board_id> -->`，配合 `visual-board` 标签进行幂等查找；找不到时自动新建 Issue 并刷新总览目录，全程绝不向默认分支回写 `issue_number`。
+1. **GitHub Discussions 默认载体与零反向改仓自发现**：`[visual_status].carrier` 默认为 `"discussion"`（可选 `discussion_category = "Visual Boards"`，缺失时自动降级到 `"Show and tell"` / `"General"`，未启用 Discussions 时自动开启）。模块画廊正文顶部保留隐藏锚点 `<!-- visual-board-id: <board_id> -->` 幂等查找；找不到时自动新建 Discussion 并刷新总览目录，全程绝不向默认分支回写编号，也不在 Issues 列表制造常驻噪音（仅显式设 `carrier = "issue"` 或 `--issue <N>` 时兼容旧 Issue 模式）。
 2. **主干实况如实覆盖**：`sync-visual-board.mjs` 默认采用实况模式（`--live`），不再强制要求 `--qa-checked`（保留 `--qa-checked` 作为 PR 验收向后兼容选项）。
 3. **单条目异常原地告警**：通过 `--status anomaly --anomaly-reason "<原因>"` 写入醒目告警行与隐藏标记 `<!-- visual-anomaly: <item_key> | <原因> -->`；重采恢复 `--status ok` 时自动清除。
-4. **总览异常计数与唯一回归追踪 Issue**：
-   - `--sync-hub` 刷新无图总览目录（使用完整 Issue URL）并汇总各模块异常数；
-   - `--sync-regression-issue` 通过 `<!-- visual-regression-tracker -->` 锚点幂等维护仓库唯一 `[Visual Regression]` Issue。
+4. **总览异常计数与事件驱动回归追踪 Issue**：
+   - `--sync-hub` 刷新无图总览目录 Discussion（使用完整 Discussion URL）并汇总各模块异常数；
+   - `--sync-regression-issue` 通过 `<!-- visual-regression-tracker -->` 锚点幂等维护仓库唯一 `[Visual Regression]` Issue：**活跃异常 > 0 时新建或自动 Reopen，异常清零时自动关闭（`completed`）**，干净仓库不创建空壳 Issue。
+5. **存量迁移**：`--migrate-issues-to-discussions` 可一键将既有 Open `visual-board` Issue 迁入 Discussions、重写 Hub 链接并关闭旧 Issue。
 
 ---
 

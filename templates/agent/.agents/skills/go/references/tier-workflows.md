@@ -34,7 +34,7 @@ When entering **Tier Q** (`/go /qa-accept` or `/qa-accept --auto`):
    - **(2) Observation Blind Spots / Pending Physical GPU Machine (L4) Checklist**: explicitly write "None" if there is no physical-GPU dependency.
    - **(3) Known Residual S2/S3 Polish**.
    - **(4) Next-Step Planning Candidates** (2–3 items).
-   - When the repo enables `visual-delivery` / `visual-boards`, **delegate persistent gallery updates to `visual-boards`** (in-place full-expanded pure-display updates via `sync-visual-board.mjs --qa-checked`, zero engineering metadata noise). Never hand-edit overview issues with `<details>` collapsible panels.
+   - When the repo enables `visual-delivery` / `visual-boards`, **delegate persistent gallery updates to `visual-boards`** (in-place full-expanded pure-display updates in GitHub Discussions via `sync-visual-board.mjs --qa-checked`, zero engineering metadata noise). Never hand-edit overview boards with `<details>` collapsible panels.
 {%- else -%}
 # 分档工作流与视觉交付细则（Go 参考文档）
 
@@ -71,5 +71,5 @@ When entering **Tier Q** (`/go /qa-accept` or `/qa-accept --auto`):
    - **② 观测盲区 / 待物理显卡实机（L4 硬件实机）验证清单**：无物理显卡依赖项时明确写“无”。
    - **③ 已知残余 S2/S3 瑕疵**。
    - **④ 下一步规划候选**（2–3 项）。
-   - 若仓库启用了 `visual-delivery` / `visual-boards`，**统一委派 `visual-boards` 原地更新常驻视觉画廊**（经 `sync-visual-board.mjs --qa-checked` 全展开纯展示、零工程元信息噪声）。严禁再手写 `<details>` 折叠面板刷新总览 Issue。
+   - 若仓库启用了 `visual-delivery` / `visual-boards`，**统一委派 `visual-boards` 原地更新常驻视觉画廊**（经 `sync-visual-board.mjs --qa-checked` 原地刷新 GitHub Discussions 全展开纯展示看板、零工程元信息噪声）。严禁再手写 `<details>` 折叠面板刷新总览看板。
 {%- endif %}

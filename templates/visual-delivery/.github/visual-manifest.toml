@@ -12,11 +12,13 @@
 #    artifacts without compiling from source across the explicit `platforms`
 #    matrix (platform x board).
 # 3. Live Visual Boards (`visual-boards`): 3-tier declaration structure
-#    `[[visual_boards]]` -> `[[surfaces]]` -> `states` / `flows`. Board issues
-#    are discovered or auto-created idempotently via the hidden body anchor
-#    `<!-- visual-board-id: <board_id> -->` and the `visual-board` label
-#    (never written back to this repository). Broken captures overwrite in place
-#    with visible anomaly alerts instead of being hidden behind stale images.
+#    `[[visual_boards]]` -> `[[surfaces]]` -> `states` / `flows`. Persistent
+#    boards live in **GitHub Discussions** by default (`carrier = "discussion"`),
+#    discovered or auto-created idempotently via the hidden body anchor
+#    `<!-- visual-board-id: <board_id> -->` (never written back to this repository).
+#    Broken captures overwrite in place with visible anomaly alerts; the single
+#    `[Visual Regression]` Issue auto-opens/reopens only when anomalies > 0 and
+#    auto-closes when anomalies drop to 0.
 #
 # Low-bandwidth media rules:
 # - Upload exclusively via `gh >= v2.107.0 --attach` (GitHub native user-attachments;
@@ -45,10 +47,10 @@
 # 2. 免编译实况视觉采集 CI（`visual-capture-reusable.yml`）：永不从零编译，按显式
 #    `platforms` 列表与模块组成 `platform × board` 二维矩阵消费预编译产物并实拍上墙。
 # 3. 主干实况视觉画廊（`visual-boards`）：采用三级声明结构 `[[visual_boards]]` →
-#    `[[surfaces]]` → `states` / `flows`；模块画廊 Issue 通过正文顶部隐藏锚点
-#    `<!-- visual-board-id: <board_id> -->` 与 `visual-board` 标签幂等自发现或自动建单
-#    （绝不反向写回仓库文件）；异常画面如实覆盖上墙并原地标记告警，汇总至总览目录与
-#    仓库唯一「视觉回归追踪 Issue」。
+#    `[[surfaces]]` → `states` / `flows`；常驻画廊默认承载于 **GitHub Discussions**
+#    （`carrier = "discussion"`），通过正文顶部隐藏锚点 `<!-- visual-board-id: <board_id> -->`
+#    幂等自发现或自动新建（绝不反向写回仓库文件）；异常画面如实覆盖上墙并原地标记告警，
+#    汇总至总览目录与事件驱动自动开关的「视觉回归追踪 Issue」（有异常才开、清零即关）。
 #
 # 省流量媒体红线：
 # - 统一通过 `gh >= v2.107.0 --attach` 直传目标仓原生 `user-attachments`（私有仓严禁上传至公开代理仓）。
@@ -104,15 +106,19 @@ bridge_input_trace = true
 app_debug_env = ""
 
 [visual_status]
-# {% if options["repo_lang"] | default("zh") == "en" %}Pinned visual gallery overview issue title prefix.{% else %}仓库置顶视觉总览 Issue 标题前缀。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Persistent gallery carrier: "discussion" (default, zero Issue noise) or "issue" (legacy).{% else %}常驻视觉画廊载体："discussion"（默认，彻底隔离 Issues 列表噪音）或 "issue"（旧兼容模式）。{% endif %}
+carrier = "discussion"
+# {% if options["repo_lang"] | default("zh") == "en" %}Preferred GitHub Discussions category name (falls back to "Show and tell" / "General" automatically).{% else %}优先使用的 GitHub Discussions 分类名（不存在时自动降级到 "Show and tell" / "General"）。{% endif %}
+discussion_category = "Visual Boards"
+# {% if options["repo_lang"] | default("zh") == "en" %}Visual gallery overview title prefix.{% else %}仓库视觉总览标题前缀。{% endif %}
 issue_title = "[Visual Status]"
-# {% if options["repo_lang"] | default("zh") == "en" %}Optional issue number override (omit to use anchor-based auto-discovery).{% else %}可选 Issue 编号覆盖（建议留空，由隐藏锚点自动发现）。{% endif %}
-# issue_number = 0
+# {% if options["repo_lang"] | default("zh") == "en" %}Optional Discussion number override (omit to use anchor-based auto-discovery).{% else %}可选 Discussion 编号覆盖（建议留空，由隐藏锚点自动发现）。{% endif %}
+# discussion_number = 0
 # {% if options["repo_lang"] | default("zh") == "en" %}Gallery mode: "single-board" or "hub-and-boards" (defaults to "hub-and-boards" when [[visual_boards]] is declared).{% else %}画廊模式："single-board"（单板）或 "hub-and-boards"（目录+多画廊；缺省按是否配置 [[visual_boards]] 自动推断）。{% endif %}
 mode = "hub-and-boards"
-# {% if options["repo_lang"] | default("zh") == "en" %}Label applied to persistent gallery issues.{% else %}常驻视觉画廊 Issue 使用的标签名。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Legacy label used only when carrier = "issue" or migrating old visual-board issues.{% else %}仅在旧 issue 模式或存量迁移时使用的标签名。{% endif %}
 label = "visual-board"
-# {% if options["repo_lang"] | default("zh") == "en" %}Title of the single repository-level visual regression tracker issue.{% else %}仓库唯一视觉回归追踪 Issue 标题。{% endif %}
+# {% if options["repo_lang"] | default("zh") == "en" %}Title of the event-driven visual regression tracker Issue (auto-opens on anomalies > 0, auto-closes on 0).{% else %}事件驱动视觉回归追踪 Issue 标题（活跃异常 > 0 自动开启/重开，异常清零自动关闭）。{% endif %}
 regression_issue_title = "[Visual Regression]"
 # {% if options["repo_lang"] | default("zh") == "en" %}Optional regression tracker issue number override (omit to auto-discover via <!-- visual-regression-tracker -->).{% else %}可选回归追踪 Issue 编号覆盖（建议留空，由 <!-- visual-regression-tracker --> 锚点自动发现）。{% endif %}
 # regression_issue_number = 0

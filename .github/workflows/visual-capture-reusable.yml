@@ -11,8 +11,9 @@ name: 实况视觉采集（可复用）
 #   不安装编译工具链与长驻桥接进程。
 # - 机器异常检测与如实上墙：转码 WebP / H.264 MP4，检测白屏/黑屏/纯色占比、
 #   卡加载占位文案与崩溃退出码；单模块失败 fail-fast: false 隔离不中断其他模块。
-# - 实况画廊同步：通过 gh >= v2.107.0 --attach 直传目标仓 user-attachments，
-#   调用 sync-visual-board.mjs 原地刷新模块画廊、总览目录与唯一视觉回归追踪 Issue。
+# - 实况画廊同步：默认以 GitHub Discussions 承载常驻模块画廊与总览目录（彻底零 Open Issue 污染），
+#   通过 rolling release `visual-gallery-media`（或显式 issue 模式的 `gh --attach`）上传媒体，
+#   调用 sync-visual-board.mjs 原地刷新 Discussions 看板与事件驱动自动开关的 `[Visual Regression]` Issue。
 
 on:
   workflow_call:
@@ -173,6 +174,7 @@ on:
 permissions:
   contents: write
   issues: write
+  discussions: write
   actions: read
 
 env:
@@ -1243,12 +1245,24 @@ jobs:
           attach_ready = os.environ.get("GH_ATTACH_READY") == "true"
           repo = os.environ["TARGET_REPO"]
           manifest_path = os.environ["MANIFEST_PATH"]
+          board_carrier = "discussion"
+          try:
+              import tomllib
+              if os.path.isfile(manifest_path):
+                  manifest_data = tomllib.loads(pathlib.Path(manifest_path).read_text(encoding="utf-8"))
+                  vs_cfg = manifest_data.get("visual_status", {}) or {}
+                  if vs_cfg.get("carrier"):
+                      board_carrier = str(vs_cfg["carrier"]).strip().lower()
+          except Exception:
+              pass
           uploaded_map = {}
           board_issue_cache = {}
           saved_issue_bodies = {}
           fallback_queue = []
-          attach_blocked = not attach_ready
-          if not attach_ready:
+          attach_blocked = (not attach_ready) or (board_carrier == "discussion")
+          if board_carrier == "discussion":
+              print("::notice::Visual board carrier is 'discussion'; uploading gallery media directly to rolling release visual-gallery-media (zero Issue creation).")
+          elif not attach_ready:
               print("::notice::gh CLI version is below --attach threshold; will use rolling release visual-gallery-media fallback.")
 
           for r in reports:

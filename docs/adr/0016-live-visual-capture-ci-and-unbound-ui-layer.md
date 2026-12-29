@@ -41,3 +41,12 @@
 
 - **正面**：所有项目获得“下载安装即开拍、几分钟并行刷新全量多平台画廊、坏了立刻可见并自动沉淀回归追踪、新增页面/状态受机械门禁兜底”的统一视觉基础设施；`unbound-ui` 生态项目进一步复用统一的语义驱动与安装适配，非 `unbound-ui` 项目保持彻底干净。
 - **负面**：业务仓（如 `dunting`）需由 Agent 随功能迭代持续维护真实安装态的语义采图脚本与页面覆盖对账钩子，并补齐存量空壳场景；跨平台（如后续扩展 `macos`/`android`）会按矩阵增加对应平台 Runner 消耗，需依靠模块级增量触发控制成本。
+
+## 修订记录（2026-12-29：常驻画廊迁入 GitHub Discussions 与回归单事件驱动开关）
+
+- **背景**：将永不关闭的 `visual-board` 与零异常 `[Visual Regression]` 全部放在 GitHub Issues 中，导致下游仓库 Open Issues 列表被常驻画廊严重淹没（例如 `dunting` 8/9、`unbound-daw` 11/12 为视觉 Issue），日常分诊与人工判断真实待办时被迫每次手动过滤。
+- **修订决策**：
+  1. **常驻视觉画廊与总览目录默认迁入 GitHub Discussions**（`[visual_status].carrier = "discussion"`，优先匹配 `Visual Boards` 分类并自动降级至 `Show and tell` / `General`，未开启 Discussions 时自动启用）。继续沿用 `<!-- visual-board-id: <board_id> -->` 与 `<!-- visual-hub -->` 隐藏锚点幂等发现与原地更新，`visual-capture-reusable.yml` 补充 `discussions: write` 权限并直传 rolling release `visual-gallery-media`，彻底零 Open Issue 噪音。
+  2. **`[Visual Regression]` 留在 Issues，但改为事件驱动自动开关**：活跃异常数 > 0 时新建或自动 Reopen；异常清零时自动 Close（`completed`），干净仓库不再生成空壳 Open Issue。
+  3. **活看板与阶段快照分离**：`[[visual_boards]]` 仅登记固定模块活看板；一次性 Epoch/Milestone 交付验收快照归档至 PR 评论、Release Notes 或已关闭记录，禁止标为永久 Open。
+  4. **存量一键迁移**：`sync-visual-board.mjs --migrate-issues-to-discussions` 幂等迁移各仓存量 Open `visual-board` Issue 至 Discussions、重写总览链接、关闭旧 Issue，并同步/关闭零异常回归单。

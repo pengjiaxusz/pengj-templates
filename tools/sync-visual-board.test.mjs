@@ -70,6 +70,14 @@ function setupFakeBin(
     initialBody = "",
     issues = [],
     nextIssueNumber = 500,
+    hasDiscussionsEnabled = true,
+    discussionCategories = [
+      { id: "CAT_ANN", name: "Announcements", slug: "announcements" },
+      { id: "CAT_GEN", name: "General", slug: "general" },
+      { id: "CAT_SHOW", name: "Show and tell", slug: "show-and-tell" },
+    ],
+    discussions = [],
+    nextDiscussionNumber = 700,
   } = {},
 ) {
   const binDir = join(dir, "bin");
@@ -78,7 +86,23 @@ function setupFakeBin(
   writeFileSync(bodyPath, initialBody, "utf8");
   writeFileSync(
     statePath,
-    JSON.stringify({ calls: [], editedBody: null, editedByNumber: {}, created: [], issues, nextIssueNumber }),
+    JSON.stringify({
+      calls: [],
+      editedBody: null,
+      editedByNumber: {},
+      created: [],
+      issues,
+      nextIssueNumber,
+      closedIssues: [],
+      reopenedIssues: [],
+      comments: [],
+      hasDiscussionsEnabled,
+      discussionCategories,
+      discussions,
+      createdDiscussions: [],
+      updatedDiscussions: [],
+      nextDiscussionNumber,
+    }),
     "utf8",
   );
 
@@ -98,6 +122,71 @@ if (args[0] === "repo" && args[1] === "view") {
   process.stdout.write(${JSON.stringify(ghRepo)} + "\\n");
   process.exit(0);
 }
+if (args[0] === "api") {
+  if (args.includes("PATCH") && args.some((a) => a.includes("has_discussions=true"))) {
+    state.hasDiscussionsEnabled = true;
+    writeFileSync(statePath, JSON.stringify(state), "utf8");
+    process.stdout.write(JSON.stringify({ has_discussions: true }) + "\\n");
+    process.exit(0);
+  }
+  if (args[1] === "graphql") {
+    const vars = {};
+    for (let i = 2; i < args.length; i += 1) {
+      if ((args[i] === "-f" || args[i] === "-F") && args[i + 1]) {
+        const eq = args[i + 1].indexOf("=");
+        if (eq !== -1) {
+          vars[args[i + 1].slice(0, eq)] = args[i + 1].slice(eq + 1);
+        }
+        i += 1;
+      }
+    }
+    const q = vars.query || "";
+    if (q.includes("createDiscussion")) {
+      const num = state.nextDiscussionNumber++;
+      const url = "https://github.com/" + ${JSON.stringify(ghRepo)} + "/discussions/" + num;
+      const created = {
+        id: "D_" + num,
+        number: num,
+        title: vars.title || "",
+        body: vars.body || "",
+        url,
+        closed: false,
+        category: state.discussionCategories.find((c) => c.id === vars.categoryId) || state.discussionCategories[0],
+      };
+      state.discussions.unshift(created);
+      state.createdDiscussions.push(created);
+      writeFileSync(statePath, JSON.stringify(state), "utf8");
+      process.stdout.write(JSON.stringify({ data: { createDiscussion: { discussion: created } } }) + "\\n");
+      process.exit(0);
+    }
+    if (q.includes("updateDiscussion")) {
+      const target = state.discussions.find((d) => d.id === vars.discussionId);
+      if (target) {
+        target.body = vars.body;
+        if (vars.title) target.title = vars.title;
+        state.updatedDiscussions.push({ id: target.id, number: target.number, body: target.body });
+      }
+      writeFileSync(statePath, JSON.stringify(state), "utf8");
+      process.stdout.write(JSON.stringify({ data: { updateDiscussion: { discussion: target || { id: vars.discussionId, number: 0, url: "" } } } }) + "\\n");
+      process.exit(0);
+    }
+    writeFileSync(statePath, JSON.stringify(state), "utf8");
+    process.stdout.write(JSON.stringify({
+      data: {
+        repository: {
+          id: "REPO_1",
+          hasDiscussionsEnabled: state.hasDiscussionsEnabled,
+          discussionCategories: { nodes: state.discussionCategories },
+          discussions: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: state.discussions,
+          },
+        },
+      },
+    }) + "\\n");
+    process.exit(0);
+  }
+}
 if (args[0] === "label" && args[1] === "create") {
   writeFileSync(statePath, JSON.stringify(state), "utf8");
   process.exit(0);
@@ -105,11 +194,44 @@ if (args[0] === "label" && args[1] === "create") {
 if (args[0] === "issue" && args[1] === "list") {
   const labelIdx = args.indexOf("--label");
   const label = labelIdx !== -1 ? args[labelIdx + 1] : "";
-  const filtered = label
-    ? state.issues.filter((i) => !i.labels || i.labels.includes(label))
-    : state.issues;
+  const stateIdx = args.indexOf("--state");
+  const wantState = stateIdx !== -1 ? args[stateIdx + 1].toLowerCase() : "open";
+  let filtered = state.issues;
+  if (wantState === "open") {
+    filtered = filtered.filter((i) => String(i.state || "OPEN").toUpperCase() === "OPEN");
+  } else if (wantState === "closed") {
+    filtered = filtered.filter((i) => String(i.state || "OPEN").toUpperCase() === "CLOSED");
+  }
+  if (label) {
+    filtered = filtered.filter((i) => !i.labels || i.labels.includes(label));
+  }
   writeFileSync(statePath, JSON.stringify(state), "utf8");
   process.stdout.write(JSON.stringify(filtered) + "\\n");
+  process.exit(0);
+}
+if (args[0] === "issue" && args[1] === "close") {
+  const num = Number(args[2]);
+  const reasonIdx = args.indexOf("--reason");
+  const reason = reasonIdx !== -1 ? args[reasonIdx + 1] : "completed";
+  const existing = state.issues.find((i) => i.number === num);
+  if (existing) existing.state = "CLOSED";
+  state.closedIssues.push({ number: num, reason });
+  writeFileSync(statePath, JSON.stringify(state), "utf8");
+  process.exit(0);
+}
+if (args[0] === "issue" && args[1] === "reopen") {
+  const num = Number(args[2]);
+  const existing = state.issues.find((i) => i.number === num);
+  if (existing) existing.state = "OPEN";
+  state.reopenedIssues.push(num);
+  writeFileSync(statePath, JSON.stringify(state), "utf8");
+  process.exit(0);
+}
+if (args[0] === "issue" && args[1] === "comment") {
+  const num = Number(args[2]);
+  const bodyIdx = args.indexOf("--body");
+  state.comments.push({ number: num, body: bodyIdx !== -1 ? args[bodyIdx + 1] : "" });
+  writeFileSync(statePath, JSON.stringify(state), "utf8");
   process.exit(0);
 }
 if (args[0] === "issue" && args[1] === "create") {
@@ -237,7 +359,7 @@ test("live mode allows writes without --qa-checked while keeping --qa-checked an
     const manifest = join(dir, "visual-manifest.toml");
     writeFileSync(
       manifest,
-      `schema_version = 2\n[visual_status]\nissue_title = "[Visual Status]"\nissue_number = 42\nmode = "single-board"\n`,
+      `schema_version = 2\n[visual_status]\ncarrier = "issue"\nissue_title = "[Visual Status]"\nissue_number = 42\nmode = "single-board"\n`,
       "utf8",
     );
     const { env, readState } = setupFakeBin(dir, { initialBody: "# Visual Status\n" });
@@ -358,6 +480,7 @@ test("hub-and-boards resolves --board and protects hub issue when --board is omi
       manifest,
       `schema_version = 1
 [visual_status]
+carrier = "issue"
 issue_title = "[Visual Status]"
 issue_number = 100
 mode = "hub-and-boards"
@@ -606,6 +729,7 @@ test("parseManifest supports TOML single-quoted strings and rejects invalid mode
       singleQuotedManifest,
       `schema_version = 1
 [visual_status]
+carrier = 'issue'
 issue_title = '[Visual Status]'
 issue_number = 200
 mode = 'hub-and-boards'
@@ -776,6 +900,7 @@ artifact_source = "release"
 coverage_check_cmd = "node scripts/check-coverage.mjs"
 
 [visual_status]
+carrier = "issue"
 issue_title = "[Visual Status]"
 mode = "hub-and-boards"
 label = "visual-board"
@@ -870,6 +995,7 @@ test("supports anomaly alerting, clearing on ok, hub anomaly summary, and regres
 platforms = ["windows", "linux"]
 
 [visual_status]
+carrier = "issue"
 issue_title = "[Visual Status]"
 issue_number = 200
 mode = "hub-and-boards"
@@ -983,6 +1109,7 @@ test("--ci-report batch-syncs boards (auto-create + N-platform table), hub anoma
 platforms = ["windows", "linux"]
 
 [visual_status]
+carrier = "issue"
 issue_title = "[Visual Status]"
 mode = "hub-and-boards"
 label = "visual-board"
@@ -1171,3 +1298,243 @@ test("--ci-report pairs matching light and dark captures into side-by-side table
   assert.ok(res.stdout.includes(lightUrl), "should include light image URL");
   assert.ok(res.stdout.includes(darkUrl), "should include dark image URL");
 });
+
+test("default discussion carrier auto-enables Discussions, uses category fallback, creates board/hub Discussions, and skips empty regression issue", () => {
+  withTempDir((dir) => {
+    const manifest = join(dir, "visual-manifest.toml");
+    writeFileSync(
+      manifest,
+      `schema_version = 2
+platforms = ["windows", "linux"]
+
+[visual_status]
+issue_title = "[Visual Status]"
+mode = "hub-and-boards"
+regression_issue_title = "[Visual Regression]"
+
+[[visual_boards]]
+id = "shell"
+name = "Shell Workspace"
+`,
+      "utf8",
+    );
+
+    const { env, readState } = setupFakeBin(dir, {
+      ghRepo: "acme/demo-app",
+      hasDiscussionsEnabled: false,
+    });
+
+    const res = runCli(
+      [
+        "--manifest",
+        manifest,
+        "--board",
+        "shell",
+        "--scene",
+        "main-overview",
+        "--title",
+        "Main Overview",
+        "--image-pair",
+        `Startup|Main startup layout.|${URL_A}|${URL_B}`,
+        "--sync-hub",
+        "--sync-regression-issue",
+      ],
+      { env },
+    );
+    assert.equal(res.status, 0, res.stderr);
+
+    const s = readState();
+    assert.equal(s.hasDiscussionsEnabled, true, "should auto-enable Discussions");
+    assert.equal(s.created.length, 0, "should create ZERO issues when carrier is discussion and anomalies == 0");
+    assert.equal(s.createdDiscussions.length, 2, "should create 1 board discussion and 1 hub discussion");
+    const boardDisc = s.discussions.find((d) => d.body.includes("<!-- visual-board-id: shell -->"));
+    const hubDisc = s.discussions.find((d) => d.body.includes("<!-- visual-hub -->"));
+    assert.ok(boardDisc, "board discussion should exist");
+    assert.ok(hubDisc, "hub discussion should exist");
+    assert.equal(boardDisc.category.name, "Show and tell", "should fall back to Show and tell when Visual Boards category is absent");
+    assert.match(hubDisc.body, new RegExp(`https://github\\.com/acme/demo-app/discussions/${boardDisc.number}`));
+    assert.match(hubDisc.body, /Total anomalies: 0/);
+  });
+});
+
+test("regression tracker issue auto-opens on anomaly, auto-closes when cleared, and auto-reopens on new anomaly", () => {
+  withTempDir((dir) => {
+    const manifest = join(dir, "visual-manifest.toml");
+    writeFileSync(
+      manifest,
+      `schema_version = 2
+platforms = ["windows"]
+
+[visual_status]
+issue_title = "[Visual Status]"
+mode = "hub-and-boards"
+regression_issue_title = "[Visual Regression]"
+
+[[visual_boards]]
+id = "shell"
+name = "Shell Workspace"
+`,
+      "utf8",
+    );
+
+    const { env, readState } = setupFakeBin(dir, { ghRepo: "acme/demo-app" });
+
+    // 1. Report an anomaly -> creates [Visual Regression] issue linking to the Discussion
+    const r1 = runCli(
+      [
+        "--manifest",
+        manifest,
+        "--board",
+        "shell",
+        "--status",
+        "anomaly",
+        "--anomaly-reason",
+        "blank-black frame",
+        "--scene",
+        "s1",
+        "--title",
+        "Main",
+        "--image",
+        `Home|Home view.|${URL_A}`,
+        "--sync-regression-issue",
+      ],
+      { env },
+    );
+    assert.equal(r1.status, 0, r1.stderr);
+    let s = readState();
+    assert.equal(s.created.length, 1, "should create regression tracker issue on first anomaly");
+    const regNum = s.created[0].number;
+    assert.equal(s.created[0].state, "OPEN");
+    assert.match(s.created[0].body, /https:\/\/github\.com\/acme\/demo-app\/discussions\//);
+    assert.match(s.created[0].body, /blank-black frame/);
+
+    // 2. Clear anomaly -> updates body and auto-closes [Visual Regression]
+    const r2 = runCli(
+      [
+        "--manifest",
+        manifest,
+        "--board",
+        "shell",
+        "--status",
+        "ok",
+        "--scene",
+        "s1",
+        "--title",
+        "Main",
+        "--image",
+        `Home|Home view.|${URL_B}`,
+        "--sync-regression-issue",
+      ],
+      { env },
+    );
+    assert.equal(r2.status, 0, r2.stderr);
+    s = readState();
+    assert.equal(s.closedIssues.length, 1, "should auto-close regression tracker when anomalies drop to 0");
+    assert.equal(s.closedIssues[0].number, regNum);
+    assert.equal(s.closedIssues[0].reason, "completed");
+
+    // 3. New anomaly -> auto-reopens [Visual Regression]
+    const r3 = runCli(
+      [
+        "--manifest",
+        manifest,
+        "--board",
+        "shell",
+        "--status",
+        "anomaly",
+        "--anomaly-reason",
+        "stuck loading",
+        "--scene",
+        "s1",
+        "--title",
+        "Main",
+        "--image",
+        `Home|Home view.|${URL_C}`,
+        "--sync-regression-issue",
+      ],
+      { env },
+    );
+    assert.equal(r3.status, 0, r3.stderr);
+    s = readState();
+    assert.deepEqual(s.reopenedIssues, [regNum], "should auto-reopen regression tracker when new anomaly occurs");
+    assert.match(s.editedByNumber[String(regNum)], /stuck loading/);
+  });
+});
+
+test("--migrate-issues-to-discussions migrates boards and hub, rewrites hub links, closes old issues, and auto-closes 0-anomaly regression issue", () => {
+  withTempDir((dir) => {
+    const manifest = join(dir, "visual-manifest.toml");
+    writeFileSync(
+      manifest,
+      `schema_version = 2
+[visual_status]
+mode = "hub-and-boards"
+[[visual_boards]]
+id = "shell"
+name = "Shell Workspace"
+`,
+      "utf8",
+    );
+
+    const { env, readState } = setupFakeBin(dir, {
+      ghRepo: "acme/demo-app",
+      hasDiscussionsEnabled: false,
+      issues: [
+        {
+          number: 10,
+          title: "[Visual Status]",
+          labels: ["visual-board"],
+          body: "<!-- visual-hub -->\n\n| Module | Board | Anomalies |\n| Shell | https://github.com/acme/demo-app/issues/11 | 0 |\n",
+          url: "https://github.com/acme/demo-app/issues/10",
+          state: "OPEN",
+        },
+        {
+          number: 11,
+          title: "[Visual Status] Shell Workspace",
+          labels: ["visual-board"],
+          body: `<!-- visual-board-id: shell -->\n\n# Shell Workspace\n\n![Home](${URL_A})\n`,
+          url: "https://github.com/acme/demo-app/issues/11",
+          state: "OPEN",
+        },
+        {
+          number: 12,
+          title: "[Visual Regression]",
+          labels: ["visual-regression"],
+          body: "<!-- visual-regression-tracker -->\n\nNo active visual anomalies detected.\n",
+          url: "https://github.com/acme/demo-app/issues/12",
+          state: "OPEN",
+        },
+        {
+          number: 13,
+          title: "feat: real engineering issue",
+          labels: ["enhancement"],
+          body: "Keep this open.",
+          url: "https://github.com/acme/demo-app/issues/13",
+          state: "OPEN",
+        },
+      ],
+    });
+
+    const res = runCli(["--manifest", manifest, "--migrate-issues-to-discussions"], { env });
+    assert.equal(res.status, 0, res.stderr);
+
+    const s = readState();
+    assert.equal(s.hasDiscussionsEnabled, true);
+    assert.equal(s.createdDiscussions.length, 2, "should create 1 board discussion and 1 hub discussion");
+    const boardDisc = s.discussions.find((d) => d.body.includes("<!-- visual-board-id: shell -->"));
+    const hubDisc = s.discussions.find((d) => d.body.includes("<!-- visual-hub -->"));
+    assert.ok(boardDisc);
+    assert.ok(hubDisc);
+    assert.match(hubDisc.body, new RegExp(`https://github\\.com/acme/demo-app/discussions/${boardDisc.number}`));
+    assert.doesNotMatch(hubDisc.body, /\/issues\/11\b/);
+
+    // Old visual-board issues (#10, #11) closed as "not planned", empty regression (#12) closed as "completed", real issue (#13) untouched!
+    assert.deepEqual(
+      s.closedIssues.map((c) => `${c.number}:${c.reason}`).sort(),
+      ["10:not planned", "11:not planned", "12:completed"],
+    );
+    const realIssue = s.issues.find((i) => i.number === 13);
+    assert.equal(realIssue.state, "OPEN");
+  });
+});
+

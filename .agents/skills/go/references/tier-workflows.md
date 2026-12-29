@@ -33,4 +33,4 @@
    - **② 观测盲区 / 待物理显卡实机（L4 硬件实机）验证清单**：无物理显卡依赖项时明确写“无”。
    - **③ 已知残余 S2/S3 瑕疵**。
    - **④ 下一步规划候选**（2–3 项）。
-   - 若仓库启用了 `visual-delivery` / `visual-boards`，**统一委派 `visual-boards` 原地更新常驻视觉画廊**（经 `sync-visual-board.mjs --qa-checked` 全展开纯展示、零工程元信息噪声）。严禁再手写 `<details>` 折叠面板刷新总览 Issue。
+   - 若仓库启用了 `visual-delivery` / `visual-boards`，**统一委派 `visual-boards` 原地更新常驻视觉画廊**（经 `sync-visual-board.mjs --qa-checked` 原地刷新 GitHub Discussions 全展开纯展示看板、零工程元信息噪声）。严禁再手写 `<details>` 折叠面板刷新总览看板。
