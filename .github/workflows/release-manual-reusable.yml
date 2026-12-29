@@ -272,6 +272,11 @@ on:
         required: false
         type: boolean
         default: true
+      installer_enabled:
+        description: "是否启用内置桌面安装包构建（Windows Setup .exe 与 Linux .deb；留空按 mode/packaging 自动推断）"
+        required: false
+        type: string
+        default: ""
       stamp_cargo_version:
         description: "构建前是否同步覆写根 Cargo.toml 的版本号（默认 true；若入口二进制通过 RELEASE_VERSION 环境变量注入版本可设为 false 以避免击穿工作区缓存）"
         required: false
@@ -429,6 +434,7 @@ jobs:
           INPUT_LIBRARY_PUBLISH_CRATES: ${{ inputs.library_publish_crates }}
           INPUT_LIBRARY_PUBLISH_CMD: ${{ inputs.library_publish_cmd }}
           INPUT_LIBRARY_CRATES: ${{ inputs.library_crates }}
+          INPUT_INSTALLER_ENABLED: ${{ inputs.installer_enabled }}
           INPUT_MATRIX_JSON: ${{ inputs.matrix_json }}
         run: |
           set -euo pipefail
@@ -958,13 +964,13 @@ jobs:
           tar -czf "$OUT_DIR/${PREFIX}_${VER}_${{ matrix.os }}-${{ matrix.arch }}_portable.tar.gz" -C "$STAGE" "$STAGE_NAME"
       - name: 缓存 unbound-installer 工具链（Windows 安装包）
         id: installer-tool-cache
-        if: ${{ matrix.os == 'windows' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_windows_enabled == 'true' }}
+        if: ${{ matrix.os == 'windows' && needs.prepare-release.outputs.skip_default_archive != 'true' && (matrix.package_cmd || inputs.package_cmd || needs.prepare-release.outputs.package_cmd) == '' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_windows_enabled == 'true' }}
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/unbound-installer-tools
           key: unbound-installer-${{ needs.prepare-release.outputs.installer_windows_tag }}-windows-x64
       - name: 构建 Windows 安装包（unbound-installer）
-        if: ${{ matrix.os == 'windows' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_windows_enabled == 'true' }}
+        if: ${{ matrix.os == 'windows' && needs.prepare-release.outputs.skip_default_archive != 'true' && (matrix.package_cmd || inputs.package_cmd || needs.prepare-release.outputs.package_cmd) == '' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_windows_enabled == 'true' }}
         shell: bash
         env:
           INSTALLER_TAG: ${{ needs.prepare-release.outputs.installer_windows_tag }}
@@ -993,7 +999,7 @@ jobs:
             curl -fsSL "${BASE_URL}/unbound-installer-cli.exe" -o "$CLI_BIN"
             curl -fsSL "${BASE_URL}/unbound-installer.exe" -o "$STUB_BIN"
             if curl -fsSL "${BASE_URL}/SHA256SUMS.txt" -o "${TOOL_DIR}/SHA256SUMS.txt"; then
-              (cd "$TOOL_DIR" && grep -E ' [ *]unbound-installer(-cli)?\.exe$' SHA256SUMS.txt | sha256sum -c -)
+              (cd "$TOOL_DIR" && tr -d '\r' < SHA256SUMS.txt | grep -E ' [ *]unbound-installer(-cli)?\.exe$' | sha256sum -c -)
             fi
           fi
           PY=""
@@ -1029,7 +1035,7 @@ jobs:
             --manifest "$MANIFEST_PATH" \
             --icon "$ICON_PATH"
       - name: Windows 安装包静默安装与卸载 E2E 校验
-        if: ${{ matrix.os == 'windows' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_windows_enabled == 'true' && needs.prepare-release.outputs.installer_windows_silent_e2e == 'true' }}
+        if: ${{ matrix.os == 'windows' && needs.prepare-release.outputs.skip_default_archive != 'true' && (matrix.package_cmd || inputs.package_cmd || needs.prepare-release.outputs.package_cmd) == '' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_windows_enabled == 'true' && needs.prepare-release.outputs.installer_windows_silent_e2e == 'true' }}
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
@@ -1054,7 +1060,7 @@ jobs:
           }
           Write-Host "Windows installer silent E2E passed: $setup"
       - name: 构建 Linux 安装包（.deb）
-        if: ${{ matrix.os == 'linux' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_linux_deb_enabled == 'true' }}
+        if: ${{ matrix.os == 'linux' && needs.prepare-release.outputs.skip_default_archive != 'true' && (matrix.package_cmd || inputs.package_cmd || needs.prepare-release.outputs.package_cmd) == '' && needs.prepare-release.outputs.installer_enabled == 'true' && needs.prepare-release.outputs.installer_linux_deb_enabled == 'true' }}
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}

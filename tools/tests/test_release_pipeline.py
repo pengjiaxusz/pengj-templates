@@ -430,6 +430,68 @@ class TestInstallerPackaging(unittest.TestCase):
         resolved = rp.resolve_config(manifest, {})
         self.assertEqual(resolved["installer_enabled"], "false")
 
+    def test_desktop_mode_skips_builtin_installer_when_skip_default_archive(self) -> None:
+        manifest = {
+            "version": 1,
+            "mode": "desktop",
+            "release": {
+                "package_name": "custom-app",
+                "binary_name": "custom-app",
+                "skip_default_archive": True,
+            },
+        }
+        resolved = rp.resolve_config(manifest, {})
+        self.assertEqual(resolved["installer_enabled"], "false")
+        self.assertEqual(resolved["installer_windows_enabled"], "false")
+        self.assertEqual(resolved["installer_linux_deb_enabled"], "false")
+
+    def test_desktop_mode_skips_builtin_installer_when_matrix_has_package_cmd(self) -> None:
+        manifest = {
+            "version": 1,
+            "mode": "desktop",
+            "release": {
+                "package_name": "showcase",
+                "binary_name": "showcase",
+            },
+        }
+        matrix_json = json.dumps(
+            {
+                "include": [
+                    {
+                        "id": "windows-x64",
+                        "runner": "windows-latest",
+                        "os": "windows",
+                        "arch": "x86_64",
+                        "rust_target": "x86_64-pc-windows-msvc",
+                        "package_cmd": "pwsh -NoProfile -File packaging/build-windows-installer.ps1",
+                    },
+                    {
+                        "id": "linux-x64",
+                        "runner": "ubuntu-latest",
+                        "os": "linux",
+                        "arch": "x86_64",
+                        "rust_target": "x86_64-unknown-linux-gnu",
+                        "package_cmd": "bash packaging/build-linux-deb.sh",
+                    },
+                ]
+            }
+        )
+        resolved = rp.resolve_config(manifest, {"matrix_json": matrix_json})
+        self.assertEqual(resolved["installer_enabled"], "false")
+
+    def test_desktop_mode_explicit_installer_enabled_overrides_default(self) -> None:
+        manifest = {
+            "version": 1,
+            "mode": "desktop",
+            "release": {
+                "package_name": "custom-app",
+                "binary_name": "custom-app",
+                "skip_default_archive": True,
+            },
+        }
+        resolved = rp.resolve_config(manifest, {"installer_enabled": "true"})
+        self.assertEqual(resolved["installer_enabled"], "true")
+
     def test_cli_mode_disables_installer_by_default(self) -> None:
         manifest = {
             "version": 1,

@@ -403,8 +403,52 @@ def resolve_config(manifest: dict[str, Any], inputs: dict[str, Any]) -> dict[str
         manifest.get("library_crates"),
     )
 
+    manifest_targets = (
+        manifest.get("targets")
+        or manifest.get("target")
+        or root.get("targets")
+        or root.get("target")
+    )
+    manifest_matrix_raw = root.get("matrix_json") or manifest.get("matrix_json")
+    input_matrix_raw = _as_str(inputs.get("matrix_json"))
+    default_matrix_norm = _normalize_matrix_json(DEFAULT_MATRIX_JSON)
+
+    chosen_matrix_json = default_matrix_norm
+    if input_matrix_raw:
+        input_matrix_norm = _normalize_matrix_json(input_matrix_raw)
+        if input_matrix_norm != default_matrix_norm:
+            chosen_matrix_json = input_matrix_norm
+        elif isinstance(manifest_targets, list) and manifest_targets:
+            chosen_matrix_json = _normalize_matrix_json(
+                json.dumps({"include": manifest_targets}, ensure_ascii=False)
+            )
+        elif manifest_matrix_raw:
+            chosen_matrix_json = _normalize_matrix_json(str(manifest_matrix_raw))
+        else:
+            chosen_matrix_json = input_matrix_norm
+    elif isinstance(manifest_targets, list) and manifest_targets:
+        chosen_matrix_json = _normalize_matrix_json(
+            json.dumps({"include": manifest_targets}, ensure_ascii=False)
+        )
+    elif manifest_matrix_raw:
+        chosen_matrix_json = _normalize_matrix_json(str(manifest_matrix_raw))
+
+    parsed_matrix = json.loads(chosen_matrix_json)
+    matrix_entries = parsed_matrix.get("include") or []
+    if mode != "library" and not matrix_entries:
+        raise ValueError(f"release mode '{mode}' requires a non-empty build matrix")
+
+    has_matrix_package_cmd = any(
+        isinstance(entry, dict) and _as_str(entry.get("package_cmd"))
+        for entry in matrix_entries
+    )
+
     default_installer_enabled = (
-        mode == "desktop" and not package_cmd and not parallel_list
+        mode == "desktop"
+        and not skip_default_archive
+        and not package_cmd
+        and not parallel_list
+        and not has_matrix_package_cmd
     )
     in_installer_enabled = _as_str(inputs.get("installer_enabled"))
     if in_installer_enabled:
@@ -496,41 +540,6 @@ def resolve_config(manifest: dict[str, Any], inputs: dict[str, Any]) -> dict[str
         "installer_linux_deb_icon",
         installer.get("linux_deb_icon"),
     )
-
-    manifest_targets = (
-        manifest.get("targets")
-        or manifest.get("target")
-        or root.get("targets")
-        or root.get("target")
-    )
-    manifest_matrix_raw = root.get("matrix_json") or manifest.get("matrix_json")
-    input_matrix_raw = _as_str(inputs.get("matrix_json"))
-    default_matrix_norm = _normalize_matrix_json(DEFAULT_MATRIX_JSON)
-
-    chosen_matrix_json = default_matrix_norm
-    if input_matrix_raw:
-        input_matrix_norm = _normalize_matrix_json(input_matrix_raw)
-        if input_matrix_norm != default_matrix_norm:
-            chosen_matrix_json = input_matrix_norm
-        elif isinstance(manifest_targets, list) and manifest_targets:
-            chosen_matrix_json = _normalize_matrix_json(
-                json.dumps({"include": manifest_targets}, ensure_ascii=False)
-            )
-        elif manifest_matrix_raw:
-            chosen_matrix_json = _normalize_matrix_json(str(manifest_matrix_raw))
-        else:
-            chosen_matrix_json = input_matrix_norm
-    elif isinstance(manifest_targets, list) and manifest_targets:
-        chosen_matrix_json = _normalize_matrix_json(
-            json.dumps({"include": manifest_targets}, ensure_ascii=False)
-        )
-    elif manifest_matrix_raw:
-        chosen_matrix_json = _normalize_matrix_json(str(manifest_matrix_raw))
-
-    if mode != "library":
-        parsed_matrix = json.loads(chosen_matrix_json)
-        if not parsed_matrix.get("include"):
-            raise ValueError(f"release mode '{mode}' requires a non-empty build matrix")
 
     return {
         "release_mode": mode,
