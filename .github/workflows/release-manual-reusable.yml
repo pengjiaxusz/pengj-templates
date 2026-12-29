@@ -993,7 +993,7 @@ jobs:
             curl -fsSL "${BASE_URL}/unbound-installer-cli.exe" -o "$CLI_BIN"
             curl -fsSL "${BASE_URL}/unbound-installer.exe" -o "$STUB_BIN"
             if curl -fsSL "${BASE_URL}/SHA256SUMS.txt" -o "${TOOL_DIR}/SHA256SUMS.txt"; then
-              (cd "$TOOL_DIR" && grep -E '  unbound-installer(-cli)?\.exe$' SHA256SUMS.txt | sha256sum -c -)
+              (cd "$TOOL_DIR" && grep -E ' [ *]unbound-installer(-cli)?\.exe$' SHA256SUMS.txt | sha256sum -c -)
             fi
           fi
           PY=""
