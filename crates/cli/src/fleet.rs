@@ -66,6 +66,12 @@ pub struct FleetArgs {
     #[arg(
         long,
         default_value_t = false,
+        help = "包含 Fork 仓库（默认跳过 Fork，避免 template-sync 污染下游镜像分叉）"
+    )]
+    pub include_forks: bool,
+    #[arg(
+        long,
+        default_value_t = false,
         help = "列出全部可访问仓库（默认仅列出含 `.pengj-templates/manifest.json` 的纳管仓库）"
     )]
     pub all: bool,
@@ -177,6 +183,8 @@ struct GhRepo {
     default_branch: String,
     private: bool,
     archived: bool,
+    #[serde(default)]
+    fork: bool,
     html_url: String,
 }
 
@@ -193,6 +201,10 @@ struct GhContentDirItem {
 #[derive(Debug, Deserialize)]
 struct GhLabel {
     name: String,
+}
+
+fn should_skip_repo(repo: &GhRepo, include_archived: bool, include_forks: bool) -> bool {
+    (repo.archived && !include_archived) || (repo.fork && !include_forks)
 }
 
 pub fn cmd_fleet(args: &FleetArgs) -> Result<()> {
@@ -213,7 +225,7 @@ pub fn cmd_fleet(args: &FleetArgs) -> Result<()> {
     let mut all_statuses = Vec::new();
 
     for repo in raw_repos {
-        if repo.archived && !args.include_archived {
+        if should_skip_repo(&repo, args.include_archived, args.include_forks) {
             continue;
         }
         if let Some(ref allowed) = owner_filter {
@@ -696,5 +708,27 @@ mod tests {
         assert_eq!(st2, LabelsStatus::NeedsSync);
         assert_eq!(missing2, vec![String::from("spec")]);
         assert_eq!(noise2, vec![String::from("enhancement")]);
+    }
+
+    #[test]
+    fn should_skip_repo_excludes_forks_and_archived_by_default() {
+        let base = GhRepo {
+            full_name: String::from("ChahuProject/ci-worker"),
+            default_branch: String::from("main"),
+            private: false,
+            archived: false,
+            fork: true,
+            html_url: String::from("https://github.com/ChahuProject/ci-worker"),
+        };
+        assert!(should_skip_repo(&base, false, false));
+        assert!(!should_skip_repo(&base, false, true));
+
+        let archived = GhRepo {
+            archived: true,
+            fork: false,
+            ..base
+        };
+        assert!(should_skip_repo(&archived, false, false));
+        assert!(!should_skip_repo(&archived, true, false));
     }
 }
