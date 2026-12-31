@@ -1674,9 +1674,18 @@ jobs:
           set -euo pipefail
           (
             cd release-assets
+            while IFS= read -r -d '' f; do
+              base="$(basename "$f")"
+              if [ -e "./$base" ]; then
+                echo "::error::试运行产物文件名冲突：$base（来自 $f）"
+                exit 1
+              fi
+              mv "$f" "./$base"
+            done < <(find . -mindepth 2 -type f -print0)
+            find . -mindepth 1 -type d -empty -delete
             find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' ! -name 'install.ps1' ! -name 'install.sh' -printf '%f\n' \
               | LC_ALL=C sort \
-              | xargs -r sha256sum > "$GITHUB_WORKSPACE/SHA256SUMS.txt"
+              | xargs -r -d '\n' sha256sum > "$GITHUB_WORKSPACE/SHA256SUMS.txt"
           )
           if [ ! -s "$GITHUB_WORKSPACE/SHA256SUMS.txt" ]; then
             echo "::error::未收集到任何分发产物，无法生成 SHA256SUMS.txt。"
