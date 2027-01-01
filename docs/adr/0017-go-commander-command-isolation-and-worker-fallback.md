@@ -21,7 +21,7 @@
 
 3. **执行层回退协议（`Local Subagent` → `Remote Worker`）**：
    - 当宿主 `Local Subagent` 具备完整读写与提交权限时，优先并发派发 `Local Subagent`。
-   - 一旦检测到宿主 `Local Subagent` 被限制为只读、缺少写工具权限或持续无法完成写码/Git/合并，**严禁 `Go Commander` 亲自顶上动手**；必须通过 `bus`（`pengjiaxusz/agent-bus`）将施工、验证或集成波次下沉派发给具备独立沙盒与完整权限的 `Remote Worker`。
+   - 一旦检测到宿主 `Local Subagent` 被限制为只读、缺少写工具权限或持续无法完成写码/Git/合并，**严禁 `Go Commander` 亲自顶上动手**；必须通过宿主的多代理调度通道将施工、验证或集成波次下沉派发给具备独立沙盒与完整权限的 `Remote Worker`。
 
 ## Considered Options
 

@@ -2,7 +2,7 @@
 
 **Status**: accepted
 
-在 ADR-0012（全自动 `/go` 流水线）、ADR-0018（GitHub Milestone + 确定性 Frontier 引擎）与 `agent-bus` 多账号调度总线的既有底座之上，我们建立并演进 **`/goal`（全自主滚动视野北极星目标编排器）**，同时按零兼容层原则将原 `ui-skill-evolver` 升级整合为通用 **`skill-evolver`**，打通「零散大方向提炼 → 每轮站在最新代码现实重新眺望（Re-Horizon）→ 双代理对抗细化（`Wayfinder Lead` 扮代理人类 ↔ L2 `wayfinder` + `grill-with-docs`）→ 并发 `/go` 直合与活迷雾回流 → 双条件独立审计与异步技能进化」的左脚踩右脚螺旋上升飞轮。
+在 ADR-0012（全自动 `/go` 流水线）、ADR-0018（GitHub Milestone + 确定性 Frontier 引擎）与多账号调度总线的既有底座之上，我们建立并演进 **`/goal`（全自主滚动视野北极星目标编排器）**，同时按零兼容层原则将原 `ui-skill-evolver` 升级整合为通用 **`skill-evolver`**，打通「零散大方向提炼 → 每轮站在最新代码现实重新眺望（Re-Horizon）→ 双代理对抗细化（`Wayfinder Lead` 扮代理人类 ↔ L2 `wayfinder` + `grill-with-docs`）→ 并发 `/go` 直合与活迷雾回流 → 双条件独立审计与异步技能进化」的左脚踩右脚螺旋上升飞轮。
 
 ## 背景
 
@@ -13,10 +13,10 @@
 
 ## 关键决策
 
-1. **三层算力放大拓扑与 L0 零碰代码红线（全走 `agent-bus`）**：
-   - **L0 `Goal Director`**：运行在 `agent-bus` `Bus Dispatcher` 槽位（继承 ADR-0002），永远不动业务代码，只维护置顶 Goal Issue 账本、查 `bus accounts` 容量与按双轨波次派单；达 25–30 轮或 2 次压缩时主动 `bus parent handoff` 热交接，长周期支持 `bus poll` 零 Token 守候。
-   - **L1 跨账号 `Remote Worker` 集群**：按需派发 `Goal Bootstrapper`、`Horizon Explorer`、`Wayfinder Lead`、`Racer`、`Track Commander`（挂载 `@gh /go` 已定稿直通车）、`Independent Judge / North Star Auditor` 与异步 `Skill Evolver`。
-   - **L2 `Local Subagent` 池**：探索轨 L1 内部拉起 `wayfinder`、`grill-with-docs`、`research`、`prototype` 子代理与自己形成“代理人类 ↔ Agent”严格隔离对抗；施工轨 L1 内部照常按 `@gh /go` 并发拉起本地子代理。
+1. **三层算力放大拓扑与 L0 零碰代码红线（经由调度总线编排）**：
+   - **L0 `Goal Director`**：运行在调度器槽位，永远不动业务代码，只维护置顶 Goal Issue 账本、查集群容量与按双轨波次派单；达 25–30 轮或 2 次压缩时主动执行热交接，长周期支持声明式轮询零 Token 守候。
+   - **L1 跨会话 `Remote Worker` 集群**：按需派发 `Goal Bootstrapper`、`Horizon Explorer`、`Wayfinder Lead`、`Racer`、`Track Commander`（挂载 `/go` 已定稿直通车）、`Independent Judge / North Star Auditor` 与异步 `Skill Evolver`。
+   - **L2 `Local Subagent` 池**：探索轨 L1 内部拉起 `wayfinder`、`grill-with-docs`、`research`、`prototype` 子代理与自己形成“代理人类 ↔ Agent”严格隔离对抗；施工轨 L1 内部照常按 `/go` 并发拉起本地子代理。
 
 2. **左脚踩右脚滚动视野（Rolling-Horizon Spiral）**：
    - **大方向不变，小方向永不一次性画死**：Phase 0 由 `Goal Bootstrapper` 将零散描述提炼为不变的北极星宪法（North Star + Taste & Invariants）与初始种子迷雾。
@@ -41,6 +41,6 @@
 
 - **在 Phase 0 一次性规划出全部子模块清单再顺序施工**：阶段 0 无法看清阶段 3 的真实约束与涌现问题，容易被过时静态清单绑架，因此否决，改为每轮站在最新 `main` 上 `Re-Horizon` 滚动演进。
 - **在 `goal` 中引入人工 HITL 审批闸门来跑 `wayfinder` / `grill-with-docs`**：会打断全自动无人值守节奏；改为由手持北极星宪法的 L1 扮演“代理人类”与 L2 `wayfinder`/`grill-with-docs` 子代理严格隔离对抗，实现全程不插手的高质量决策收敛。
-- **把大型模块探索直接塞进单个 `@gh /go` C 档**：单个 `/go` 上下文易过载且无法在探索裂变出多个并行模块时回调 L0 拆发多账号并发，因此将 `Wayfinder Lead` 提升为独立 L1 探索轨，收敛后的前沿再分发给多个 `/go` 直通车并发落地。
+- **把大型模块探索直接塞进单个 `/go` C 档**：单个 `/go` 上下文易过载且无法在探索裂变出多个并行模块时回调 L0 拆发多并发任务，因此将 `Wayfinder Lead` 提升为独立 L1 探索轨，收敛后的前沿再分发给多个 `/go` 直通车并发落地。
 - **仅在仓库内维护 `GOAL.md` 而不使用 GitHub Goal Issue**：多账号并行 Worker 同时回写轮次账本会制造无意义的 Git 合并冲突，且不利于 `bus poll` 的 `github_query` 零 Token 探测，因此否决。
 - **保留 `ui-skill-evolver` 并另建独立的 `eng-skill-evolver`**：违背零兼容层原则，因此直接整合为统一的 `skill-evolver`。
